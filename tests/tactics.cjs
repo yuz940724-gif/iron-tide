@@ -76,7 +76,7 @@ for (const mode of ['stop', 'hold', 'march', 'move']) {
   step(m, 5);
   assert(dist(tank, home) < 18 && !tank.guard);
   const miner = m.add('miner', 0, 1600, 4800),
-    air = m.add('jet', 1, 2200, 4300);
+    air = m.add('heli', 1, 2200, 4300);
   assert.equal(m.command([tank, miner], air, 'attack', air), 0);
   assert(!tank.order && !miner.order);
 }
@@ -103,7 +103,7 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
   m.p[0].up[2] = true;
   const defender = m.add(k, 0, home.x, home.y);
   const range = weaponRange(m.p[0], k, true);
-  const target = m.add('jet', 1, home.x + range - 8, home.y);
+  const target = m.add('heli', 1, home.x + range - 8, home.y);
   const underneath = m.add('tank', 1, target.x, target.y);
   assert(m.visible(target));
   if (k === 'sam') {
@@ -112,7 +112,7 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
     assert(!m.visible(target));
     m.p[0].use = 0;
   }
-  close(m.reach(defender, target), range + D.jet.r);
+  close(m.reach(defender, target), range + D.heli.r);
   assert(m.canFire(defender, target));
   m.fire(defender, target);
   const shot = m.bullets[0];
@@ -129,24 +129,24 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
   m.command([rifle], rifle, 'hold');
   step(m, 0.25);
   assert.equal(aa.victim, rifle.id);
-  const bomber = m.add('jet', 1, home.x + weaponRange(m.p[0], aa.k, true) - 10, home.y);
-  m.command([bomber], bomber, 'hold');
+  const incoming = m.add('heli', 1, home.x + weaponRange(m.p[0], aa.k, true) - 10, home.y);
+  m.command([incoming], incoming, 'hold');
   step(m, 0.25);
-  assert.equal(aa.victim, bomber.id);
+  assert.equal(aa.victim, incoming.id);
 }
 
-// A second battery should cover the next bomber once a lethal shot is in flight.
+// A second battery should cover the next aircraft once a lethal shot is in flight.
 {
   const m = fixture();
   m.add('sam', 0, 2000, 4500);
   m.add('sam', 0, 2000, 4300);
-  const first = m.add('jet', 1, 2350, 4400),
-    second = m.add('jet', 1, 2530, 4380);
+  const first = m.add('heli', 1, 2350, 4400),
+    second = m.add('heli', 1, 2530, 4380);
   first.hp = 110;
   m.command([first, second], first, 'hold');
   step(m, 0.2);
   assert.deepEqual(
-    m.bullets.map((b) => b.id),
+    m.bullets.filter((b) => b.k === 'sam').map((b) => b.id),
     [first.id, second.id],
   );
 }
@@ -163,7 +163,7 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
   m.ai.next = 0;
   m.computer(1);
   assert.equal(m.p[1].queues[1].length, 0);
-  for (let i = 0; i < 2; i++) m.add('jet', 0, 1500 + 200 * i, 4000);
+  for (let i = 0; i < 2; i++) m.add('heli', 0, 1500 + 200 * i, 4000);
   step(m, 2);
   assert.equal(m.p[1].queues[1].length, 0, 'AI must not react to aircraft in fog');
   m.scans.push({ s: 1, x: 1600, y: 4000, until: m.time + 8 });

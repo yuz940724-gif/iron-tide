@@ -84,8 +84,9 @@ async function check(browser, width, height, touch) {
     assert(await p.evaluate(() => mode === '' && dist(picked()[0].patrol, locate(vw * 0.47, vh * 0.53)) < 10));
     const state = await p.evaluate(() => {
       const f = picked()[0],
-        b = run.add('jet', 1, f.x + 210, f.y - 45);
-      run.command([b], b, 'hold');
+        field = run.add('airfield', 1, f.patrol.x - 520, f.patrol.y),
+        b = run.spawn(1, 'jet', field);
+      run.command([b], { x: f.patrol.x + 820, y: f.patrol.y }, 'bomb');
       for (let i = 0; i < 300 && f.flight !== 'resupply'; i++) run.tick();
       hud();
       draw();

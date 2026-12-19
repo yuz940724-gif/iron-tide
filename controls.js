@@ -94,6 +94,22 @@ function flagAt(from, loc) {
 function usePoint(loc, u, force = false, onPreview = false) {
   const a = picked(),
     team = a.filter((z) => z.s === 0 && !D[z.k].b);
+  if (mode === 'bomb') {
+    const target = u && u.s !== 0 && u.s !== NEUTRAL && u.k !== 'oil' ? u : null;
+    if (target && isFlying(target)) {
+      announce('只能轰炸地面或水面目标');
+      return;
+    }
+    const count = run.command(team, target || loc, 'bomb', target);
+    clearMode();
+    if (count) {
+      adding = false;
+      marker(target || loc, '#ff9163');
+      announce(count + ' 架出击 · 投弹后自动返航', 'attack', 1.6);
+    } else announce('轰炸机尚未就绪');
+    hud();
+    return;
+  }
   if (mode === 'patrol') {
     const count = run.command(team, loc, 'patrol');
     clearMode();
@@ -198,11 +214,18 @@ function usePoint(loc, u, force = false, onPreview = false) {
   }
   const accepted = run.command(team, goal || loc, order, goal);
   if (!accepted) {
-    if (team.every((a) => a.k === 'fighter'))
+    if (team.every((a) => a.flight === 'stranded')) announce('需要空闲机位 · 请增建机场');
+    else if (team.every((a) => a.k === 'jet')) {
+      if (u && isFlying(u)) announce('只能轰炸地面或水面目标');
+      else if (team.some(canBomb)) announce('点敌军出击，或点「轰炸」指定落点');
+      else announce('轰炸机尚未就绪 · ' + flightStatus(team[0]));
+    } else if (team.every((a) => a.k === 'fighter'))
       announce(u && isFlying(u) ? '战斗机需要先返航补给' : '战斗机只拦截空中目标');
     else announce(D[u?.k]?.air ? '所选部队不能对空，试试防空车或火箭兵' : '所选单位无法攻击这个目标');
     return;
   }
+  if (order === 'attack' && team.every((a) => a.k === 'jet'))
+    announce(accepted + ' 架出击 · 投弹后自动返航', null, 1.6);
   if (order === 'march' && team.every((a) => a.k === 'fighter'))
     announce('已指定巡逻区 · 补给后自动复飞', null, 1.6);
   adding = false;
@@ -297,6 +320,7 @@ stage.addEventListener('pointermove', (e) => {
     hover = hitTest(p.x, p.y, false)?.id;
     stage.style.cursor = mode ? 'crosshair' : hover || inTag(p) ? 'pointer' : 'crosshair';
     if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
+    if (mode === 'bomb') bombPreview = locate(p.x, p.y);
     if (mode === 'place' && plan) Object.assign(plan, locate(p.x, p.y));
   }
   if (!points.has(e.pointerId)) return;
@@ -317,6 +341,7 @@ stage.addEventListener('pointermove', (e) => {
   let dx = p.x - held.p.x,
     dy = p.y - held.p.y;
   if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
+  else if (mode === 'bomb') bombPreview = locate(p.x, p.y);
   else if (held.select) box = { ...held.p, w: dx, h: dy };
   else if (held.placing && plan) Object.assign(plan, locate(p.x, p.y));
   else {
@@ -358,8 +383,8 @@ function release(e) {
     }
     return;
   }
-  if ((h.drag && mode !== 'patrol') || h.button === 1) return;
-  if (h.button === 2 && mode && !['march', 'move', 'rally', 'patrol'].includes(mode)) {
+  if ((h.drag && mode !== 'patrol' && mode !== 'bomb') || h.button === 1) return;
+  if (h.button === 2 && mode && !['march', 'move', 'rally', 'patrol', 'bomb'].includes(mode)) {
     clearMode();
     hud();
     return;
@@ -394,7 +419,7 @@ miniMap.oncontextmenu = (e) => e.preventDefault();
 miniMap.onpointerdown = (e) => {
   if (!run || paused) return;
   const a = radarAt(e);
-  if (['march', 'move', 'scan', 'nuke', 'rally', 'patrol'].includes(mode) || e.button === 2) {
+  if (['march', 'move', 'scan', 'nuke', 'rally', 'patrol', 'bomb'].includes(mode) || e.button === 2) {
     usePoint(a, null, true);
     return;
   }
@@ -410,7 +435,7 @@ function cardTip(card) {
     p = run.p[0],
     tip = $('tip'),
     r = card.getBoundingClientRect();
-  const z = run.prerequisite(0, k);
+  const z = productionHint(k, selectedAirfield());
   tip.innerHTML =
     '<b>' +
     d.name +
@@ -420,7 +445,9 @@ function cardTip(card) {
     d.time +
     ' 秒</b>' +
     d.info +
-    (d.damage ? '<b>' + weaponText(p, k) + ' · 间隔 ' + d.rate + ' 秒</b>' : '') +
+    (d.damage
+      ? '<b>' + weaponText(p, k) + (k === 'jet' ? ' · 每架 1 枚' : ' · 间隔 ' + d.rate + ' 秒') + '</b>'
+      : '') +
     (d.power ? ' 电力 ' + (d.power > 0 ? '+' : '') + d.power : '') +
     (z ? '<b>' + z + '</b>' : '');
   tip.hidden = false;
@@ -451,7 +478,9 @@ function productionInputs(panel, selector) {
       if (!run || paused || !c.isConnected || panel.hidden) return;
       suppress = c;
       const k = id(c);
-      if (run.p[0].queues[D[k].tab].some((j) => j.k === k)) giveOrder(k, true);
+      const fieldId = D[k].air && selectedAirfield();
+      if (run.p[0].queues[D[k].tab].some((j) => j.k === k && (!fieldId || j.sourceId === fieldId)))
+        giveOrder(k, true);
       else cardTip(c);
     }, 550);
   };
@@ -527,6 +556,7 @@ window.onkeydown = (e) => {
     h: 'hold',
     r: 'rally',
     g: 'patrol',
+    j: 'bomb',
     l: 'return',
     e: 'screen',
     p: 'pause',

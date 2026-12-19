@@ -11,6 +11,7 @@ function onScreen(a) {
   return pt.x >= 0 && pt.x < vw && pt.y >= 0 && pt.y < vh;
 }
 function weaponText(p, k, compact = false) {
+  if (k === 'jet') return '爆炸半径 ' + D.jet.splash;
   const ground = weaponRange(p, k),
     air = weaponRange(p, k, true);
   return [ground ? (compact ? '地' : '对地 ') + ground : '', air ? (compact ? '空' : '对空 ') + air : '']
@@ -18,6 +19,7 @@ function weaponText(p, k, compact = false) {
     .join(' ');
 }
 function rangeCaption(p, k) {
+  if (k === 'jet') return '定点轰炸';
   const g = weaponRange(p, k),
     a = weaponRange(p, k, true);
   return (
@@ -28,11 +30,11 @@ function rangeCaption(p, k) {
 function flightStatus(a) {
   if (a.flight === 'resupply')
     return statPower(run.p[a.s]) ? '补给 ' + Math.ceil(a.refill) + ' 秒' : '缺电 · 补给暂停';
-  if (a.flight === 'stranded') return '待建机场';
-  return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + FIGHTER_AMMO;
+  if (a.flight === 'stranded') return flightLabels.stranded;
+  return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + payload(a);
 }
 function unitState(a) {
-  if (a.k === 'fighter') return flightLabels[a.flight];
+  if (isFixedWing(a) || a.flight === 'stranded') return flightLabels[a.flight];
   if (a.hold) return '驻守';
   if (a.healing) return '维修';
   if (a.mining) return '采矿';
@@ -125,6 +127,11 @@ function forcePanel(units) {
     if (card.querySelector('i').textContent !== count) card.querySelector('i').textContent = count;
     card.style.setProperty('--hp', hp + '%');
     card.style.setProperty('--hpColor', hp < 32 ? '#ff7259' : hp < 60 ? '#ffd46a' : '#78dd9b');
+    if (k === 'jet') {
+      const label = members.filter((a) => a.flight === 'ready').length + ' 架待命';
+      const small = card.querySelector('small');
+      if (small.textContent !== label) small.textContent = label;
+    }
     if (k === first?.k) focused = card;
   }
   if (first && focused && lastUnit !== first.id) {
@@ -139,9 +146,11 @@ function forcePanel(units) {
   const status = !first
     ? ''
     : chosen.length === 1
-    ? first.k === 'fighter'
+    ? isFixedWing(first)
       ? flightStatus(first)
       : unitState(first) + ' · ' + Math.ceil(first.hp) + '/' + first.max
+    : oneType && first.k === 'jet'
+    ? chosen.filter((a) => a.flight === 'ready').length + ' 待命 · ' + chosen.filter(isFlying).length + ' 在空'
     : oneType && first.k === 'fighter'
     ? chosen.filter((a) => ['patrol', 'intercept', 'ferry'].includes(a.flight)).length +
       ' 在空 · ' +

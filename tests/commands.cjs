@@ -182,8 +182,8 @@ async function test(browser, width, height, touch) {
     });
     await tap(...label);
     assert.deepEqual(await p.evaluate(() => picked().map((a) => a.k)), ['rifle']);
-    const jet = await p.evaluate(() => {
-      const a = run.add('jet', 0, cam.x, cam.y);
+    const aircraft = await p.evaluate(() => {
+      const a = run.add('heli', 0, cam.x, cam.y);
       run.tick();
       draw();
       const m = unitMarks.find((v) => v.actor === a);
@@ -191,18 +191,18 @@ async function test(browser, width, height, touch) {
       return { x: r.x + m.x + m.w / 2, y: r.y + m.y + m.h / 2 };
     });
     const dev = touch && (await ctx.newCDPSession(p));
-    if (touch) await dev.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [jet] });
+    if (touch) await dev.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [aircraft] });
     else {
-      await p.mouse.move(jet.x, jet.y);
+      await p.mouse.move(aircraft.x, aircraft.y);
       await p.mouse.down();
     }
     await p.evaluate(() => {
-      run.own(0, 'jet')[0].x += 96;
+      run.own(0, 'heli')[0].x += 96;
       draw();
     });
     if (touch) await dev.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     else await p.mouse.up();
-    assert.deepEqual(await p.evaluate(() => picked().map((a) => a.k)), ['jet'], 'tap on a moving aircraft');
+    assert.deepEqual(await p.evaluate(() => picked().map((a) => a.k)), ['heli'], 'tap on a moving aircraft');
     assert.deepEqual(
       await p.evaluate(() => [stage.clientHeight === vh, $('tabs').scrollWidth <= $('tabs').clientWidth]),
       [true, true],

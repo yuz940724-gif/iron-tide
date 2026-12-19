@@ -2014,3 +2014,32 @@ header span {
 @media (orientation:portrait) and (max-width:340px) {
   #orders button { min-width:36px; }
 }
+
+/* An airfield keeps each aircraft selectable even on a crowded apron. */
+.hangar {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:var(--gap);
+  min-width:calc(var(--quick) * 4);
+  margin-top:4px;
+}
+.hangar button {
+  flex-direction:column;
+  padding:2px 3px;
+  font-size:11px;
+  gap:1px;
+  min-height:39px;
+  letter-spacing:0;
+  background:#142b38;
+  color:#d9edff;
+  border:1px solid #486d85;
+  border-top:2px solid #77ccfa;
+  line-height:1.2;
+}
+.hangar small {font-size:10px;color:#a4dbfc}
+.hangar button:disabled {background:#0e1d26;color:#9cafb9;border:1px solid #32424d;opacity:1}
+.hangar button:disabled small {color:inherit}
+.hangar button.pending {color:#f7ca78;border-top:2px solid #dda64a}
+.hangar .armed small {color:#a8edb5}
+#buildingMenu:has(.hangar) .quickCards button {flex:1 0 var(--quick)}
+#buildingMenu:has(.hangar) .quickCards {flex:1}

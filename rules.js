@@ -26,8 +26,13 @@ const AI_CAP = [12, 24, 36],
   UNIT_CAP = 110;
 const PATROL_RADIUS = 760,
   FIGHTER_AMMO = 4,
-  FIGHTER_REFILL = 6;
-const isParked = (a) => a.k === 'fighter' && (a.flight === 'ready' || a.flight === 'resupply');
+  FIGHTER_REFILL = 6,
+  BOMBER_REFILL = 10,
+  AIRFIELD_CAP = 4;
+const isFixedWing = (a) => a.k === 'fighter' || a.k === 'jet';
+const payload = (a) => (a.k === 'jet' ? 1 : FIGHTER_AMMO);
+const canBomb = (a) => a.k === 'jet' && a.homeId && a.ammo && (a.flight === 'ready' || a.flight === 'strike');
+const isParked = (a) => isFixedWing(a) && (a.flight === 'ready' || a.flight === 'resupply');
 const D = {};
 const isFlying = (a) => !!D[a.k].air && !isParked(a);
 function building(id, name, tab, size, hp, price, time, power, need, info, extra = {}) {
@@ -113,7 +118,7 @@ building(
   15,
   -60,
   'radar',
-  '生产直升机和巡逻战斗机，为战斗机补给。美国研究院解锁轰炸机。'
+  '每座机场 4 个机位，所有飞机共用，排队和出击也占位。美国研究院解锁轰炸机。'
 );
 building(
   'lab',
@@ -471,10 +476,10 @@ unit(
   'airfield',
   'lab',
   268,
-  245,
-  3.2,
-  275,
-  '重磅炸弹克制装甲、舰船与建筑，适合编队突防。',
+  460,
+  0,
+  120,
+  '点敌方地面目标或指定落点，投一枚重磅炸弹后自动返航。通电补给 10 秒后原地待命。',
   { air: true, sight: 740, splash: 130 }
 );
 unit(

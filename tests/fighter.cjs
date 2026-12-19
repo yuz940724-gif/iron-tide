@@ -56,8 +56,17 @@ function scramble(m, home) {
   return a;
 }
 
+// A pair takes off toward the opposite side of the patrol zone.
+function attackRun(m) {
+  const field = m.add('airfield', 1, zone.x - 520, zone.y);
+  m.refresh();
+  const raid = [m.spawn(1, 'jet', field), m.spawn(1, 'jet', field)];
+  assert.equal(m.command(raid, { x: zone.x + 820, y: zone.y }, 'bomb'), 2);
+  return raid;
+}
+
 // The producing airfield's rally point becomes a standing patrol. An
-// out-of-zone bomber still seen by the fighter is not grounds for a chase.
+// out-of-zone helicopter still seen by the fighter is not grounds for a chase.
 for (const map of terrain.keys()) {
   let { m, home } = setup(map, map + 1);
   assert(m.setRally(home, zone));
@@ -69,7 +78,7 @@ for (const map of terrain.keys()) {
   assert.equal(a.homeId, home.id);
   assert.deepEqual(a.patrol, zone);
   const tank = m.add('tank', 1, zone.x, zone.y);
-  const hostile = m.add('jet', 1, zone.x + PATROL_RADIUS + 80, zone.y);
+  const hostile = m.add('heli', 1, zone.x + PATROL_RADIUS + 80, zone.y);
   m.command([hostile, tank], zone, 'hold');
   assert.equal(m.command([a], tank, 'attack', tank), 0);
   const quadrants = new Set();
@@ -122,7 +131,7 @@ for (const map of terrain.keys()) {
 {
   let { m, home } = setup();
   let a = scramble(m, home);
-  for (const dx of [-80, 80]) m.add('jet', 1, zone.x + dx, zone.y);
+  attackRun(m);
   let launches = 0;
   m.notify = (type, u) => {
     if (type === 'fire' && u.id === a.id) launches++;
@@ -223,7 +232,7 @@ for (const map of terrain.keys()) {
   const wing = [m.spawn(0, 'fighter', home), m.spawn(0, 'fighter', home)];
   assert.equal(m.command(wing, zone, 'patrol'), 2);
   step(m, 8);
-  const raid = [-50, 50].map((dx) => m.add('jet', 1, zone.x + dx, zone.y));
+  const raid = attackRun(m);
   m.tick();
   assert.deepEqual(new Set(wing.map((a) => a.victim)), new Set(raid.map((a) => a.id)));
   assert(wing.every((a) => a.flight === 'intercept'));

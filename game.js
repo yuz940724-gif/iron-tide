@@ -23,6 +23,7 @@ const volume = {
   music: storage.get('musicVolume', 0),
 };
 let patrolPreview = null;
+let bombPreview = null;
 let enemyCursor = 0,
   buildingId = 0,
   modal = '',
@@ -235,7 +236,7 @@ async function start(saved = null, chosen = null) {
     sel = new Set(saved?.selected || [base().id]);
     tab = saved?.tab || 0;
     mode = '';
-    patrolPreview = null;
+    patrolPreview = bombPreview = null;
     box = hover = plan = null;
     fx = [];
     shake = 0;
@@ -510,6 +511,8 @@ function help() {
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
       '<p><b>交战</b>　点空地自动沿路迎战，打完继续前进。点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>机场机位</b>　每座机场有 4 个机位，直升机、战斗机与轰炸机共用。排队和出击中的飞机都占位，点机场可查看或选中每架飞机。失去机场后飞机优先转场，没有机位的生产订单自动退款。</p>' +
+      '<p><b>定点轰炸</b>　美国建成机场和研究院后可生产雨燕轰炸机。选中后直接点敌军，或点「轰炸」在战场、小地图上指定落点。每架每次投一枚炸弹，返航后通电补给 10 秒，原地待命。集结点不影响轰炸机。J 轰炸，L 返航。</p>' +
       '<p><b>空中巡逻</b>　四国机场均可生产游隼战斗机。默认守卫机场或机场集结点。选战斗机点「巡逻」再点战场或小地图，绿色圈内发现敌机就会出击。每架携带 4 枚空空导弹，交战结束或打空后自动返航，供电正常时补给 6 秒，再回原区。手动「返航」会取消巡逻。G 巡逻，L 返航。</p>' +
       '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
       '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每秒获得 12 资金，也可维修受损建筑。雷达可定点侦察，点研究院升级科技。</p>' +
@@ -560,13 +563,21 @@ function openPlan(k) {
     panTo(pos);
   hud();
 }
+function selectedAirfield() {
+  return picked().find((a) => a.s === 0 && a.k === 'airfield')?.id;
+}
+function productionHint(k, fieldId) {
+  const req = run.prerequisite(0, k);
+  if (!req && D[k].air && !run.airfieldFor(0, fieldId)) return '机位已满';
+  return req;
+}
 function giveOrder(k, cancel = false) {
   if (!run || paused) return;
   const p = run.p[0],
     d = D[k],
     q = p.queues[d.tab];
   if (cancel) {
-    if (run.cancel(0, d.tab, k) && plan?.k === k) clearMode();
+    if (run.cancel(0, d.tab, k, d.air ? selectedAirfield() : undefined) && plan?.k === k) clearMode();
     hud();
     return;
   }
@@ -579,7 +590,7 @@ function giveOrder(k, cancel = false) {
   hud();
 }
 function clearMode() {
-  patrolPreview = null;
+  patrolPreview = bombPreview = null;
   mode = '';
   box = null;
   plan = null;
@@ -704,9 +715,10 @@ function hud() {
     const o = cards[i],
       k = o.id,
       b = $('tray').children[i],
-      req = run.prerequisite(0, k),
-      q = p.queues[tab],
-      cur = q[0]?.k === k ? q[0] : null;
+      fieldId = o.air && selectedAirfield(),
+      req = productionHint(k, fieldId),
+      q = p.queues[tab].filter((j) => !fieldId || j.sourceId === fieldId),
+      cur = q[0]?.k === k && q[0] === p.queues[tab][0] ? q[0] : null;
     const count = q.filter((j) => j.k === k).length,
       done = cur && !cur.left,
       price = costs(p.c, k);
@@ -736,7 +748,13 @@ function hud() {
   } else if (u.length === 1) {
     title = a.k === 'oil' && a.s !== NEUTRAL ? '油井' : d.name;
     small =
-      a.k === 'lab' && p.study ? '研究 ' + Math.ceil(p.study.left) + 's' : Math.ceil(a.hp) + ' / ' + a.max;
+      a.k === 'airfield' && a.s === 0
+        ? buildingStatus(a)
+        : isFixedWing(a) && a.s === 0
+        ? flightStatus(a)
+        : a.k === 'lab' && p.study
+        ? '研究 ' + Math.ceil(p.study.left) + 's'
+        : Math.ceil(a.hp) + ' / ' + a.max;
   } else {
     title = '已选 ' + u.length + ' 个单位';
     small = u.filter(isArmy).length + ' 个战斗单位';
@@ -764,6 +782,7 @@ function hud() {
     nuke: '点选导弹落点',
     rally: '点战场或小地图设置集结点',
     patrol: '点战场或小地图划定巡逻区 · 可拖动预览',
+    bomb: '点敌军或小地图指定落点 · 拖动预览爆炸范围',
     sell: '再点一次确认回收',
     attack: '请选择进攻目标',
   };
@@ -771,7 +790,8 @@ function hud() {
   put('modeHint', held?.longPress ? '拖动框选，松开选中' : hints[mode] || '');
   const soldiers = u.filter((v) => v.s === 0 && isArmy(v));
   const fighters = soldiers.filter((v) => v.k === 'fighter');
-  const other = soldiers.filter((v) => v.k !== 'fighter');
+  const bombers = soldiers.filter((v) => v.k === 'jet');
+  const other = soldiers.filter((v) => !isFixedWing(v));
   const holding = other.length && other.every((v) => v.hold);
   let key = [mode, holding, !!a?.rally, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(
     ','
@@ -795,15 +815,16 @@ function hud() {
             btn('repair', a.repair ? '停修' : '维修', 'repair', a.repair ? 'on' : '') +
             btn('sell', '回收', 'sell');
       }
-      if (fighters.length) html += btn('patrol', '巡逻', 'patrol', 'primary') + btn('return', '返航', 'return');
+      if (bombers.length) html += btn('bomb', '轰炸', 'strike', 'primary');
+      if (fighters.length) html += btn('patrol', '巡逻', 'patrol', 'primary');
+      if (bombers.length || fighters.length) html += btn('return', '返航', 'return');
       if (other.length)
         html +=
           btn('march', '推进', 'target', 'primary') +
           btn('move', '强移', 'forward') +
           btn('hold', '驻守', 'shield', holding ? 'on' : '');
       if (fighters.length && !other.length) html += btn('move', '强移', 'forward');
-      if (ownUnit(a) && a.k !== 'mcv' && (a.k !== 'fighter' || other.length))
-        html += btn('stop', '停止', 'stop');
+      if (ownUnit(a) && a.k !== 'mcv' && (!isFixedWing(a) || other.length)) html += btn('stop', '停止', 'stop');
       html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
       if (a) html += btn('deselect', '取消', 'close');
       if (a && a.s === 0 && !d.b) html += btn('assign', '编队', 'rank');
@@ -1002,6 +1023,17 @@ function go(a) {
       case 'locate':
         locateSquad();
         break;
+      case 'bomb': {
+        const jets = units.filter((v) => ownUnit(v) && v.k === 'jet');
+        if (!jets.length) break;
+        if (!jets.some(canBomb)) {
+          announce('轰炸机尚未就绪 · ' + flightStatus(jets[0]));
+          break;
+        }
+        ability('bomb');
+        if (mode === 'bomb') bombPreview = { x: cam.x, y: cam.y };
+        break;
+      }
       case 'patrol':
         if (units.some((v) => v.s === 0 && v.k === 'fighter')) {
           ability('patrol');
@@ -1013,7 +1045,9 @@ function go(a) {
         if (!n) break;
         clearMode();
         announce(
-          run.own(0, 'airfield').length ? '已取消巡逻 · 返航后在机场待命' : '需要重建机场才能返航',
+          units.some((v) => ownUnit(v) && isFixedWing(v) && !v.homeId)
+            ? '需要空闲机位才能返航'
+            : '已召回 · 返航后在机场待命',
           null,
           1.7
         );
@@ -1024,7 +1058,7 @@ function go(a) {
         clearMode();
         break;
       case 'hold': {
-        const combatants = units.filter((v) => ownUnit(v) && isArmy(v) && v.k !== 'fighter');
+        const combatants = units.filter((v) => ownUnit(v) && isArmy(v) && !isFixedWing(v));
         if (!combatants.length) break;
         const active = combatants.every((v) => v.hold);
         run.command(combatants, cam, active ? 'stop' : 'hold');

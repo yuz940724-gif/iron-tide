@@ -128,7 +128,7 @@ function actorScale(a) {
 function flightHeight(a) {
   if (!D[a.k].air) return 0;
   const cruise = 52 + Math.sin(run.time * 3 + a.id) * 2;
-  if (a.k !== 'fighter') return cruise;
+  if (!isFixedWing(a)) return cruise;
   if (isParked(a)) return 3;
   const climb = a.liftOff == null ? 1 : clamp((run.time - a.liftOff) / 0.6, 0, 1);
   const phase = a.flight === 'return' ? Math.min(a.landing ?? 1, climb) : climb;
@@ -137,11 +137,12 @@ function flightHeight(a) {
 const flightLabels = {
   patrol: '巡逻',
   intercept: '拦截',
+  strike: '出击',
   return: '返航',
   resupply: '补给',
   ready: '待命',
   ferry: '转场',
-  stranded: '待建机场',
+  stranded: '等待机位',
 };
 // Cache one directional strip on first use, rather than cloning both full
 // atlases. Comparing both original paint jobs preserves lights and metalwork.
@@ -326,7 +327,7 @@ function minimapMark(a, command) {
   const x = Math.round(a.x / 12),
     y = Math.round(a.y / 24),
     r = command ? 7 : D[a.k].b ? 5 : 3;
-  if (a.k === 'fighter' && a.s === 0 && sel.has(a.id) && !isParked(a)) {
+  if (isFixedWing(a) && a.s === 0 && sel.has(a.id) && !isParked(a)) {
     mini.save();
     mini.translate(x, y);
     mini.rotate(Math.atan2(Math.sin(a.dir) / 2, Math.cos(a.dir)));
@@ -336,7 +337,7 @@ function minimapMark(a, command) {
     mini.lineTo(-4, 0);
     mini.lineTo(-8, 7);
     mini.closePath();
-    mini.fillStyle = a.flight === 'return' ? '#ffcd64' : '#b2fff4';
+    mini.fillStyle = a.flight === 'return' ? '#ffcd64' : a.flight === 'strike' ? '#ff9771' : '#b2fff4';
     mini.strokeStyle = '#0a2032';
     mini.lineWidth = 2.5;
     mini.stroke();
@@ -409,6 +410,7 @@ function minimap() {
   // Keep command markers above the garrison even on the smallest radar.
   for (let a of visible) if (a.k !== 'mcv' && a.k !== 'hq') minimapMark(a, false);
   for (let a of visible) if (a.k === 'mcv' || a.k === 'hq') minimapMark(a, true);
+  drawBombTargets(mini, true);
   for (let e of run.bullets)
     if (e.k === 'missile' && shotVisible(e)) {
       mini.strokeStyle = '#ff553d';
@@ -489,24 +491,28 @@ function drawActor(a) {
       circle(x, y, r, null, color, r * 0.52);
     }
   }
-  if (a.k === 'fighter' && a.moving && !isParked(a) && !reducedMotion.matches) {
-    // Attach the exhaust to the nozzle of the actual quantized sprite frame.
-    const angle = (f / m.n) * Math.PI * 2;
+  if (isFixedWing(a) && a.moving && !isParked(a) && !reducedMotion.matches) {
+    // Follow the sprite's quantized heading and single or twin engine nozzles.
+    const angle = (f / m.n) * Math.PI * 2,
+      bomber = a.k === 'jet';
     ctx.save();
-    ctx.translate(x, y - up - 6.5 * scale);
+    ctx.translate(x, y - up - (bomber ? 8 : 6.5) * scale);
     ctx.scale(scale, 0.5 * scale);
     ctx.rotate(angle);
+    ctx.translate(bomber ? -36 : -31, 0);
     const length = ((a.flight === 'intercept' ? 48 : 26) + 3 * Math.sin(25 * t)) * clamp(up / 50, 0.1, 1);
-    const trail = ctx.createLinearGradient(-31, 0, -31 - length, 0);
+    const trail = ctx.createLinearGradient(0, 0, -length, 0);
     trail.addColorStop(0, '#fff8bf');
     trail.addColorStop(0.23, '#a1eaffad');
     trail.addColorStop(1, '#72ceff00');
     ctx.fillStyle = trail;
     ctx.beginPath();
-    ctx.moveTo(-31, -3);
-    ctx.lineTo(-31 - length, -1);
-    ctx.lineTo(-31 - length, 1);
-    ctx.lineTo(-31, 3);
+    for (const offset of bomber ? [-7.3, 7.3] : [0]) {
+      ctx.moveTo(0, offset - 3);
+      ctx.lineTo(-length, offset - 1);
+      ctx.lineTo(-length, offset + 1);
+      ctx.lineTo(0, offset + 3);
+    }
     ctx.fill();
     ctx.restore();
   }
@@ -568,11 +574,12 @@ function drawActor(a) {
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
   if (a.capture) label(x, y - 36 * scale, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
   if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
-    const ordnance = selected && a.k === 'fighter' && a.s === 0;
-    const ww = clamp(d.size * 0.68 * cam.z, ordnance ? 30 : 22, 89) / cam.z,
+    const capacity = selected && a.s === 0 && a.k === 'airfield',
+      gauge = capacity || (selected && isFixedWing(a) && a.s === 0);
+    const ww = clamp(d.size * 0.68 * cam.z, gauge ? 30 : 22, 89) / cam.z,
       h = 4 / cam.z,
       xx = x - ww / 2,
-      yy = y - up - (m.ay * scale) / m.scale - (ordnance ? 11 : 5) / cam.z;
+      yy = y - up - (m.ay * scale) / m.scale - (gauge ? 11 : 5) / cam.z;
     ctx.fillStyle = '#091218d9';
     ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
     ctx.fillStyle =
@@ -592,18 +599,21 @@ function drawActor(a) {
       ctx.globalAlpha = 1;
     }
     if (a.kills >= 2) label(xx - 7, yy + 4, a.kills >= 5 ? '★★' : '★', '#ffd253', 10);
-    if (ordnance) {
+    if (gauge) {
       const bottom = yy + 6 / cam.z;
       ctx.fillStyle = '#051821';
       ctx.fillRect(xx - 1 / cam.z, bottom - 1 / cam.z, ww + 2 / cam.z, 5 / cam.z);
       if (a.flight === 'resupply') {
         ctx.fillStyle = '#ffcd64';
-        ctx.fillRect(xx, bottom, ww * clamp(1 - a.refill / FIGHTER_REFILL, 0, 1), 3 / cam.z);
+        const duration = a.k === 'jet' ? BOMBER_REFILL : FIGHTER_REFILL;
+        ctx.fillRect(xx, bottom, ww * clamp(1 - a.refill / duration, 0, 1), 3 / cam.z);
       } else {
-        const gap = 2 / cam.z,
-          width = (ww + gap) / FIGHTER_AMMO;
-        for (let i = 0; i < FIGHTER_AMMO; i++) {
-          ctx.fillStyle = i < a.ammo ? '#8aeaff' : '#4e6069';
+        const { assigned, queued } = capacity ? run.airfieldSlots(a) : { assigned: a.ammo, queued: 0 };
+        const count = capacity ? AIRFIELD_CAP : payload(a),
+          gap = 2 / cam.z,
+          width = (ww + gap) / count;
+        for (let i = 0; i < count; i++) {
+          ctx.fillStyle = i < assigned ? '#8aeaff' : i < assigned + queued ? '#ffcd64' : '#4e6069';
           ctx.fillRect(xx + width * i, bottom, width - gap, 3 / cam.z);
         }
       }
@@ -651,7 +661,7 @@ function drawUnitMarks(nearby) {
     const x = Math.round(p.x),
       y = Math.round(p.y - cam.z * flightHeight(a));
     const m = art[a.k + a.s];
-    const ordnance = a.k === 'fighter' && a.s === 0 && (sel.has(a.id) || hover === a.id);
+    const ordnance = isFixedWing(a) && a.s === 0 && (sel.has(a.id) || hover === a.id);
     const rise = (m.ay * scale) / m.scale + (ordnance ? 6 : 0);
     const hw = d.size * scale * 0.43;
     bodies.push({ x: x - hw, y: y - rise * 0.9, w: hw * 2, h: rise * 0.9 + hw / 2 });
@@ -684,9 +694,9 @@ function drawUnitMarks(nearby) {
   ctx.textBaseline = 'middle';
   for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
     const size = detail ? 12 : 11;
-    const flight = a.k === 'fighter' && a.s === 0 && (active || detail) && flightLabels[a.flight];
+    const flight = isFixedWing(a) && a.s === 0 && (active || detail) && flightLabels[a.flight];
     const name = flight
-      ? '战斗机·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
+      ? shortUnitName(a.k) + '·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
       : detail
       ? D[a.k].name
       : shortUnitName(a.k);
@@ -784,7 +794,7 @@ function drawUnitMarks(nearby) {
 
 // A patrol belongs to the ground location, even when every fighter in the
 // squadron is away rearming. Draw it once per shared location on each map.
-function drawPatrols(g, small, fighters) {
+function drawFlightRoutes(g, small, planes) {
   const preview = mode === 'patrol' && patrolPreview;
   const sx = small ? g.canvas.width / W : cam.z;
   const sy = small ? g.canvas.height / H : cam.z / 2;
@@ -795,7 +805,7 @@ function drawPatrols(g, small, fighters) {
   if (!small) g.setTransform(ratio, 0, 0, ratio, 0, 0);
   if (preview) centers.push(preview);
   else
-    for (const a of fighters) {
+    for (const a of planes) {
       if (a.patrol && centers.length < 4 && !centers.some((p) => between(p, a.patrol) < 25))
         centers.push(a.patrol);
       if (a.flight !== 'return' || returns.size >= 3 || returns.has(a.homeId)) continue;
@@ -863,19 +873,63 @@ function drawPatrols(g, small, fighters) {
   g.restore();
 }
 
+// Draw after the fog and buildings so the selected impact point is still
+// legible on top of a tall structure. Never follow a target into the fog.
+function drawBombTargets(g, small = false) {
+  if (!sel.size || plan || mode === 'patrol') return;
+  const sx = small ? g.canvas.width / W : cam.z,
+    sy = small ? g.canvas.height / H : cam.z / 2;
+  const point = small ? (a) => ({ x: a.x * sx, y: a.y * sy }) : project;
+  const targets = [];
+  for (const plane of visible) {
+    if (plane.k !== 'jet' || plane.s !== 0 || !sel.has(plane.id)) continue;
+    const target = mode === 'bomb' ? bombPreview : plane.order?.kind === 'bomb' && plane.order;
+    if (!target || targets.some((p) => between(p, target) < 25)) continue;
+    targets.push(target);
+    const p = point(plane),
+      q = point(target);
+    g.save();
+    if (!small) g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    routeLine(g, p.x, p.y - (small ? 0 : flightHeight(plane) * cam.z), q.x, q.y, '#ff9771');
+    g.translate(q.x, q.y);
+    g.beginPath();
+    g.ellipse(0, 0, D.jet.splash * sx, D.jet.splash * sy, 0, 0, 2 * Math.PI);
+    g.fillStyle = mode === 'bomb' ? '#ff784d32' : '#ff784d19';
+    g.fill();
+    const r = small ? 10 : 6;
+    if (!small) {
+      g.moveTo(r, 0);
+      g.arc(0, 0, r, 0, 2 * Math.PI);
+    }
+    for (let i = 0; i < 4; i++) {
+      g.moveTo(r - 2, 0);
+      g.lineTo(r + 6, 0);
+      g.rotate(Math.PI / 2);
+    }
+    g.strokeStyle = '#30140dde';
+    g.lineWidth = small ? 5 : 3.5;
+    g.stroke();
+    g.strokeStyle = '#ff9771';
+    g.lineWidth = small ? 3 : 1.75;
+    g.stroke();
+    g.restore();
+    if (targets.length === 4 || mode === 'bomb') break;
+  }
+}
+
 // Range is measured on the ground, before the top-down projection halves y.
 // Never paint another commander's technology or hidden orders.
 function drawRanges(g, small = false) {
-  if (!plan && !sel.size) return;
+  if (mode === 'bomb' || (!plan && !sel.size)) return;
   const units = plan ? [] : visible.filter((a) => a.s === 0 && sel.has(a.id) && D[a.k].damage);
-  const fighters = units.filter((a) => a.k === 'fighter');
-  if (fighters.length) drawPatrols(g, small, fighters);
+  const planes = units.filter(isFixedWing);
+  if (planes.length) drawFlightRoutes(g, small, planes);
   if (mode === 'patrol') return;
   const focus =
     plan ||
     units.find((a) => a.id === hover) ||
     (units.length <= 4 && units.every((a) => a.k === units[0].k) && units[0]);
-  if (!focus || !D[focus.k].damage) return;
+  if (!focus || !D[focus.k].damage || focus.k === 'jet') return;
   if (focus.k === 'fighter' && (isParked(focus) || !focus.ammo || focus.flight === 'return')) return;
   const p = run.p[0],
     d = D[focus.k];
@@ -914,7 +968,7 @@ function drawRanges(g, small = false) {
   g.restore();
 }
 function drawOrders() {
-  if (mode === 'patrol') return;
+  if (mode === 'patrol' || mode === 'bomb') return;
   const rally = rallyBuilding();
   ctx.save();
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -926,7 +980,7 @@ function drawOrders() {
     let lines = 0;
     for (const a of visible) {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
-      if (a.k === 'fighter' && (isParked(a) || a.flight === 'return')) continue;
+      if (a.k === 'jet' || (a.k === 'fighter' && (isParked(a) || a.flight === 'return'))) continue;
       const order = a.flight === 'ferry' && a.patrol ? { ...a.patrol, kind: 'move' } : a.order;
       const attack = order?.kind === 'attack',
         auto = (sel.size === 1 || a.flight === 'intercept') && a.victim && order?.kind !== 'move';
@@ -963,10 +1017,44 @@ function shotVisible(shot) {
     (shot.k === 'missile' && run.a.some((a) => a.s === 0 && between(a, shot) < 550 ** 2))
   );
 }
+function drawFallingBomb(b, p) {
+  // Keep horizontal velocity after release. Vertical velocity increases until
+  // impact, so the nose of the bomb pitches down along its actual trajectory.
+  const dx = b.x - b.sx,
+    dy = (b.y - b.sy) / 2,
+    fall = b.z - (b.endZ || 0),
+    x = b.sx + dx * p,
+    ground = b.sy / 2 + dy * p,
+    y = ground - b.z + fall * p * p;
+  circle(x, ground, 9, '#12141aa6', null, 4);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.atan2(dy + 2 * fall * p, dx));
+  const scale = clamp(0.8 / cam.z, 1, 1.6);
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  ctx.moveTo(-11, -5);
+  ctx.lineTo(-4, -3);
+  ctx.bezierCurveTo(14, -9, 14, 9, -4, 3);
+  ctx.lineTo(-11, 5);
+  ctx.closePath();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#291914';
+  ctx.stroke();
+  ctx.fillStyle = '#ff853f';
+  ctx.fill();
+  ctx.fillStyle = '#fff2af';
+  ctx.fillRect(1, -4, 3, 8);
+  ctx.restore();
+}
 function drawEffects() {
   for (let b of run.bullets) {
     const p = b.t / b.duration;
     if (p < 0 || !shotVisible(b)) continue;
+    if (b.k === 'jet') {
+      drawFallingBomb(b, p);
+      continue;
+    }
     let x = b.sx + (b.x - b.sx) * p,
       y = (b.sy + (b.y - b.sy) * p) / 2 - b.z * (1 - p) - (b.endZ || 0) * p;
     let arc = b.k === 'missile' ? 620 : ['siege', 'ship', 'volley', 'frigate'].includes(b.k) ? 105 : 6;
@@ -1144,6 +1232,7 @@ function draw() {
   for (let a of nearby) if (D[a.k].air) drawActor(a);
   fogOfWar();
   c.drawImage(mask, x, y, 2 * halfX, 2 * halfY);
+  drawBombTargets(ctx);
   drawEffects();
   drawMapLabels(nearby);
   if (plan) {

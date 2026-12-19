@@ -39,11 +39,44 @@ function facilityOptions(a) {
 }
 function buildingStatus(a) {
   const p = run.p[0];
+  if (a.k === 'airfield') return '机位 ' + (AIRFIELD_CAP - run.airfieldSlots(a).free) + '/' + AIRFIELD_CAP;
   if (a.k === 'power') return '供电 +' + D.power.power;
   if (a.k === 'refinery') return '矿车 ×' + (p.owned.miner || 0);
   if (a.k === 'oil') return '每秒 +12';
   if (D[a.k].damage) return statPower(p) ? weaponText(p, a.k) : '缺电停机';
   return Math.ceil(a.hp) + ' / ' + a.max;
+}
+function updateHangar(field) {
+  const wing = run.a.filter((a) => a.s === 0 && a.hp > 0 && a.homeId === field.id && D[a.k].air);
+  const queue = run.p[0].queues[D.jet.tab];
+  const jobs = queue.filter((j) => j.sourceId === field.id && D[j.k].air);
+  const buttons = buildingMenu.querySelectorAll('.hangar button');
+  buttons.forEach((button, i) => {
+    const aircraft = wing[i],
+      job = jobs[i - wing.length],
+      k = (aircraft || job)?.k;
+    const state = !k
+      ? '空位'
+      : job
+      ? queue[0] === job
+        ? '生产中'
+        : '排队'
+      : aircraft.flight === 'resupply'
+      ? statPower(run.p[0])
+        ? '补给' + Math.ceil(aircraft.refill) + 's'
+        : '缺电'
+      : unitState(aircraft);
+    const name = k ? shortUnitName(k) : '0' + (i + 1);
+    const label = name + ' · ' + state;
+    if (button.title !== label) {
+      button.title = label;
+      button.querySelector('b').textContent = name;
+      button.querySelector('small').textContent = state;
+      button.className = job ? 'pending' : aircraft?.flight === 'ready' ? 'armed' : '';
+    }
+    button.disabled = !aircraft;
+    button.dataset.plane = aircraft?.id || '';
+  });
 }
 function updateBuildingMenu(a) {
   if (!a || buildingId !== a.id || a.s !== 0 || mode || !D[a.k].b) {
@@ -78,6 +111,11 @@ function updateBuildingMenu(a) {
           (opts.length > 4 ? `<button data-more aria-label="下一组">${icon('right')}</button>` : '') +
           '</div>'
         : '') +
+      (a.k === 'airfield'
+        ? '<div class="hangar">' +
+          '<button disabled><b></b><small></small></button>'.repeat(AIRFIELD_CAP) +
+          '</div>'
+        : '') +
       (skill ? btn(skill, '', skill === 'scan' ? 'scan' : 'strike', 'facilitySkill') : '') +
       (producer(a)
         ? '<div class="flagRow">' +
@@ -88,6 +126,7 @@ function updateBuildingMenu(a) {
     menuStamp = stamp;
     buildingMenu.hidden = false;
   }
+  if (a.k === 'airfield') updateHangar(a);
   const status = buildingMenu.querySelector('.facility span');
   status.textContent = buildingStatus(a);
   status.classList.toggle('damaged', canFix);
@@ -106,10 +145,11 @@ function updateBuildingMenu(a) {
   for (const button of buildingMenu.querySelectorAll('[data-quick]')) {
     const k = button.dataset.quick,
       d = D[k],
-      req = run.prerequisite(0, k);
+      req = productionHint(k, a.id);
     const queue = p.queues[d.tab],
-      count = queue.filter((j) => j.k === k).length;
-    const job = queue[0]?.k === k ? queue[0] : null;
+      orders = queue.filter((j) => j.k === k && (!d.air || j.sourceId === a.id)),
+      count = orders.length;
+    const job = orders[0] === queue[0] ? orders[0] : null;
     const done = d.b && job && !job.left;
     const hint = done
       ? '点此放置'
@@ -118,9 +158,11 @@ function updateBuildingMenu(a) {
       : count
       ? '排队 ×' + count
       : req
-      ? '未解锁'
+      ? req === '机位已满'
+        ? req
+        : '未解锁'
       : '$' + fmt(costs(p.c, k));
-    button.classList.toggle('locked', !!req);
+    button.classList.toggle('locked', !!req && !count);
     button.classList.toggle('ready', !!done);
     button.classList.toggle('queued', !!count);
     button.querySelector('small').textContent = hint;
@@ -159,7 +201,7 @@ function positionMenu(a) {
     if (b.s !== 0) continue;
     if (!D[b.k].b) {
       const pt = project(b),
-        y = pt.y - (D[b.k].air ? 52 : 8) * cam.z;
+        y = pt.y - (D[b.k].air ? flightHeight(b) : 8) * cam.z;
       if (pt.x > 0 && pt.x < vw && y > 0 && y < vh) obstacles.push([pt.x - 15, y - 24, pt.x + 15, y + 12, 1.6]);
       continue;
     }
@@ -213,7 +255,14 @@ function positionMenu(a) {
   buildingMenu.style.top = Math.round(upper) + 'px';
 }
 buildingMenu.addEventListener('click', (event) => {
-  if (paused || !buildingId || !event.target.closest('[data-more]')) return;
+  if (paused || !buildingId) return;
+  const id = event.target.closest('[data-plane]')?.dataset.plane;
+  if (id) {
+    const a = run.alive(Number(id));
+    if (a?.s === 0 && a.homeId === buildingId) choose([a], true);
+    return;
+  }
+  if (!event.target.closest('[data-more]')) return;
   const strip = buildingMenu.querySelector('.quickCards');
   strip.scrollLeft =
     strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2 ? 0 : strip.scrollLeft + strip.clientWidth;
