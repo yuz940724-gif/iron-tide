@@ -36,12 +36,15 @@ const PATROL_RADIUS = 760,
   FIGHTER_AMMO = 4,
   FIGHTER_REFILL = 6,
   BOMBER_REFILL = 10,
+  AIRFIELD_REPAIR = 40,
   AIRFIELD_CAP = 4;
 const isFixedWing = (a) => a.k === 'fighter' || a.k === 'jet';
 const payload = (a) => (a.k === 'jet' ? 1 : FIGHTER_AMMO);
 const canBomb = (a) => a.k === 'jet' && a.homeId && a.ammo && (a.flight === 'ready' || a.flight === 'strike');
-const isParked = (a) => isFixedWing(a) && (a.flight === 'ready' || a.flight === 'resupply');
 const D = {};
+const isParked = (a) => !!D[a.k]?.air && (a.flight === 'ready' || a.flight === 'resupply');
+const atAirfieldPad = (a) => !!a.homeId && !!a.pad && between(a, a.pad) < 1;
+const isAirRepairing = (a) => isParked(a) && atAirfieldPad(a) && a.hp > 0 && a.hp < a.max;
 const isFlying = (a) => !!D[a.k].air && !isParked(a);
 function building(id, name, tab, size, hp, price, time, power, need, info, extra = {}) {
   D[id] = {
@@ -124,7 +127,7 @@ building(
   12,
   -40,
   'factory',
-  '在己方近岸的水面建造，解锁快艇与驱逐舰。舰船可从桥下通过。',
+  '在己方近岸水面建造，可生产巡逻艇、护卫舰和维修船。舰船可从桥下通过。',
   { water: true }
 );
 building(
@@ -137,7 +140,7 @@ building(
   15,
   -60,
   'radar',
-  '每座机场 4 个机位，所有飞机共用，排队和出击也占位。美国研究院解锁轰炸机。'
+  `共 4 个机位，排队和出击也占位。通电时每架停机飞机每秒修复 ${AIRFIELD_REPAIR} 点耐久，补弹同步进行。美国研究院解锁轰炸机。`
 );
 building(
   'lab',
@@ -468,6 +471,23 @@ unit(
   { water: true, aa: 1, airRange: 445, airDamage: 36, sight: 650 }
 );
 unit(
+  'tender',
+  '舰队维修船',
+  4,
+  80,
+  620,
+  800,
+  10,
+  'dock',
+  '',
+  200,
+  0,
+  0,
+  0,
+  '在舰队后方自动维修己方舰艇，每秒最多恢复 32 点耐久。点军舰可指定跟随。不能自修，同一目标的维修效果不叠加。',
+  { water: true, sight: 560, healRange: 260, aidRange: 480, healAmount: 32 }
+);
+unit(
   'ship',
   '长弓巡洋舰',
   4,
@@ -498,7 +518,7 @@ unit(
   52,
   0.85,
   345,
-  '越过河道猎杀战车与落单舰艇，留意敌方防空。',
+  '越过河道猎杀战车与落单舰艇。点「返航」回机场维修，移动或攻击可再次起飞。',
   { air: true, sight: 670, splash: 38 }
 );
 unit(
@@ -515,7 +535,7 @@ unit(
   132,
   0.94,
   455,
-  '专职制空。点巡逻再点战场，拦截圈内敌机。携带 4 枚导弹，交战结束自动回机场补给后复飞。',
+  '点「巡逻」指定空域，自动拦截敌机。携带 4 枚导弹，交战后返航，补给 6 秒并修满后自动复飞。',
   { air: true, aa: 2, sight: 810 }
 );
 unit(
@@ -532,7 +552,7 @@ unit(
   460,
   0,
   120,
-  '点敌方地面目标或指定落点，投一枚重磅炸弹后自动返航。通电补给 10 秒后原地待命。',
+  '点敌方地面目标或指定落点，投弹后自动返航。通电补给 10 秒并同步维修，补弹后即可出击。',
   { air: true, sight: 740, splash: 130 }
 );
 unit(
@@ -591,6 +611,7 @@ const unitNames = {
   heavy: '重坦',
   mcv: '基地车',
   boat: '巡逻艇',
+  tender: '维修船',
   ship: '巡洋舰',
   heli: '直升机',
   fighter: '战斗机',
@@ -618,7 +639,7 @@ const nations = [
     early: 'airfield',
     requires: 'refinery',
     research: '空中补给',
-    effect: '飞行部队脱离战斗后每秒恢复 15 耐久',
+    effect: '飞行中的飞机脱离战斗 4 秒后，每秒恢复 15 耐久',
   },
   {
     special: 'heavy',
@@ -671,8 +692,14 @@ const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c ===
 // Weapon eligibility still depends on damage, never on membership alone.
 const isFieldSupport = (a) => !!D[a.k].healRange;
 const isVehicle = (a) => D[a.k].tab === 3 && !D[a.k].b;
+const isVessel = (a) => !!D[a.k].water && !D[a.k].b;
 const canAssist = (a, b) =>
-  a !== b && a.s === b.s && b.hp > 0 && (a.k === 'medic' ? !!D[b.k].inf : a.k === 'repairvan' && isVehicle(b));
+  a !== b &&
+  a.s === b.s &&
+  b.hp > 0 &&
+  ((a.k === 'medic' && !!D[b.k].inf) ||
+    (a.k === 'repairvan' && isVehicle(b)) ||
+    (a.k === 'tender' && isVessel(b)));
 const isArmy = (a) => !D[a.k].b && (D[a.k].damage > 0 || isFieldSupport(a));
 const FORMATION_ROLES = {
   armor: ['装甲前排', '#ffc468'],
@@ -685,7 +712,7 @@ const FORMATION_ROLES = {
 };
 function formationRole(a) {
   if (a.k === 'medic') return 'medical';
-  if (a.k === 'repairvan') return 'recovery';
+  if (a.k === 'repairvan' || a.k === 'tender') return 'recovery';
   if (!isArmy(a)) return 'support';
   if (a.k === 'tank' || a.k === 'heavy') return 'armor';
   if (a.k === 'flakcar' || a.k === 'rocket') return 'cover';

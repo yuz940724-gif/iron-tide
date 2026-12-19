@@ -2041,6 +2041,10 @@ header span {
 .hangar button:disabled small {color:inherit}
 .hangar button.pending {color:#f7ca78;border-top:2px solid #dda64a}
 .hangar .armed small {color:#a8edb5}
+.hangar .repairing small {color:#e2b4ff}
+.hangar .repairing {
+  background:linear-gradient(to right, #dfafff var(--repair-hp), #4b3c5d var(--repair-hp)) bottom / 100% 3px no-repeat, #201c33;
+}
 #buildingMenu:has(.hangar) .quickCards button {flex:1 0 var(--quick)}
 #buildingMenu:has(.hangar) .quickCards {flex:1}
 

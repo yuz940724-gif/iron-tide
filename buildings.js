@@ -55,24 +55,30 @@ function updateHangar(field) {
     const aircraft = wing[i],
       job = jobs[i - wing.length],
       k = (aircraft || job)?.k;
+    const damaged = aircraft && isAirRepairing(aircraft);
     const state = !k
       ? '空位'
       : job
       ? queue[0] === job
         ? '生产中'
         : '排队'
+      : damaged
+      ? unitState(aircraft)
       : aircraft.flight === 'resupply'
       ? statPower(run.p[0])
         ? '补给' + Math.ceil(aircraft.refill) + 's'
         : '缺电'
       : unitState(aircraft);
     const name = k ? shortUnitName(k) : '0' + (i + 1);
-    const label = name + ' · ' + state;
+    const hp = damaged ? Math.floor((100 * aircraft.hp) / aircraft.max) + '%' : '';
+    const label = name + ' · ' + state + (hp ? ' ' + hp : '');
     if (button.title !== label) {
       button.title = label;
       button.querySelector('b').textContent = name;
       button.querySelector('small').textContent = state;
-      button.className = job ? 'pending' : aircraft?.flight === 'ready' ? 'armed' : '';
+      button.className = job ? 'pending' : damaged ? 'repairing' : aircraft?.flight === 'ready' ? 'armed' : '';
+      button.style.setProperty('--repair-hp', hp);
+      button.setAttribute('aria-label', label);
     }
     button.disabled = !aircraft;
     button.dataset.plane = aircraft?.id || '';
@@ -192,9 +198,11 @@ function positionMenu(a) {
         (getComputedStyle($('commands')).position === 'static' ? 6 : $('commands').offsetHeight + 15)
     );
   // Choose an open side of the structure so the next building remains tappable.
-  const below = pt.y + D[a.k].size * cam.z * 0.28 + 9;
+  // Leave the four apron positions and repair numbers visible when the hangar fits beside them.
+  const apron = a.k === 'airfield' && run.a.some((u) => u.homeId === a.id && isParked(u));
+  const below = pt.y + (apron ? 82 * cam.z + 68 : D[a.k].size * cam.z * 0.28 + 9);
   const above = pt.y - (art[a.k + '0'].ay / art[a.k + '0'].scale) * cam.z - 14 - height;
-  const side = D[a.k].size * cam.z * 0.51 + 8;
+  const side = (apron ? 152 : D[a.k].size * 0.51) * cam.z + 8;
   const mid = pt.x - width / 2;
   const obstacles = [];
   for (const b of run.a) {

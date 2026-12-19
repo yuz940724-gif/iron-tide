@@ -765,6 +765,66 @@ void mast(double x,double z,double height){
  cyl(x-1.34,0,z+height-3.7,.38,6.95,iron);
  ball(x-1.34,0,z+height+3.24,.78,.78,.73,hot,6,4);
 }
+// Broad-beamed repair tender. A folding marine crane clears the stern
+// workshop, with tire fenders on both sides for coming alongside a ship.
+void tender(){
+ const C yellow=rgb(0xffbf0d),amber=rgb(0xff7605);
+ shipBody(41.,14.7,7.,steel);
+ slab(14,0,7.33,23,21.8,6.34,blue,.86,2.22);
+ slab(14,0,13.5,24,23,1.1,light,.3,2.2);
+ bridge(14,14.4,18.6);
+ hatch(16.4,0,24.4,3.46,blue);
+ antenna(10,3.4,24.4,7.6);
+ hatch(29,0,7.36,4.2,dark);
+ // Non-slip aft deck, striped sill, paired tool lockers and tow bollards.
+ slab(-22,0,7.34,36,18,.4,iron);
+ slab(-39,0,7.7,2.18,18,.45,yellow);
+ for(int j=-2;j<=2;j++)rod({-39.9,3.5*j-.68,8.18},{-38.13,3.5*j+.68,8.18},.76,charcoal,5);
+ for(double i:{-1.,1.}){
+  for(double x:{-25.,-12.,1.,14.}){
+   rod({x,i*14,4.5},{x,i*16,4.5},3.36,rubber,12);
+   rod({x,i*16,4.5},{x,i*16.31,4.5},1.62,iron,8);
+  }
+  cyl(-34,i*9.6,7.38,1.53,2.63,iron);
+  cyl(-34,i*9.6,9.94,1.86,.64,silver);
+  for(double x:{-23.,-14.3,-5.6}){
+   slab(x,i*10.3,7.4,8,5.4,4.72,blue,.51);
+   slab(x,i*10.3,11.92,8,5.4,.63,light,.21);
+   slab(x,i*13,10.6,3.83,.44,.82,silver);
+  }
+  cyl(4.51,i*7.1,14.46,2.38,8.32,dark);
+  cyl(4.51,i*7.1,21.23,2.45,1.61,white);
+  cyl(4.51,i*7.1,22.73,2.16,1.73,charcoal);
+  starLamp(10,i*6.2,25.4,amber,1.4);
+  for(int j=0;j<4;j++)slab(9.67+3.07*j,i*10.9,10.2,1.87,.47,1.91,glass,.18);
+ }
+ cyl(-9,0,7.68,7.1,3.35,dark,12);
+ cyl(-9,0,10.96,6.26,1.64,silver,12);
+ slab(-9,0,12.6,11.84,10.1,6.47,yellow,.87,1.07);
+ // Hydraulic rams and articulated boom, with suspended block and hook.
+ tilt(-9,17,1.27,[&](){slab(9,0,-3.3,20,7.1,6.6,yellow,.83);});
+ for(double i:{-1.,1.}){
+  rod({-13,i*3.76,16},{-11,i*3.76,24},1.22,iron);
+  rod({-11,i*3.76,24},{-8.22,i*3.76,33},.89,silver);
+ }
+ tilt(-3.65,34.2,.19,[&](){
+  slab(-10,0,-2.97,22,6.9,5.94,yellow,.62);
+  slab(-20,0,-3.27,2.22,7.3,6.54,charcoal,.41);
+  slab(-25.3,0,-2.1,10.4,5.42,4.2,yellow,.46);
+  for(double i:{-1.,1.})for(int j=0;j<3;j++){
+   double x=-15+j*3.85;
+   rod({x,i*3.45,-1.91},{x+2.4,i*3.45,1.91},.89,iron,5);
+  }
+ });
+ rod({-3.65,-4.26,34.2},{-3.65,4.26,34.2},3.27,iron,12);
+ rod({-3.65,-4.47,34.2},{-3.65,4.47,34.2},1.79,silver,10);
+ rod({-33,-3.1,28.54},{-33,3.1,28.54},2.61,iron,10);
+ for(double i:{-1.,1.})cyl(-33,i*1.28,18.3,.56,10.21,charcoal);
+ slab(-33,0,16.1,4.05,4.62,4.43,yellow,.7);
+ rod({-33,0,16.4},{-33,0,13.25},.93,iron);
+ rod({-33,0,13.25},{-30.61,0,12.56},.97,steel);
+ rod({-30.61,0,12.56},{-29.47,0,14.97},.97,steel,7,.44);
+}
 void boat(){
  shipBody(41.,10.36,5.7,iron);
  for(double i:{-1.,1.}){

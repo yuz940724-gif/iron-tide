@@ -20,7 +20,8 @@ kinds.update({'scout':(73,56,32,38),'miner':(110,78,47,53),'minerfull':(110,78,4
 kinds.update({'volley':(116,85,50,59),'jet':(108,77,54,48),'heli':(106,80,53,54)})
 kinds['fighter']=(90,72,45,44)
 kinds['repairvan']=(128,90,49,62)
-separate_pages=('fighter','medic','repairvan')
+kinds['tender']=(106,94,53,61)
+separate_pages=('fighter','medic','repairvan','tender')
 kinds.update({'boat':(90,59,45,34),'frigate':(108,81,54,50),'ship':(128,94,64,58)})
 for prefix in ['rifle','rocket','engineer','medic']:
     for step in ['','walkA','walkB']:kinds[prefix+step]=(66,49,23,35)

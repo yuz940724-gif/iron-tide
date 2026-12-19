@@ -285,6 +285,28 @@
     "y": 146,
     "file": "repairvan.webp"
   },
+  "tender0": {
+    "w": 172,
+    "h": 134,
+    "ax": 86,
+    "ay": 90,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 0,
+    "file": "tender.webp"
+  },
+  "tender1": {
+    "w": 172,
+    "h": 134,
+    "ax": 86,
+    "ay": 90,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 134,
+    "file": "tender.webp"
+  },
   "boat0": {
     "w": 170,
     "h": 108,

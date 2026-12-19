@@ -23,7 +23,7 @@ const teamColors = ['#43caff', '#ff6855', '#ffb433', '#cd92ff', '#c7d2d9'];
 const healColor = '#68f7aa';
 const repairColor = FORMATION_ROLES.recovery[1];
 const repairTool = new Path2D(paths.repair);
-const aidColor = (k) => (k === 'repairvan' ? repairColor : healColor);
+const aidColor = (k) => (k === 'medic' ? healColor : repairColor);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const bank = {},
   art = {},
@@ -45,7 +45,7 @@ const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
     : fetch(
-        p === 'art/units/manifest.json' ? p + '?v=9' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
+        p === 'art/units/manifest.json' ? p + '?v=10' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
       ).then((r) => {
         if (!r.ok) throw Error(p);
         return r.json();
@@ -132,7 +132,6 @@ function actorScale(a) {
 function flightHeight(a) {
   if (!D[a.k].air) return 0;
   const cruise = 52 + Math.sin(run.time * 3 + a.id) * 2;
-  if (!isFixedWing(a)) return cruise;
   if (isParked(a)) return 3;
   const climb = a.liftOff == null ? 1 : clamp((run.time - a.liftOff) / 0.6, 0, 1);
   const phase = a.flight === 'return' ? Math.min(a.landing ?? 1, climb) : climb;
@@ -333,7 +332,7 @@ function minimapMark(a, command) {
   const x = Math.round(miniX(a.x)),
     y = Math.round(miniY(a.y)),
     r = command ? 7 : D[a.k].b ? 5 : 3;
-  if (isFixedWing(a) && a.s === 0 && sel.has(a.id) && !isParked(a)) {
+  if (isFlying(a) && a.s === 0 && sel.has(a.id)) {
     mini.save();
     mini.translate(x, y);
     mini.rotate(Math.atan2(Math.sin(a.dir) / 2, Math.cos(a.dir)));
@@ -591,11 +590,11 @@ function drawActor(a) {
     ctx.save();
     ctx.translate(x, y - up - 23);
     ctx.scale(1, 0.5);
-    ctx.rotate(t * 42);
+    ctx.rotate(isParked(a) ? Math.PI / 4 : t * 42);
     ctx.fillStyle = '#1f2937cc';
     ctx.fillRect(-37, -1.8, 74, 3.6);
     ctx.fillRect(-1.8, -37, 3.6, 74);
-    circle(0, 0, 36, '#142a3717', '#c5d4d044');
+    if (!isParked(a)) circle(0, 0, 36, '#142a3717', '#c5d4d044');
     ctx.restore();
   }
   if (d.b && lighting[a.k] && Math.sin(t * 4 + a.id) > 0) {
@@ -707,7 +706,8 @@ function unitMarkAt(x, y) {
   }
   return null;
 }
-// Attach the gain to the recipient, not a location or an ID reused in the next battle.
+// Actor identity prevents gains leaking into the next battle. Keep the pad
+// so a fighter resuming patrol can leave its last repair number at the field.
 const healingPulses = new WeakMap();
 function showHealing(a) {
   if (a.s !== 0 || !(a.amount > 0)) return;
@@ -716,9 +716,9 @@ function showHealing(a) {
   const now = performance.now(),
     previous = healingPulses.get(patient);
   if (previous && now - previous.at < 420) previous.amount += a.amount;
-  else healingPulses.set(patient, { at: now, amount: a.amount, repair: a.k === 'repairvan' });
+  else healingPulses.set(patient, { at: now, amount: a.amount, repair: a.k !== 'medic', pad: patient.pad });
 }
-// A brief welding burst stays on the vehicle as it drives. Paint before
+// A brief welding burst follows its recipient. Paint before
 // labels so the spark never covers a name or changes its touch target.
 function weldingBurst(x, y, age) {
   if (reducedMotion.matches || age >= 0.4) return;
@@ -764,8 +764,17 @@ function drawUnitMarks(nearby) {
     if (gain && a.hp > 0 && a.s === 0) {
       const age = (now - gain.at) / 900;
       if (age < 1) {
-        if (gain.repair) weldingBurst(x - hw * 0.54, y - rise * 0.32, age);
-        gains.push({ x, y, rise, hw, age, repair: gain.repair, text: '+' + Math.ceil(gain.amount) });
+        if (gain.repair && !isFlying(a)) weldingBurst(x - hw * 0.54, y - rise * 0.32, age);
+        const anchor = gain.pad ? project(gain.pad) : { x, y };
+        gains.push({
+          ...anchor,
+          rise,
+          hw,
+          age,
+          parked: !!gain.pad,
+          repair: gain.repair,
+          text: '+' + Math.ceil(gain.amount),
+        });
       } else healingPulses.delete(a);
     }
     const active = sel.has(a.id),
@@ -796,20 +805,20 @@ function drawUnitMarks(nearby) {
   ctx.textBaseline = 'middle';
   for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
     const size = detail ? 12 : 11;
-    const flight = isFixedWing(a) && a.s === 0 && (active || detail) && flightLabels[a.flight];
+    const flight = D[a.k].air && a.s === 0 && (active || detail) && flightLabels[a.flight];
+    const repairing = a.s === 0 && isAirRepairing(a) && statPower(run.p[0]);
     const role = active && a.s === 0 && plane(a.k) === 0 && a.order?.slot?.role;
     const rank = role && FORMATION_ROLES[role];
-    const name = flight
-      ? shortUnitName(a.k) + '·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
-      : detail && a.s === 0 && ((D[a.k].inf && isArmy(a)) || isFieldSupport(a))
-      ? shortUnitName(a.k) + '·' + unitState(a)
-      : detail && rank
-      ? shortUnitName(a.k) + '·' + rank[0]
-      : detail
-      ? D[a.k].name
-      : shortUnitName(a.k);
+    const name =
+      flight || (detail && a.s === 0 && ((D[a.k].inf && isArmy(a)) || isFieldSupport(a)))
+        ? shortUnitName(a.k) + '·' + unitState(a)
+        : detail && rank
+        ? shortUnitName(a.k) + '·' + rank[0]
+        : detail
+        ? D[a.k].name
+        : shortUnitName(a.k);
     const shield = a.s === 0 && a.hold,
-      support = isFieldSupport(a);
+      support = isFieldSupport(a) || repairing;
     const icons = (shield ? 12 : 0) + (support ? 12 : 0);
     const w = size * name.length + 10 + icons,
       h = size + 7;
@@ -854,7 +863,7 @@ function drawUnitMarks(nearby) {
     }
     const team = teamColors[a.s],
       color =
-        flight && ['return', 'resupply', 'stranded'].includes(a.flight)
+        flight && !repairing && ['return', 'resupply', 'stranded'].includes(a.flight)
           ? '#ffcd64'
           : support && a.s === 0
           ? aidColor(a.k)
@@ -903,7 +912,7 @@ function drawUnitMarks(nearby) {
       const cx = left + (shield ? 21 : 9),
         cy = top + Math.floor(h / 2);
       ctx.save();
-      if (a.k === 'repairvan') {
+      if (a.k !== 'medic') {
         ctx.translate(cx - 6, cy - 6);
         ctx.scale(0.55, 0.55);
         ctx.fillStyle = highlight ? '#2e113e' : repairColor;
@@ -934,21 +943,45 @@ function drawHealing({ gains, bodies }) {
       h: b.h + 10,
     }))
     .concat(unitMarks);
+  const buttons = $('zoom');
+  const controls = {
+    x: buttons.offsetLeft,
+    y: buttons.offsetTop,
+    w: buttons.offsetWidth,
+    h: buttons.offsetHeight,
+  };
+  blocked.push(controls);
+  const origin = stage.getBoundingClientRect();
+  for (const panel of [buildingMenu, $('commands')]) {
+    if (panel.hidden) continue;
+    const r = panel.getBoundingClientRect();
+    if (r.top < origin.bottom)
+      blocked.push({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height });
+  }
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '800 13px system-ui,sans-serif';
   const travel = reducedMotion.matches ? 0 : 14;
-  for (const { x, y, rise, hw, age, text, repair } of gains) {
-    const w = Math.ceil(ctx.measureText(text).width / 2) + 5;
+  for (const { x, y, rise, hw, age, text, repair, parked } of gains) {
+    // Parked aircraft are only 34 pixels apart at minimum zoom. Use the
+    // space below their labels so the runway and health bars stay clear.
+    const w = Math.ceil(ctx.measureText(text).width / 2) + (parked && cam.z < 0.55 ? 2 : 5);
     const bar = y - rise;
     const offset = Math.max(hw, 14) + w + 4;
-    for (const [cx, cy] of [
+    const positions = [
       [x, bar - 41],
       [x + offset, bar + 7],
       [x - offset, bar + 7],
       [x, y + hw / 2 + travel + 14],
-    ]) {
+    ];
+    if (parked) {
+      const below = y + hw * 0.65 + travel + 38;
+      const edge = controls.w && below + 10 > controls.y ? controls.x : vw;
+      positions.unshift([clamp(x, w + 2, edge - w - 2), below]);
+      positions.push([x, below - 14], [x, below - 23], [x - offset, below - 11], [x + offset, below - 11]);
+    }
+    for (const [cx, cy] of positions) {
       const left = cx - w,
         right = cx + w,
         top = cy - 10 - travel,
@@ -1105,7 +1138,7 @@ function drawRanges(g, small = false) {
   const units = plan
     ? []
     : visible.filter((a) => a.s === 0 && sel.has(a.id) && (D[a.k].damage || D[a.k].healRange));
-  const planes = units.filter(isFixedWing);
+  const planes = units.filter((a) => D[a.k].air);
   if (planes.length) drawFlightRoutes(g, small, planes);
   if (mode === 'patrol') return;
   const focus =
@@ -1113,7 +1146,7 @@ function drawRanges(g, small = false) {
     units.find((a) => a.id === hover) ||
     (units.length <= 4 && units.every((a) => a.k === units[0].k) && units[0]);
   if (!focus || (!D[focus.k].damage && !D[focus.k].healRange) || focus.k === 'jet') return;
-  if (focus.k === 'fighter' && (isParked(focus) || !focus.ammo || focus.flight === 'return')) return;
+  if (isParked(focus) || focus.flight === 'return' || (focus.k === 'fighter' && !focus.ammo)) return;
   const p = run.p[0],
     d = D[focus.k];
   const offline = d.b && p.out < p.use - (plan ? d.power : 0);
@@ -1177,7 +1210,7 @@ function drawOrders() {
     let lines = 0;
     for (const a of visible) {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
-      if (a.k === 'jet' || (a.k === 'fighter' && (isParked(a) || a.flight === 'return'))) continue;
+      if (a.k === 'jet' || isParked(a) || a.flight === 'return') continue;
       const order = a.flight === 'ferry' && a.patrol ? { ...a.patrol, kind: 'move' } : a.order;
       // Support crews may also serve nearby units while on escort duty.
       // Mixed groups retain their main attack/march line, never a red line to a friend.

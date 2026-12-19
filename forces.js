@@ -11,7 +11,7 @@ function onScreen(a) {
   return pt.x >= 0 && pt.x < vw && pt.y >= 0 && pt.y < vh;
 }
 function weaponText(p, k, compact = false) {
-  if (k === 'repairvan') return '维修半径 ' + D[k].healRange + ' · 每秒 +' + D[k].healAmount;
+  if (k === 'repairvan' || k === 'tender') return '维修半径 ' + D[k].healRange + ' · 每秒 +' + D[k].healAmount;
   if (k === 'medic') return '治疗半径 ' + D.medic.healRange + ' · 每秒 +' + D.medic.healAmount;
   if (k === 'jet') return '爆炸半径 ' + D.jet.splash;
   const ground = weaponRange(p, k),
@@ -21,7 +21,8 @@ function weaponText(p, k, compact = false) {
     .join(' ');
 }
 function rangeCaption(p, k) {
-  if (k === 'repairvan') return '<span style="color:#e2b4ff">维修 +' + D[k].healAmount + '/秒</span>';
+  if (k === 'repairvan' || k === 'tender')
+    return '<span style="color:#e2b4ff">维修 +' + D[k].healAmount + '/秒</span>';
   if (k === 'medic') return '<span style="color:#84ffbc">治疗 +' + D.medic.healAmount + '/秒</span>';
   if (k === 'jet') return '定点轰炸';
   const g = weaponRange(p, k),
@@ -32,15 +33,25 @@ function rangeCaption(p, k) {
   );
 }
 function flightStatus(a) {
+  if (isAirRepairing(a)) {
+    if (!statPower(run.p[a.s])) return a.flight === 'resupply' ? '缺电 · 补给维修暂停' : '缺电 · 维修暂停';
+    const state =
+      a.flight === 'resupply' ? '补给 ' + Math.ceil(a.refill) + 's' : a.k === 'heli' ? '待命' : '已装弹';
+    return state + ' · 维修 ' + Math.floor((100 * a.hp) / a.max) + '%';
+  }
   if (a.flight === 'resupply')
     return statPower(run.p[a.s]) ? '补给 ' + Math.ceil(a.refill) + ' 秒' : '缺电 · 补给暂停';
-  if (a.flight === 'stranded') return flightLabels.stranded;
+  if (a.flight === 'stranded' || a.k === 'heli') return unitState(a);
   return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + payload(a);
 }
 function unitState(a) {
-  if (isFixedWing(a) || a.flight === 'stranded') return flightLabels[a.flight];
+  if ((a.flight === 'resupply' || isAirRepairing(a)) && !statPower(run.p[a.s])) return '缺电';
+  if (isAirRepairing(a)) {
+    return a.flight === 'resupply' ? '补给维修' : '维修中';
+  }
+  if (D[a.k].air && a.flight) return flightLabels[a.flight];
   if (isFieldSupport(a)) {
-    const repair = a.k === 'repairvan';
+    const repair = a.k !== 'medic';
     if (a.healing) return repair ? '维修中' : '救治中';
     if (a.hold) return repair ? '驻守维修' : '驻守救护';
     if (a.order?.kind === 'escort') {
@@ -163,7 +174,7 @@ function forcePanel(units) {
   const status = !first
     ? ''
     : chosen.length === 1
-    ? isFixedWing(first)
+    ? isFixedWing(first) || isAirRepairing(first)
       ? flightStatus(first)
       : unitState(first) + ' · ' + Math.ceil(first.hp) + '/' + first.max
     : new Set(ranks.map((a) => a.order.slot.role)).size > 1

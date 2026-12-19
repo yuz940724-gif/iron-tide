@@ -83,6 +83,7 @@ for (const diff of [0, 1, 2]) {
   assert(!m.enqueue(1, 'heli'));
   assert(!m.enqueue(1, 'medic'));
   assert(!m.enqueue(1, 'repairvan'));
+  assert(!m.enqueue(1, 'tender'));
   assert.equal(m.p[1].money, money);
   assert(m.cancel(1, 3, 'tank'));
   assert(m.enqueue(1, 'heli'));

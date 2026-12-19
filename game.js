@@ -644,8 +644,12 @@ function help() {
       '<p><b>救护</b>　兵营训练战地军医。军医会走近伤员，绿色圈内每秒为一名己方步兵恢复 12 点生命。单选军医再点步兵可跟随并优先救治，点「停止」解除。驻守时只在原地治疗。不能自疗，治疗效果不叠加。</p>' +
       '<p><b>随队维修</b>　战车工厂生产装甲维修车。单选维修车再点己方坦克等车辆可跟随，满耐久也会跟队。紫圈内每秒修复最多 24 点耐久。点「停止」解除跟随，「驻守」可原地维修。不能自修，维修效果不叠加。</p>' +
       '<p><b>机场机位</b>　每座机场有 4 个机位，直升机、战斗机与轰炸机共用。排队和出击中的飞机都占位，点机场可查看或选中每架飞机。失去机场后飞机优先转场，没有机位的生产订单自动退款。</p>' +
+      '<p><b>舰队维修</b>　船坞可生产舰队维修船。和军舰一起点水面推进，维修船会列在后方。也可单选维修船再点一艘己方军舰跟随。每秒修复最多 32 点耐久，不能自修，效果不叠加。点「停止」解除跟随，「驻守」可原地维修。</p>' +
+      '<p><b>机场维修</b>　飞机落地后补给和维修同步进行，每架每秒修复 ' +
+      AIRFIELD_REPAIR +
+      ' 点，缺电暂停。自动巡逻会等修满后复飞，装弹完毕也可手动出击。直升机点「返航」回机位维修，移动或攻击即可起飞。</p>' +
       '<p><b>定点轰炸</b>　美国建成机场和研究院后可生产雨燕轰炸机。选中后直接点敌军，或点「轰炸」在战场、小地图上指定落点。每架每次投一枚炸弹，返航后通电补给 10 秒，原地待命。集结点不影响轰炸机。J 轰炸，L 返航。</p>' +
-      '<p><b>空中巡逻</b>　四国机场均可生产游隼战斗机。默认守卫机场或机场集结点。选战斗机点「巡逻」再点战场或小地图，绿色圈内发现敌机就会出击。每架携带 4 枚空空导弹，交战结束或打空后自动返航，供电正常时补给 6 秒，再回原区。手动「返航」会取消巡逻。G 巡逻，L 返航。</p>' +
+      '<p><b>空中巡逻</b>　四国机场均可生产游隼战斗机。默认守卫机场或机场集结点。选战斗机点「巡逻」再点战场或小地图，绿色圈内发现敌机就会出击。每架携带 4 枚空空导弹，交战结束或打空后自动返航，供电正常时补给 6 秒，修满后再回原区。手动「返航」会取消巡逻。G 巡逻，L 返航。</p>' +
       '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
       '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每座进驻一人，进驻后每秒 +12。维修己方建筑不会消耗工程师。雷达可定点侦察，点研究院升级科技。</p>' +
       '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。点「全图」或按 V 暂停查看战场，点地图定位并继续。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
@@ -903,7 +907,7 @@ function hud() {
     small =
       a.k === 'airfield' && a.s === 0
         ? buildingStatus(a)
-        : isFixedWing(a) && a.s === 0
+        : d.air && a.flight && a.s === 0
         ? flightStatus(a)
         : a.k === 'lab' && p.study
         ? '研究 ' + Math.ceil(p.study.left) + 's'
@@ -970,7 +974,7 @@ function hud() {
       }
       if (bombers.length) html += btn('bomb', '轰炸', 'strike', 'primary');
       if (fighters.length) html += btn('patrol', '巡逻', 'patrol', 'primary');
-      if (bombers.length || fighters.length) html += btn('return', '返航', 'return');
+      if (soldiers.some((v) => D[v.k].air)) html += btn('return', '返航', 'return');
       if (other.length)
         html +=
           btn('march', '推进', 'target', 'primary') +
@@ -1217,15 +1221,10 @@ function go(a) {
         break;
       case 'return': {
         const n = run.command(units.filter(ownUnit), cam, 'return');
-        if (!n) break;
+        const stranded = units.some((v) => ownUnit(v) && D[v.k].air && !v.homeId);
+        if (!n && !stranded) break;
         clearMode();
-        announce(
-          units.some((v) => ownUnit(v) && isFixedWing(v) && !v.homeId)
-            ? '需要空闲机位才能返航'
-            : '已召回 · 返航后在机场待命',
-          null,
-          1.7
-        );
+        announce(stranded ? '需要空闲机位才能返航' : '已召回 · 落地后自动补给维修', null, 1.7);
         break;
       }
       case 'clearRally':
@@ -1238,7 +1237,7 @@ function go(a) {
         const active = combatants.every((v) => v.hold);
         run.command(combatants, cam, active ? 'stop' : 'hold');
         const staff = combatants.every(isFieldSupport);
-        const action = combatants.every((a) => a.k === 'repairvan')
+        const action = combatants.every((a) => a.k === 'repairvan' || a.k === 'tender')
           ? '维修'
           : combatants.every((a) => a.k === 'medic')
           ? '救护'
