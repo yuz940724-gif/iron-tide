@@ -266,8 +266,10 @@ async function start(saved = null, chosen = null) {
     popup(
       'error',
       '载入未完成',
-      '<p>战场文件未能完整载入。检查网络后可以重试。</p>' + btn('start', '重新载入', '', 'gold big')
+      '<p>战场文件未能完整载入。检查网络后可以重试。</p><button class="big gold" id="retryBattle">重新载入</button>'
     );
+    // Retry the same attempt, particularly when the player was loading a save.
+    $('retryBattle').onclick = () => start(saved, opts);
   } finally {
     loading = false;
   }

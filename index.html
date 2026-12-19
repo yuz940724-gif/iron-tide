@@ -7,6 +7,21 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="钢铁潮汐，原创单人即时战略游戏。展开基地车，建设基地，集结陆海空部队，与电脑对战。">
 <title>钢铁潮汐 · IRON TIDE</title>
+<script>
+// This fallback must still work if an essential script never arrives.
+window.addEventListener('error', event => {
+  const file = event.target;
+  if (!(file instanceof HTMLScriptElement && file.src) &&
+      !(file instanceof HTMLLinkElement && file.rel === 'stylesheet')) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    const box = document.getElementById('popup');
+    document.getElementById('veil').hidden = false;
+    box.innerHTML = '<h2>游戏文件下载中断</h2><p>恢复网络后重新加载页面，已有存档会保留。</p>' +
+      '<button class="big gold" id="reloadGame">重新加载页面</button>';
+    box.querySelector('button').onclick = () => location.reload();
+  }, {once:true});
+}, true);
+</script>
 <link rel="icon" href="art/mark.svg" type="image/svg+xml">
 <link rel="preload" href="./art/cover.webp" as="image">
 <link rel="stylesheet" href="style.css?v=4">
@@ -66,5 +81,5 @@
 <div id="tip" hidden></div>
 <div id="veil" hidden><div id="popup" class="steel" role="dialog" aria-modal="true"></div></div>
 <script src="rules.js?v=4"></script><script src="world.js?v=4"></script><script src="match.js?v=4"></script><script src="audio.js?v=4"></script><script src="music.js?v=4"></script>
-<script src="icons.js?v=4"></script><script src="render.js?v=4"></script><script src="forces.js?v=4"></script><script src="game.js?v=4"></script><script src="buildings.js?v=4"></script><script src="controls.js?v=4"></script>
+<script src="icons.js?v=4"></script><script src="render.js?v=4"></script><script src="forces.js?v=4"></script><script src="game.js?v=4.1"></script><script src="buildings.js?v=4"></script><script src="controls.js?v=4"></script>
 </body></html>
