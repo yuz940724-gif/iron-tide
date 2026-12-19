@@ -1,13 +1,14 @@
 'use strict';
 // World distances are measured on the ground. The image plane compresses y by half.
-const W = 4800,
-  H = 5760,
-  SPEEDS = [1, 1.5, 2, 3],
+const W = 7200,
+  H = 8640,
+  DOCK_REACH = 2010,
+  SPEEDS = [1, 1.5, 2, 3, 0.5],
   STEP = 1 / 20;
 // Keep the first two slots in their original corners for duels and old saves.
 const NEUTRAL = 4,
-  SX = [800, 4000, 800, 4000],
-  SY = [4180, 1580, 1580, 4180];
+  SX = [1000, 6200, 1000, 6200],
+  SY = [6640, 2000, 2000, 6640];
 const eastward = (s) => (SX[s] < W / 2 ? 1 : -1),
   southBank = (s) => SY[s] > H / 2;
 const $ = (id) => document.getElementById(id);
@@ -22,6 +23,13 @@ const factions = ['中国', '美国', '德国', '英国'],
   maps = ['松岭海峡', '赤岩峡湾', '雪线港口'];
 
 const tabs = ['建造', '防御', '步兵', '战车', '海空', '部队'];
+// Game seconds, including travel time only after departure. Attack budgets
+// count aircraft and naval support too. Army caps still cover home defenses.
+const CAMPAIGN = [
+  { first: 270, gap: 120, initial: 3, growth: 2, max: 7, build: 8, recruit: 14, arsenal: 720 },
+  { first: 210, gap: 100, initial: 4, growth: 2, max: 12, build: 6, recruit: 10, arsenal: 600 },
+  { first: 150, gap: 80, initial: 6, growth: 3, max: 18, build: 3, recruit: 7, arsenal: 480 },
+];
 const AI_CAP = [12, 24, 36],
   UNIT_CAP = 110;
 const PATROL_RADIUS = 760,
@@ -620,6 +628,28 @@ function roll(seed) {
 }
 function inDiamond(x, y, b, size = D[b.k].size) {
   return Math.abs(x - b.x) + Math.abs(y - b.y) < size * 0.93;
+}
+// Manifest columns are in texture pixels. Keep terrain, routes and bridge
+// collision aligned while retaining the original phone-sized texture atlas.
+const terrainCache = new WeakMap();
+function expandTerrain(map) {
+  if (map.top.length === W) return map;
+  if (terrainCache.has(map)) return terrainCache.get(map);
+  const scale = W / map.top.length;
+  const shoreline = (line) =>
+    Float32Array.from({ length: W }, (_, i) => {
+      const x = i / scale,
+        j = Math.floor(x);
+      return scale * (line[j] + ((line[j + 1] ?? line[j]) - line[j]) * (x - j));
+    });
+  const expanded = {
+    ...map,
+    top: shoreline(map.top),
+    bottom: shoreline(map.bottom),
+    bridges: map.bridges.map((b) => ({ x: b.x * scale, w: b.w * scale })),
+  };
+  terrainCache.set(map, expanded);
+  return expanded;
 }
 function landInfo(map, x, y) {
   const X = clamp(Math.round(x), 0, W - 1),

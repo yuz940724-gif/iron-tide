@@ -17,7 +17,7 @@ function raid(map, defense, flyer = 'jet', count = 1, blackout = false) {
   const hq = m.own(0, 'mcv')[0];
   assert(m.deploy(hq));
   assert(m.deploy(m.own(1, 'mcv')[0]));
-  if (!blackout) m.add('power', 0, 530, 4020);
+  if (!blackout) m.add('power', 0, hq.x - 270, hq.y - 160);
   defense.forEach((k, i) =>
     m.add(
       k,
@@ -116,16 +116,16 @@ for (const k of ['rocket', 'flakcar', 'boat', 'frigate', 'flak', 'sam']) {
 {
   const m = new Match({ country: 0, enemy: 1, diff: 1, map: 0 }, maps[0]);
   m.deploy(m.own(0, 'mcv')[0]);
-  m.add('power', 0, 530, 4020);
-  const pair = [m.add('sam', 0, 1000, 4200), m.add('sam', 0, 1000, 4500)];
+  m.add('power', 0, 730, 6480);
+  const pair = [m.add('sam', 0, 1200, 6660), m.add('sam', 0, 1200, 6960)];
   m.refresh();
-  const first = m.add('heli', 1, 1750, 4350);
+  const first = m.add('heli', 1, 1950, 6810);
   first.hp = 90;
   for (const a of pair) {
     const target = m.acquire(a);
     if (target) m.fire(a, target);
   }
   assert.equal(m.bullets.length, 1);
-  const second = m.add('heli', 1, 1770, 4420);
+  const second = m.add('heli', 1, 1970, 6880);
   assert.equal(m.acquire(pair[1]), second);
 }

@@ -3,6 +3,7 @@ function player(c) {
   return {
     c,
     eliminated: false,
+    raids: 0,
     money: 10000,
     out: 0,
     use: 0,
@@ -24,6 +25,7 @@ const researchText = ['武装部队的伤害提高 20%', '所有作战单位受�
 class Match {
   constructor(opt, map, save) {
     const enemies = opt.enemies || [opt.enemy];
+    map = expandTerrain(map);
     this.world = new World(map);
     const field = fieldData(map, opt.map, enemies.length + 1);
     this.trees = field.decoration;
@@ -37,6 +39,7 @@ class Match {
         for (const a of this.a) if (a.k === 'oil' && a.s === 2) a.s = NEUTRAL;
         for (const p of this.p) p.eliminated = false;
       }
+      if (this.mapWidth !== W) this.expandSave(this.mapWidth || 4800, opt.diff);
     } else {
       this.p = [opt.country, ...enemies].map(player);
       this.time = 0;
@@ -51,7 +54,7 @@ class Match {
         null,
         ...enemies.map((_, i) => ({
           next: 0,
-          wave: [195, 120, 88][opt.diff] + i * 12,
+          wave: CAMPAIGN[opt.diff].first + i * 12,
           turn: 0,
           n: 0,
           wait: 0,
@@ -62,10 +65,45 @@ class Match {
       for (const b of field.oils) this.add('oil', NEUTRAL, b.x, b.y);
     }
     for (const p of this.p) p.oilIncome ??= 0;
+    this.mapWidth = W;
     this.opt = { ...opt, enemies, enemy: enemies[0] };
     if (save) this.reconcileAirfields();
     this.recount();
     this.world.refresh(this.a);
+  }
+  expandSave(oldWidth, diff) {
+    const scale = W / oldWidth;
+    const resize = (v) => {
+      if (!Number.isFinite(v?.x) || !Number.isFinite(v?.y)) return;
+      v.x *= scale;
+      v.y *= scale;
+    };
+    // Runways, unlike the terrain, are still the same physical size.
+    for (const a of this.a) {
+      if (!a.pad) continue;
+      const home = this.alive(a.homeId);
+      if (home?.k === 'airfield') {
+        a.pad.x += (scale - 1) * home.x;
+        a.pad.y += (scale - 1) * home.y;
+      } else delete a.pad;
+    }
+    for (const a of this.a) {
+      for (const point of [a, a.order, a.guard, a.rally, a.patrol, a.egress]) resize(point);
+      if (isParked(a) && a.pad) Object.assign(a, a.pad);
+      // Grid cell IDs are tied to the old map width. Replan on the next step.
+      a.route = [];
+      delete a.goal;
+    }
+    for (const o of this.ores) resize(o);
+    for (const scan of this.scans) resize(scan);
+    for (const b of this.bullets) {
+      resize(b);
+      b.sx *= scale;
+      b.sy *= scale;
+    }
+    for (const [i, ai] of (this.ais || []).entries()) {
+      if (ai && !ai.n) ai.wave = Math.max(ai.wave, CAMPAIGN[diff].first + (i - 1) * 12);
+    }
   }
   get ai() {
     return this.ais[1];
@@ -205,7 +243,8 @@ class Match {
       let z = D[b.k];
       if (!z.b || b.hp <= 0) continue;
       if (inDiamond(b.x, b.y, v, d.size + z.size + 40)) return '和已有建筑太近';
-      if (b.s === s && b.k !== 'oil' && dist(b, v) < (d.water ? 1340 : b.k === 'hq' ? 620 : 455)) near = true;
+      if (b.s === s && b.k !== 'oil' && dist(b, v) < (d.water ? DOCK_REACH : b.k === 'hq' ? 620 : 455))
+        near = true;
     }
     return near ? '' : '请靠近己方基地建造';
   }
@@ -653,6 +692,7 @@ class Match {
       if (mode === 'mine' && a.k !== 'miner') continue;
       if (mode === 'hold' && !isArmy(a)) continue;
       count++;
+      delete a.defending;
       a.hold = mode === 'hold';
       a.guard = null;
       a.regroupUntil = 0;
@@ -1262,7 +1302,15 @@ class Match {
       return;
     }
     let target = o?.kind === 'attack' ? this.alive(o.id) : null;
+    if (a.defending && target) {
+      const home = this.own(a.s, 'hq')[0];
+      if (home && dist(home, target) > 1020) {
+        this.command([a], home, 'march');
+        return;
+      }
+    }
     if (target && !this.canFire(a, target)) target = null;
+    if (a.defending && !target) delete a.defending;
     if (!target && o?.kind === 'attack') o = a.order = null;
     if (d.damage) {
       if (!target) {
@@ -1361,7 +1409,8 @@ class Match {
     const p = this.p[s],
       c = p.c,
       n = nations[c],
-      diff = this.opt.diff;
+      diff = this.opt.diff,
+      scheme = CAMPAIGN[diff];
     let hq = this.own(s, 'hq')[0],
       mcv = this.own(s, 'mcv')[0];
     if (!hq) {
@@ -1376,7 +1425,7 @@ class Match {
       const v = this.suggest(s, j.k);
       if (v) this.place(s, j.k, v);
       else this.cancel(s, D[j.k].tab, j.k);
-      if (q === p.queues[0]) ai.buildAfter = this.time + [4.5, 2.6, 0.8][diff];
+      if (q === p.queues[0]) ai.buildAfter = this.time + scheme.build;
     }
     const q = p.queues;
     const spotted = this.a.filter((u) => u.s !== s && u.hp > 0 && isFlying(u) && this.visible(u, s));
@@ -1389,7 +1438,7 @@ class Match {
     ];
     const order = [...opening[c], 'factory', 'radar', 'lab', 'airfield', 'dock', 'missile'];
     let next = order.find((k) => !p.owned[k] && !this.prerequisite(s, k));
-    if (next === 'missile' && this.time < (c === 0 ? 220 : 290)) next = null;
+    if (next === 'missile' && this.time < scheme.arsenal - 100) next = null;
     if (!q[0].length && (!statPower(p) || (next && p.out - p.use < -D[next].power + 15))) next = 'power';
     if (next && !q[0].length && this.time >= (ai.buildAfter || 0)) this.enqueue(s, next);
     if (!q[1].length && p.owned.barracks && p.money > 1600) {
@@ -1410,7 +1459,11 @@ class Match {
       if (tech !== undefined) this.study(s, tech);
     }
     for (let b of this.a) if (b.s === s && D[b.k].b && b.hp < b.max * 0.78 && p.money > 400) b.repair = true;
+    // The widened banks put HQs beyond naval gun range. A fleet of ships
+    // alone cannot finish a match. Leave room for land and air production.
+    const shipsInService = this.a.filter((a) => a.s === s && isArmy(a) && D[a.k].water).length;
     const enlist = (k) => {
+      if (D[k].water && shipsInService >= Math.floor(AI_CAP[diff] / 4)) return false;
       if (!this.prerequisite(s, k) && p.money >= costs(c, k)) return this.enqueue(s, k);
     };
     if (p.owned.factory && p.owned.refinery && !q[3].length && !(p.owned.miner >= [1, 2, 3][diff])) {
@@ -1419,10 +1472,11 @@ class Match {
       if (enlist('miner')) ai.wait = Math.max(ai.wait, this.time + 2);
     }
     const army = this.a.filter((a) => a.s === s && isArmy(a));
-    if (army.length < AI_CAP[diff] && this.time > ai.wait && p.money > (p.owned.factory ? 500 : 2600)) {
+    const mobilized = Math.min(AI_CAP[diff], scheme.initial * 3 + ai.n * scheme.growth * 2);
+    if (army.length < mobilized && this.time > ai.wait && p.money > (p.owned.factory ? 500 : 2600)) {
       // Issue one purchase per recruitment decision. A queue reserves capacity
       // immediately, even when another factory finishes on the same tick.
-      ai.wait = this.time + [9, 5, 3.4][diff];
+      ai.wait = this.time + scheme.recruit;
       const turn = ai.turn++;
       const engineer = !p.owned.engineer && turn % 4 === 1 && this.a.some((a) => a.k === 'oil' && a.s !== s);
       const infantry = engineer ? 'engineer' : turn % 2 === 1 ? 'rocket' : 'rifle';
@@ -1466,34 +1520,91 @@ class Match {
     const target = this.opponent(s, ai.n);
     let enemy = this.own(target, 'hq')[0] || this.own(target, 'mcv')[0];
     if (!enemy) return;
-    if (p.owned.missile && p.nuke <= 0) this.action(s, 'nuke', enemy);
+    if (
+      p.owned.missile &&
+      p.nuke <= 0 &&
+      this.time >= scheme.arsenal &&
+      this.time >= (this.p[target].nextNuke || 0)
+    ) {
+      if (this.action(s, 'nuke', enemy)) this.p[target].nextNuke = this.time + 165;
+    }
     let threatened = this.a.find((a) => a.s !== s && isArmy(a) && dist(hq, a) < 795);
     if (threatened) {
       let units = army.filter(
         (a) => dist(a, hq) < 920 && !isFixedWing(a) && !D[a.k].water && this.canFire(a, threatened)
       );
       for (let a of units)
-        if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
+        if (a.order?.id !== threatened.id) {
+          this.command([a], threatened, 'attack', threatened);
+          a.defending = true;
+        }
     }
-    if (this.time >= ai.wave && army.length >= 2) {
-      ai.wave = this.time + [101, 77, 57][diff];
-      ai.n++;
-      const raid = diff === 2 && ai.n % 3 === 1 ? this.own(target, 'refinery')[0] || enemy : enemy;
-      const objective = this.visible(raid, s) ? raid : enemy;
-      for (const a of army) {
-        if (a.k === 'jet' && a.flight === 'ready') this.command([a], objective, 'attack', objective);
-      }
-      const troops = army.filter((a) => !isFixedWing(a) && !D[a.k].water && (!a.order || dist(a, hq) < 1250));
-      let group = troops.slice(0, Math.max(3, Math.floor(troops.length * (diff === 0 ? 0.68 : 0.9))));
-      if (group.length) this.command(group, raid, 'march');
-      for (let a of army.filter((u) => D[u.k].water)) {
-        const v = this.world.map;
-        const x = Math.round(raid.x);
-        const shore = raid.y > v.top[x] + v.bottom[x] ? v.bottom[x] * 2 - 60 : v.top[x] * 2 + 60;
-        this.command([a], { x: raid.x, y: shore }, 'march');
-      }
-      if (target === 0 && group.length) this.msg(0, '侦察报告 · ' + factions[c] + '正在集结', 'alert');
+    // Never pile separate armies on the same base within a short interval,
+    // even if a commander drops out and the rotation changes mid-wave.
+    const defending = this.p[target];
+    const departure = Math.max(ai.wave, defending.nextRaid || 0);
+    if (target === 0 && ai.warned !== ai.n && this.time >= departure - 30) {
+      ai.warned = ai.n;
+      this.notify('muster', { s, departure });
     }
+    if (this.time < departure || army.length < 2) return;
+    const stage = Math.min(ai.n, defending.raids ?? ai.n);
+    const limit = Math.min(scheme.max, scheme.initial + stage * scheme.growth);
+    const raid =
+      diff === 2 && stage > 0 && ai.n % 3 === 1
+        ? this.own(target, 'refinery').find((a) => this.visible(a, s)) || enemy
+        : enemy;
+    const available = army.filter(
+      (a) => a.hp > 0 && a.flight !== 'stranded' && !a.defending && (!a.order || dist(a, hq) < 1250)
+    );
+    const ground = available.filter((a) => !D[a.k].air && !D[a.k].water);
+    const aircraft = available.filter((a) => a.k === 'jet' && a.flight === 'ready');
+    const helicopters = available.filter((a) => a.k === 'heli');
+    const ships = available.filter((a) => D[a.k].water);
+    // Open with a scouting force. Siege weapons, aircraft and fleets only
+    // join later waves and use the same budget as the ground column.
+    const advanceGuard = ground.filter((a) => ['rifle', 'rocket', 'scout', 'flakcar', 'tank'].includes(a.k));
+    if (!stage) advanceGuard.sort((a, b) => Number(!D[a.k].inf) - Number(!D[b.k].inf));
+    const wing = stage ? [...aircraft, ...helicopters].slice(0, Math.min(stage, 3)) : [];
+    const fleet = stage ? ships.slice(0, Math.min(stage, 2)) : [];
+    const group = (stage ? ground : advanceGuard).slice(0, limit - wing.length - fleet.length);
+    const size = group.length + wing.length + fleet.length;
+    if (!size) {
+      ai.wave = this.time + 8;
+      return;
+    }
+    ai.wave = this.time + scheme.gap;
+    ai.n++;
+    defending.raids = stage + 1;
+    defending.nextRaid = this.time + scheme.gap * 0.8;
+    if (group.length) this.command(group, raid, 'march');
+    for (const a of wing) this.command([a], raid, 'attack', raid);
+    for (const a of fleet) {
+      const v = this.world.map;
+      const x = Math.round(raid.x);
+      const shore = raid.y > v.top[x] + v.bottom[x] ? v.bottom[x] * 2 - 60 : v.top[x] * 2 + 60;
+      this.command([a], { x: raid.x, y: shore }, 'march');
+    }
+    if (target === 0) {
+      this.incoming = {
+        s,
+        size,
+        air: wing.length,
+        ids: [...group, ...wing, ...fleet].map((a) => a.id),
+        at: this.time,
+      };
+      this.notify('raid', this.incoming);
+    }
+  }
+  nextRaid() {
+    let next = null;
+    for (let s = 1; s < this.p.length; s++) {
+      const ai = this.ais[s];
+      if (this.p[s].eliminated || this.opponent(s, ai.n) !== 0) continue;
+      const departure = Math.max(ai.wave, this.p[0].nextRaid || 0);
+      if (!next || departure < next.departure) next = { s, departure };
+    }
+    return next;
   }
   tick(dt = STEP) {
     if (this.result !== -1) return;

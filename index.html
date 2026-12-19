@@ -24,7 +24,7 @@ window.addEventListener('error', event => {
 </script>
 <link rel="icon" href="art/mark.svg" type="image/svg+xml">
 <link rel="preload" href="./art/cover.webp" as="image">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <main id="lobby">
@@ -43,7 +43,7 @@ window.addEventListener('error', event => {
   <div class="label">战场地图<div id="countMap"></div></div>
   <div id="mapChoose"><img id="mapPreview" alt="地图预览"><div class="previewTitle"><b id="mapTitle"></b><span id="mapInfo"></span></div><div class="paging"><button data-a="prev" aria-label="上一张地图" data-icon="left"></button><button data-a="next" aria-label="下一张地图" data-icon="right"></button></div></div>
   <div class="level"><span class="label">参战规模</span><div id="sizes" role="group" aria-label="参战规模"></div></div>
-  <div class="level"><span class="label">电脑难度</span><div id="levels"></div></div>
+  <div class="level"><span class="label" id="levelLabel">电脑难度<small>最早出兵</small></span><div id="levels"></div></div>
   <div id="starts"><button id="continue" data-a="resume" hidden>继续战局</button><button id="begin" class="gold" data-a="start">开始作战 <span data-icon="forward"></span></button></div>
  </section>
 </main>
@@ -51,7 +51,7 @@ window.addEventListener('error', event => {
  <div id="topbar">
   <button class="brand" data-a="home" title="定位基地"><img src="art/mark.svg" alt="">钢铁潮汐</button>
   <div id="funds" data-icon="funds"></div><div id="power" data-icon="power"></div><div id="pop" data-icon="troop"></div>
-  <div id="time"></div><button id="speed" data-a="speed">1×</button><button data-a="sound" title="声音设置" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
+  <div id="time"></div><button id="speed" data-a="speed" title="调整全场速度">1×</button><button data-a="sound" title="声音设置" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
  </div>
  <div id="arena">
   <canvas id="field"></canvas>
@@ -80,6 +80,6 @@ window.addEventListener('error', event => {
 </main>
 <div id="tip" hidden></div>
 <div id="veil" hidden><div id="popup" class="steel" role="dialog" aria-modal="true"></div></div>
-<script src="rules.js?v=5"></script><script src="world.js?v=5"></script><script src="match.js?v=5"></script><script src="audio.js?v=5"></script><script src="music.js?v=5"></script>
-<script src="icons.js?v=5"></script><script src="render.js?v=5"></script><script src="forces.js?v=5"></script><script src="game.js?v=5"></script><script src="buildings.js?v=5"></script><script src="controls.js?v=5"></script>
+<script src="rules.js?v=6"></script><script src="world.js?v=6"></script><script src="match.js?v=6"></script><script src="audio.js?v=6"></script><script src="music.js?v=6"></script>
+<script src="icons.js?v=6"></script><script src="render.js?v=6"></script><script src="forces.js?v=6"></script><script src="game.js?v=6"></script><script src="buildings.js?v=6"></script><script src="controls.js?v=6"></script>
 </body></html>

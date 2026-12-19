@@ -20,20 +20,21 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       await start(null, { country: 0, enemies: [1, 2, 3], map: 0, diff: 1 });
       paused = true;
       run.deploy(base());
-      const airfield = run.add('airfield', 0, 1250, 4160);
-      const home = run.add('fighter', 0, 1160, 3400);
-      const wing = run.add('fighter', 0, 1470, 3460);
-      const hostile = run.add('fighter', 1, 1360, 3030);
+      const { x, y } = base();
+      const airfield = run.add('airfield', 0, x + 450, y - 20);
+      const home = run.add('fighter', 0, x + 360, y - 780);
+      const wing = run.add('fighter', 0, x + 670, y - 720);
+      const hostile = run.add('fighter', 1, x + 560, y - 1150);
       for (const a of [home, wing, hostile]) {
         a.homeId = airfield.id;
         a.flight = 'patrol';
         a.ammo = FIGHTER_AMMO;
-        a.patrol = { x: 1300, y: 3340 };
+        a.patrol = { x: x + 500, y: y - 840 };
       }
       run.time = 12;
       run.tickID++;
       run.refresh();
-      cam = { x: 1300, y: 3500, z: 0.55 };
+      cam = { x: x + 500, y: y - 680, z: 0.55 };
       let labels = [],
         strokes = [],
         circles = [],
@@ -78,11 +79,12 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
         (a) => a.g === ctx && a.rx === PATROL_RADIUS * cam.z && a.ry === a.rx / 2,
       );
       results['minimap projection'] = circles.some(
-        (a) => a.g === mini && Math.abs(a.rx - PATROL_RADIUS / 12) < 1e-5 && a.ry === a.rx / 2,
+        (a) =>
+          a.g === mini && Math.abs(a.rx - (PATROL_RADIUS * mini.canvas.width) / W) < 1e-5 && a.ry === a.rx / 2,
       );
       results['patrol and weapon ranges distinct'] = line(ctx, '#8affb5', false) && line(ctx, '#60e2ff', true);
       mode = 'patrol';
-      patrolPreview = { x: 1440, y: 3090 };
+      patrolPreview = { x: x + 640, y: y - 1090 };
       paint(home);
       results['patrol preview hides previous orders'] =
         line(mini, '#8affb5', false) &&
@@ -135,7 +137,12 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       paint(hostile);
       results['enemy plans and ammunition hidden'] =
         !line(mini, '#8affb5', false) && !labels.includes('巡逻区') && !bars.some((b) => b.color === '#8aeaff');
-      const squadron = [home, wing, run.add('fighter', 0, 1100, 3400), run.add('fighter', 0, 1280, 3250)];
+      const squadron = [
+        home,
+        wing,
+        run.add('fighter', 0, x + 300, y - 780),
+        run.add('fighter', 0, x + 480, y - 930),
+      ];
       run.tickID++;
       for (const a of squadron) {
         run.command([a], airfield, 'return');

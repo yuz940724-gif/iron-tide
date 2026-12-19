@@ -97,12 +97,11 @@ async function test(browser, width, height, touch) {
     await press('#orders [data-a=rally]');
     const radar = await p.locator('#radar').boundingBox();
     await tap(radar.x + radar.width * 0.34, radar.y + radar.height * 0.77);
-    const flag = await p.evaluate(() => run.own(0, 'barracks')[0].rally);
-    assert(flag && Math.abs(flag.x - 1632) < 65);
+    assert(await p.evaluate(() => dist(run.own(0, 'barracks')[0].rally, { x: W * 0.34, y: H * 0.77 }) < 65));
     await press('[data-quick=rifle]');
     await press('[data-quick=rocket]');
     await press('[data-quick=rifle]');
-    await time(25);
+    await time(38);
     assert(
       await p.evaluate(() => run.own(0, 'rifle').every((a) => dist(a, run.own(0, 'barracks')[0].rally) < 160)),
     );
@@ -143,7 +142,7 @@ async function test(browser, width, height, touch) {
     assert(await p.evaluate(() => picked().every((a) => a.order?.kind === 'move')));
     await action('stop');
     await p.evaluate(() => {
-      const center = { x: 1650, y: 4500 };
+      const center = { x: SX[0] + 850, y: SY[0] + 320 };
       panTo(center);
       cam.z = 0.95;
       picked().forEach((a, i) => {
@@ -203,6 +202,11 @@ async function test(browser, width, height, touch) {
     if (touch) await dev.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     else await p.mouse.up();
     assert.deepEqual(await p.evaluate(() => picked().map((a) => a.k)), ['heli'], 'tap on a moving aircraft');
+    // Pan across both axes into the far corner, then return without losing selection.
+    await tap(radar.x + radar.width * 0.8, radar.y + radar.height * 0.81);
+    assert(await p.evaluate(() => dist(cam, { x: W * 0.8, y: H * 0.81 }) < 80));
+    await press('#orders [data-a=home]');
+    assert(await p.evaluate(() => dist(cam, base()) < 100 && picked()[0]?.k === 'heli'));
     assert.deepEqual(
       await p.evaluate(() => [stage.clientHeight === vh, $('tabs').scrollWidth <= $('tabs').clientWidth]),
       [true, true],

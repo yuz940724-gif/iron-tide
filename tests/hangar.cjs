@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const terrain = JSON.parse(read('art/land/manifest.json'));
 const source = ['rules.js', 'world.js', 'match.js'].map(read).join('\n');
-const { Match, D, STEP, AIRFIELD_CAP, costs, dist } = vm.runInThisContext(
-  '(() => {\n' + source + '\nreturn {Match,D,STEP,AIRFIELD_CAP,costs,dist};})()',
+const { Match, D, W, H, STEP, AIRFIELD_CAP, costs, dist } = vm.runInThisContext(
+  '(() => {\n' + source + '\nreturn {Match,D,W,H,STEP,AIRFIELD_CAP,costs,dist};})()',
 );
 assert.equal(AIRFIELD_CAP, 4);
 const tab = D.jet.tab;
@@ -18,11 +18,11 @@ function setup(s = 0) {
   m.ai.next = 3600; // Exercise the AI's production rules without autonomous spending.
   const p = m.p[s];
   p.money = 50000;
-  const add = (k, x, y) => m.add(k, s, s ? 4800 - x : x, s ? 5760 - y : y);
-  add('power', 600, 4550);
-  add('power', 600, 3820);
-  add('lab', 1060, 3800);
-  const home = add('airfield', 1100, 4350);
+  const add = (k, x, y) => m.add(k, s, s ? W - x : x, s ? H - y : y);
+  add('power', 800, 7010);
+  add('power', 800, 6280);
+  add('lab', 1260, 6260);
+  const home = add('airfield', 1300, 6810);
   m.refresh();
   return { m, p, home, add };
 }
@@ -64,12 +64,12 @@ for (const s of [0, 1]) {
   );
   assert(fleet(m, s).every((a) => a.homeId === home.id));
   const [fighter] = m.own(s, 'fighter');
-  assert.equal(m.command([fighter], { x: 2400, y: 2880 }, 'patrol'), 1);
+  assert.equal(m.command([fighter], { x: W / 2, y: H / 2 }, 'patrol'), 1);
   for (let i = 0; i < 5 / STEP; i++) m.tick();
   assert(dist(fighter, home) > 800);
   slots(m, home, 4, 0);
   reject(m, s, 'heli');
-  const backup = add('airfield', 1570, 4580);
+  const backup = add('airfield', 1770, 7040);
   m.refresh();
   reject(m, s, 'jet', home.id);
   assert(m.enqueue(s, 'fighter'));
@@ -109,8 +109,8 @@ for (const s of [0, 1]) {
 // Boats share the production queue with aircraft but must be unaffected by the runway loss.
 {
   const { m, p, home, add } = setup();
-  const backup = add('airfield', 1570, 4580);
-  const dock = add('dock', 1400, 2950);
+  const backup = add('airfield', 1770, 7040);
+  const dock = add('dock', 1400, m.world.map.bottom[1400] * 2 - 164);
   m.refresh();
   m.spawn(0, 'fighter', backup);
   m.spawn(0, 'heli', backup);
@@ -139,7 +139,7 @@ for (const s of [0, 1]) {
   assert(fleet(m, 0).every((a) => !a.homeId));
   const [heli] = m.own(0, 'heli');
   assert.equal(m.command([heli], dock, 'march'), 0, 'an unassigned helicopter cannot continue combat');
-  const rebuilt = add('airfield', 1100, 4350);
+  const rebuilt = add('airfield', 1300, 6810);
   m.refresh();
   slots(m, rebuilt, 3, 0);
   assert.equal(m.command([heli], dock, 'march'), 1);
@@ -148,8 +148,8 @@ for (const s of [0, 1]) {
 // Older saves can have neither assigned homes nor reserved queues, even with too many aircraft.
 {
   const { m, home, add } = setup();
-  const other = add('airfield', 1570, 4580);
-  m.add('airfield', 1, 3700, 1410);
+  const other = add('airfield', 1770, 7040);
+  m.add('airfield', 1, W - home.x, H - home.y);
   m.refresh();
   for (const k of ['jet', 'fighter', 'heli', 'jet']) m.spawn(0, k, home);
   m.spawn(0, 'heli', other);
@@ -194,22 +194,20 @@ for (const map of terrain.keys())
     }
     const [target] = m.own(1, 'hq');
     assert(m.command(m.own(0, 'heli'), target, 'attack', target));
-    // Elite's opening army destroys an undefended HQ before its air wing arrives.
-    // Buy ground defenses from mining income and keep the airspace open.
+    // Keep the HQ alive through the ground-only opening. Air strikes are now
+    // reserved for subsequent waves, so the test funds a small ground garrison.
     const base = m.own(0, 'hq')[0];
-    if (diff === 2)
-      for (const k of ['barracks', 'turret', 'turret', 'power', 'turret', 'turret']) {
-        assert(m.enqueue(0, k));
-        while (m.p[0].queues[D[k].tab][0].left > 0 && m.result === -1) {
-          if (m.p[0].owned.barracks && !m.p[0].queues[2].length && m.p[0].money > 1400) m.enqueue(0, 'rifle');
-          m.tick();
-        }
-        const point = m.suggest(0, k, { x: base.x + 180, y: base.y - 170 });
-        assert(m.place(0, k, point));
-      }
+    for (const k of ['barracks', 'turret']) {
+      assert(m.enqueue(0, k));
+      if (k === 'turret') for (let i = 0; i < 3; i++) assert(m.enqueue(0, 'rifle'));
+      for (let i = 0; i <= D[k].time / STEP; i++) m.tick();
+      const point = m.suggest(0, k, { x: base.x + 180, y: base.y - 170 });
+      assert(m.place(0, k, point));
+    }
     const phases = ['strike', 'return', 'resupply', 'ready'];
     let bomber;
-    while (m.time < 220 && m.result === -1 && phases.length) {
+    const deadline = m.ai.wave + 220;
+    while (m.time < deadline && m.result === -1 && phases.length) {
       m.tick();
       const [home] = m.own(1, 'airfield');
       if (!home) continue;
@@ -217,13 +215,10 @@ for (const map of terrain.keys())
       const jobs = m.p[1].queues[tab].filter((j) => D[j.k].air);
       assert(aircraft.length + jobs.length <= AIRFIELD_CAP);
       slots(m, home, aircraft.length, jobs.length);
-      if (diff === 2) {
-        if (base.hp < base.max) base.repair = true;
-        if (!m.p[0].queues[2].length && m.p[0].money > 450) m.enqueue(0, 'rifle');
-      }
       bomber ??= m.own(1, 'jet')[0];
       if (bomber?.flight !== phases[0]) continue;
       if (bomber.flight === 'strike') {
+        assert(m.ai.n > 1, 'bomber joined the opening wave');
         assert(m.own(1, 'fighter').length && m.own(1, 'heli').length);
         slots(m, home, 4, 0);
       }

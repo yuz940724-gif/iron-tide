@@ -6,6 +6,11 @@ const CELL = 40,
 const ix = (x, y) => clamp(Math.floor(x / CELL), 0, NX - 1) + NX * clamp(Math.floor(y / CELL), 0, NY - 1);
 const center = (i) => ({ x: (i % NX) * CELL + CELL * 0.5, y: Math.floor(i / NX) * CELL + CELL * 0.5 });
 const plane = (k) => (D[k].air ? 2 : D[k].water ? 1 : 0);
+// Each cached entry records one cell index. Keep the cache under 4 MiB
+// as the battlefield grows, including maps that outgrow 16-bit indices.
+const RouteIndex = N < 0xffff ? Uint16Array : Uint32Array;
+const NO_ROUTE = RouteIndex === Uint16Array ? 0xffff : 0xffffffff;
+const MAX_FIELDS = Math.max(1, Math.floor((4 * 1024 ** 2) / (N * RouteIndex.BYTES_PER_ELEMENT)));
 const dirs = [1, -1, NX, -NX, NX + 1, NX - 1, -NX + 1, -NX - 1];
 // Routing uses a shared reverse breadth-first field for each target cell.
 // Within one order the whole formation can share the bridge crossing.
@@ -14,7 +19,8 @@ class World {
     this.map = map;
     this.mask = [new Uint8Array(N), new Uint8Array(N)];
     this.paths = new Map();
-    this.list = new Int32Array(N);
+    this.list = new RouteIndex(N);
+    this.exits = [new Uint8Array(N), new Uint8Array(N)];
     for (let i = 0; i < N; i++) {
       const p = center(i),
         v = landInfo(map, p.x, p.y);
@@ -37,13 +43,35 @@ class World {
             if (inDiamond(p.x, p.y, a, r - 24)) this.blocks[i + j * NX] = 1;
           }
       }
+    // Only terrain and buildings impede movement. Test walls and corners
+    // once per rebuild instead of repeating those checks for every route.
+    for (let t = 0; t < 2; t++) {
+      const open = this.list; // Reuse the BFS work buffer until the first query.
+      for (let i = 0; i < N; i++) open[i] = this.mask[t][i] && !this.blocks[i] ? 1 : 0;
+      for (let i = 0; i < N; i++) {
+        if (!open[i]) {
+          this.exits[t][i] = 0;
+          continue;
+        }
+        const east = (i + 1) % NX && open[i + 1],
+          west = i % NX && open[i - 1],
+          south = open[i + NX],
+          north = open[i - NX];
+        let bits = (east ? 1 : 0) | (west ? 2 : 0) | (south ? 4 : 0) | (north ? 8 : 0);
+        if (south && east && open[i + NX + 1]) bits |= 16;
+        if (south && west && open[i + NX - 1]) bits |= 32;
+        if (north && east && open[i - NX + 1]) bits |= 64;
+        if (north && west && open[i - NX - 1]) bits |= 128;
+        this.exits[t][i] = bits;
+      }
+    }
   }
   free(t, i) {
     return t === 2 || (this.mask[t][i] && !this.blocks[i]);
   }
   nearest(t, p, reachable) {
     const i = ix(p.x, p.y);
-    if (this.free(t, i) && (!reachable || reachable[i] >= 0)) return i;
+    if (this.free(t, i) && (!reachable || reachable[i] !== NO_ROUTE)) return i;
     let best = -1,
       cost = Infinity;
     for (let r = 1; r < Math.max(NX, NY); r++) {
@@ -55,7 +83,7 @@ class World {
             v = cy + (k >= 2 ? j : k === 0 ? -r : r);
           if (u < 0 || u >= NX || v < 0 || v >= NY) continue;
           let n = u + v * NX;
-          if (!this.free(t, n) || (reachable && reachable[n] < 0)) continue;
+          if (!this.free(t, n) || (reachable && reachable[n] === NO_ROUTE)) continue;
           const dd = between(p, center(n));
           if (dd < cost) {
             cost = dd;
@@ -92,30 +120,35 @@ class World {
     }
     return true;
   }
-  field(t, end) {
-    let key = end + t * N;
-    if (this.paths.has(key)) return this.paths.get(key);
-    let next = new Int32Array(N);
-    next.fill(-1);
+  field(t, end, from = -1) {
+    const key = end + t * N;
+    // A local detour (e.g. around the refinery) only needs a small part
+    // of the field. Rebuild if another unit lies outside that explored area.
+    const cached = this.paths.get(key);
+    if (cached && (cached.complete || (from >= 0 && cached.next[from] !== NO_ROUTE))) return cached.next;
+    const next = cached?.next || new RouteIndex(N);
+    next.fill(NO_ROUTE);
     next[end] = end;
     let head = 0,
       tail = 1;
     const queue = this.list;
+    const exits = this.exits[t];
     queue[0] = end;
-    while (head < tail) {
-      let i = queue[head++],
-        x = i % NX;
-      for (let n = 0; n < 8; n++) {
-        const v = dirs[n],
-          j = i + v;
-        if (j < 0 || j >= N || next[j] !== -1 || Math.abs((j % NX) - x) > 1 || !this.free(t, j)) continue;
-        if (n > 3 && (!this.free(t, i + ((j % NX) - x)) || !this.free(t, j - ((j % NX) - x)))) continue;
+    while (head < tail && (from < 0 || next[from] === NO_ROUTE)) {
+      const i = queue[head++];
+      // Visit open directions in the original order, lowest set bit first.
+      let mask = exits[i];
+      while (mask) {
+        const n = 31 - Math.clz32(mask & -mask);
+        mask &= mask - 1;
+        const j = i + dirs[n];
+        if (next[j] !== NO_ROUTE) continue;
         next[j] = i;
         queue[tail++] = j;
       }
     }
-    if (this.paths.size >= 64) this.paths.delete(this.paths.keys().next().value);
-    this.paths.set(key, next);
+    if (!cached && this.paths.size >= MAX_FIELDS) this.paths.delete(this.paths.keys().next().value);
+    this.paths.set(key, { next, complete: head === tail });
     return next;
   }
   route(t, a, p) {
@@ -127,13 +160,13 @@ class World {
     let out = this.free(t, ix(a.x, a.y)) ? [] : [prev];
     if (!out.length) prev = a;
     if (this.line(t, prev, goal)) return [...out, goal];
-    let next = this.field(t, end);
-    if (next[i] < 0) {
+    let next = this.field(t, end, i);
+    if (next[i] === NO_ROUTE) {
       // A nearby cell may sit in a pocket between two buildings. Approach via the connected perimeter.
       end = this.nearest(t, p, this.field(t, i));
       goal = center(end);
-      next = this.field(t, end);
-      if (next[i] < 0) return out;
+      next = this.field(t, end, i);
+      if (next[i] === NO_ROUTE) return out;
     }
     let far = prev;
     for (let n = 0; n < N && i !== end; n++) {
@@ -153,46 +186,38 @@ function fieldData(map, index, slots = 2) {
   const ffa = slots > 2;
   const random = roll(index + 9471),
     ores = [],
-    decoration = [],
-    oils = [
-      { x: 1850, y: 3830 },
-      { x: 2950, y: 1930 },
-      ffa ? { x: 1850, y: 1930 } : { x: 900, y: 1300 },
-      ffa ? { x: 2950, y: 3830 } : { x: 3900, y: 4460 },
-    ];
-  // The extra corners have the same starting mine, reserve and gems.
-  // Keep the original order (and therefore saved ore IDs) intact for duels.
-  const pairs = [
-    [386, 4450],
-    [1200, 4790],
-    [2050, 4290],
-  ];
-  if (!ffa) pairs.push([2950, 3900, 9, true], [3420, 4960]);
-  pairs.push([500, 3610, 4, true, 420]);
-  for (let side = 0; side < (ffa ? 4 : 2); side++)
-    for (const [baseX, baseY, count = 9, gem = false, q = 830] of pairs) {
-      const right = eastward(side) < 0,
-        north = !southBank(side),
-        x = right ? W - baseX : baseX,
-        y = north ? H - baseY : baseY;
+    decoration = [];
+  const point = (s, dx, dy) => ({
+    x: SX[s] + dx * eastward(s),
+    y: SY[s] + dy * (southBank(s) ? 1 : -1),
+  });
+  // Retain four oil wells. In duels two are on the far side of the river.
+  const oils = SX.map((_, s) => (ffa || s < 2 ? point(s, 1410, -630) : point(s, 240, 290)));
+  // Preserve short opening hauls and the original finite ore budget. The
+  // third deposit now sits near the middle of each bank and needs an escort.
+  // Match the local turns in each map's roads without blocking bridge approaches.
+  const bank = [
+    [2340, 430],
+    [1960, -310],
+    [2040, -630],
+  ][index];
+  const deposits = [[-414, 270], [400, 610], bank];
+  if (!ffa) deposits.push([3280, [-900, -440, -600][index], 9, true], [4260, 910]);
+  deposits.push([-300, -570, 4, true, 420]);
+  for (let side = 0; side < (ffa ? 4 : 2); side++) {
+    for (const [dx, dy, count = 9, gem = false, q = 830] of deposits) {
       for (let j = 0; j < count; j++) {
-        let ang = j * 2.4,
+        const angle = j * 2.4,
           radius = Math.sqrt(j) * 51;
-        let X = x + Math.cos(ang) * radius * (ffa && right ? -1 : 1),
-          Y = y + Math.sin(ang) * radius * (ffa && north ? -1 : 1);
-        if (landInfo(map, X, Y).wet) continue;
-        ores.push({
-          id: ores.length,
-          x: X,
-          y: Y,
-          q,
-          gem,
-          seed: random(),
-        });
+        const pos = point(side, dx + Math.cos(angle) * radius, dy + Math.sin(angle) * radius);
+        if (landInfo(map, pos.x, pos.y).wet) continue;
+        ores.push({ id: ores.length, ...pos, q, gem, seed: random() });
       }
     }
-  for (let o of oils) if (landInfo(map, o.x, o.y).wet) o.y += o.y < H / 2 ? -310 : 310;
-  for (let i = 0; i < 172; i++) {
+  }
+  const roadH = map.roads?.length,
+    roadW = map.roads?.[0].length;
+  for (let i = 0; i < 330; i++) {
     let x = random() * W,
       y = random() * H,
       rock = random() < 0.2;
@@ -202,12 +227,12 @@ function fieldData(map, index, slots = 2) {
       if (X < 15 || X > W - 15 || Y < 20 || Y > H - 12) continue;
       let p = { x: X, y: Y };
       if (
-        map.roads?.[Math.floor(Y / 48)]?.[Math.floor(X / 24)] === '1' ||
+        map.roads?.[Math.floor((Y * roadH) / H)]?.[Math.floor((X * roadW) / W)] === '1' ||
         landInfo(map, X, Y).wet ||
-        map.bridges.some((b) => Math.abs(b.x - X) < b.w * 0.7 && Math.abs(Y - H / 2) < 950) ||
-        oils.some((b) => dist(b, p) < 160) ||
-        ores.some((b) => dist(b, p) < 89) ||
-        SX.some((x, s) => s < slots && Math.hypot(x - X, SY[s] - Y) < (rock ? 580 : 710))
+        map.bridges.some((b) => Math.abs(b.x - X) < b.w * 0.7 && Math.abs(Y - H / 2) < 1450) ||
+        oils.some((b) => between(b, p) < 160 ** 2) ||
+        ores.some((b) => between(b, p) < 89 ** 2) ||
+        SX.some((x, s) => s < slots && (x - X) ** 2 + (SY[s] - Y) ** 2 < (rock ? 580 : 710) ** 2)
       )
         continue;
       decoration.push({

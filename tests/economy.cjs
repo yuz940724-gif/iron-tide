@@ -76,7 +76,7 @@ for (const diff of [0, 1, 2]) {
   // Different training queues compete for the same last two army slots.
   const m = fixture(diff);
   assert.equal(AI_CAP[diff], [12, 24, 36][diff]);
-  for (let n = 0; n < AI_CAP[diff] - 2; n++) m.add('rifle', 1, 3900, 1400);
+  for (let n = 0; n < AI_CAP[diff] - 2; n++) m.add('rifle', 1, 6200, 1650);
   assert(m.enqueue(1, 'rifle'));
   assert(m.enqueue(1, 'tank'));
   const money = m.p[1].money;
@@ -92,7 +92,7 @@ console.log('All countries and difficulties passed prices, refunds, production s
 assert.equal(UNIT_CAP, 110);
 for (const s of [0, 1]) {
   const m = fixture(1);
-  for (let n = 0; n < UNIT_CAP - 1; n++) m.add('miner', s, 1200, 4100);
+  for (let n = 0; n < UNIT_CAP - 1; n++) m.add('miner', s, 1450, 6400);
   assert(m.enqueue(s, 'refinery'));
   assert(!m.enqueue(s, 'rifle'));
   assert(m.cancel(s, 0, 'refinery'));
@@ -139,7 +139,7 @@ function audit(diff, slots, depleted = false) {
   m.notify = (event, a) => {
     if (event === 'income') accounts[a.s].mined += a.amount;
   };
-  const seconds = diff === 0 ? 235 : 160;
+  const seconds = Math.ceil(Math.max(...m.ais.slice(1).map((a) => a.wave))) + 50;
   for (let tick = 0; tick < seconds / STEP && m.result < 0; tick++) {
     for (const [s, p] of m.p.entries()) accounts[s].oil += (p.owned.oil || 0) * 12 * STEP;
     m.tick();

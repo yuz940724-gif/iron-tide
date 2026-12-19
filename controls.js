@@ -409,12 +409,15 @@ stage.addEventListener(
 );
 const miniMap = $('radar');
 function radarAt(e) {
-  const o = local(e, miniMap);
+  const r = miniMap.getBoundingClientRect();
   return {
-    x: clamp((W * o.x) / miniMap.clientWidth, 10, W - 10),
-    y: clamp((H * o.y) / miniMap.clientHeight, 10, H - 10),
+    x: clamp((W * (e.clientX - r.left)) / r.width, 10, W - 10),
+    y: clamp((H * (e.clientY - r.top)) / r.height, 10, H - 10),
   };
 }
+// Make the radar an explicit tap target. Otherwise mobile browsers can
+// redirect a corner tap to the nearby enemy locator before pointerdown.
+miniMap.onclick = (e) => e.stopPropagation();
 miniMap.oncontextmenu = (e) => e.preventDefault();
 miniMap.onpointerdown = (e) => {
   if (!run || paused) return;

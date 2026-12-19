@@ -101,7 +101,7 @@ async function check(browser, width, height, touch) {
     const mini = await p.locator('#radar').boundingBox();
     await tap(mini.x + mini.width * 0.44, mini.y + mini.height * 0.59);
     assert.deepEqual(await flight(), ['jet', 'strike', 1]);
-    assert(await p.evaluate(() => mode === '' && dist(picked()[0].order, { x: 2112, y: 3398 }) < 75));
+    assert(await p.evaluate(() => mode === '' && dist(picked()[0].order, { x: W * 0.44, y: H * 0.59 }) < 75));
     await advance(2);
     await act('locate');
     await shot('strike');

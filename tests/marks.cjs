@@ -22,23 +22,24 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       const results = {};
       run.deploy(base());
       run.time = 10;
-      const facility = run.add('barracks', 0, 1080, 4070);
-      const sam = run.add('sam', 0, 1680, 4620);
-      run.add('power', 0, 550, 4360);
+      const { x, y } = base();
+      const facility = run.add('barracks', 0, x + 280, y - 110);
+      const sam = run.add('sam', 0, x + 880, y + 440);
+      run.add('power', 0, x - 250, y + 180);
       run.refresh();
       const actors = ['rifle', 'tank', 'flakcar', 'rocket'].map((k, i) =>
-        run.add(k, 0, 1220 + 170 * (i % 2), 3900 + 430 * Math.floor(i / 2)),
+        run.add(k, 0, x + 420 + 170 * (i % 2), y - 280 + 430 * Math.floor(i / 2)),
       );
-      const enemy = run.add('heli', 1, 1600, 4160);
+      const enemy = run.add('heli', 1, x + 800, y - 20);
       run.time += 1;
       run.tickID++;
-      cam = { x: 1300, y: 4190, z: 0.63 };
+      cam = { x: x + 500, y: y + 10, z: 0.63 };
       sel = new Set([facility.id]);
-      facility.rally = { x: 1490, y: 4060 };
+      facility.rally = { x: x + 690, y: y - 120 };
       draw();
       minimap();
-      const flagX = Math.round(facility.rally.x / 12);
-      const flagY = Math.round(facility.rally.y / 24);
+      const flagX = Math.round((facility.rally.x / W) * mini.canvas.width);
+      const flagY = Math.round((facility.rally.y / H) * mini.canvas.height);
       const pixel = () => Array.from(mini.getImageData(flagX + 5, flagY - 18, 1, 1).data);
       results['visible rally flag'] = pixel().join(',') === '255,202,72,255';
       results['small infantry zoom boost'] = actorScale(actors[0]) > 1 && actorScale(facility) === 1;
@@ -47,7 +48,7 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       const m = unitMarks.find((m) => m.actor === actors[0]);
       panTo(enemy);
       results['panning invalidates old hit regions'] = m && !unitMarkAt(m.x + m.w / 2, m.y + m.h / 2);
-      cam = { x: 1300, y: 4190, z: 0.63 };
+      cam = { x: x + 500, y: y + 10, z: 0.63 };
       sel = new Set([actors[2].id]);
       actors[2].hold = true;
       const paths = [];
@@ -63,10 +64,12 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       const dashed = () => paths.some(([color, n]) => color === '#60e2ff' && n);
       results['dual weapon range'] = solid() && dashed();
       paths.length = 0;
-      plan = { k: 'sam', x: 1080, y: 4530 };
+      plan = { k: 'sam', x: x + 280, y: y + 350 };
       draw();
       results['air only preview'] = !solid() && dashed() && !unitMarks.length;
-      results['existing AA coverage behind preview'] = paths.some(([color, n]) => color === 'rgba(96, 226, 255, 0.6)' && n);
+      results['existing AA coverage behind preview'] = paths.some(
+        ([color, n]) => color === 'rgba(96, 226, 255, 0.6)' && n,
+      );
       const oldOut = run.p[0].out;
       run.p[0].out = run.p[0].use;
       paths.length = 0;
@@ -85,7 +88,7 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       draw();
       results['no enemy weapon overlay'] = !solid() && !dashed();
       for (let i = 0; i < 45; i++)
-        run.add(i % 2 ? 'rifle' : 'tank', 0, 1250 + (i % 7) * 32, 3910 + Math.floor(i / 7) * 40);
+        run.add(i % 2 ? 'rifle' : 'tank', 0, x + 450 + (i % 7) * 32, y - 270 + Math.floor(i / 7) * 40);
       run.tickID++;
       sel = new Set(actors.map((a) => a.id));
       draw();

@@ -27,8 +27,8 @@ function reload(m) {
 function close(n, expected) {
   assert(Math.abs(n - expected) < 1e-6);
 }
-const home = { x: 2000, y: 4500 },
-  goal = { x: 2700, y: 4500 };
+const home = { x: 2000, y: 6900 },
+  goal = { x: 2700, y: home.y };
 
 // Parked units may pursue briefly, then return. Hold prevents pursuit but
 // never prevents firing. March resumes after contact. Move forces a retreat.
@@ -72,11 +72,11 @@ for (const mode of ['stop', 'hold', 'march', 'move']) {
   m.command([runner], runner, 'hold');
   step(m, 0.5);
   assert(tank.x > home.x);
-  m.command([runner], { x: 4150, y: 4500 }, 'move');
+  m.command([runner], { x: 4150, y: home.y }, 'move');
   step(m, 5);
   assert(dist(tank, home) < 18 && !tank.guard);
-  const miner = m.add('miner', 0, 1600, 4800),
-    air = m.add('heli', 1, 2200, 4300);
+  const miner = m.add('miner', 0, 1600, 7200),
+    air = m.add('heli', 1, 2200, 6700);
   assert.equal(m.command([tank, miner], air, 'attack', air), 0);
   assert(!tank.order && !miner.order);
 }
@@ -138,10 +138,10 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
 // A second battery should cover the next aircraft once a lethal shot is in flight.
 {
   const m = fixture();
-  m.add('sam', 0, 2000, 4500);
-  m.add('sam', 0, 2000, 4300);
-  const first = m.add('heli', 1, 2350, 4400),
-    second = m.add('heli', 1, 2530, 4380);
+  m.add('sam', 0, 2000, home.y);
+  m.add('sam', 0, 2000, home.y - 200);
+  const first = m.add('heli', 1, 2350, home.y - 100),
+    second = m.add('heli', 1, 2530, home.y - 120);
   first.hp = 110;
   m.command([first, second], first, 'hold');
   step(m, 0.2);
@@ -163,10 +163,10 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
   m.ai.next = 0;
   m.computer(1);
   assert.equal(m.p[1].queues[1].length, 0);
-  for (let i = 0; i < 2; i++) m.add('heli', 0, 1500 + 200 * i, 4000);
+  for (let i = 0; i < 2; i++) m.add('heli', 0, 1500 + 200 * i, 6400);
   step(m, 2);
   assert.equal(m.p[1].queues[1].length, 0, 'AI must not react to aircraft in fog');
-  m.scans.push({ s: 1, x: 1600, y: 4000, until: m.time + 8 });
+  m.scans.push({ s: 1, x: 1600, y: 6400, until: m.time + 8 });
   step(m, 2);
   assert.equal(m.p[1].queues[1][0].k, 'sam');
   step(m, 40);
@@ -177,7 +177,7 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
 // The default muster area leaves gaps between infantry for touch selection.
 {
   const m = fixture();
-  const b = m.add('barracks', 0, 875, 3904);
+  const b = m.add('barracks', 0, 1075, 6364);
   m.refresh();
   const troops = [];
   for (let i = 0; i < 8; i++) {
@@ -193,10 +193,10 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
 // even if a saved game is reloaded while both jobs are in the shared queue.
 {
   let m = fixture();
-  const stations = [m.add('barracks', 0, 1300, 4200), m.add('barracks', 0, 2210, 4200)];
+  const stations = [m.add('barracks', 0, 1500, 6600), m.add('barracks', 0, 2410, 6600)];
   m.refresh();
   for (const [i, station] of stations.entries()) {
-    assert(m.setRally(station, { x: station.x, y: 4700 }));
+    assert(m.setRally(station, { x: station.x, y: 7100 }));
     assert(m.enqueue(0, i ? 'rocket' : 'rifle', station.id));
   }
   m = reload(m);
@@ -208,15 +208,16 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
 }
 
 // Production flags belong to individual buildings and survive save/reload.
-for (const [map, stage] of terrain.entries()) {
+for (const map of terrain.keys()) {
   const m = fixture(map);
-  const b = m.add('barracks', 0, 1600, 4400),
-    fac = m.add('factory', 0, 2000, 4600);
+  const stage = m.world.map;
+  const b = m.add('barracks', 0, 1800, 6800),
+    fac = m.add('factory', 0, 2200, 7000);
   const shipyard = m.add('dock', 0, 700, stage.bottom[700] * 2 - 160);
-  const airport = m.add('airfield', 0, 1200, 4900);
+  const airport = m.add('airfield', 0, 1400, 7300);
   m.refresh();
-  const water = { x: 1650, y: stage.top[1650] + stage.bottom[1650] };
-  const flag = { x: 2250, y: 1200 };
+  const water = { x: 2475, y: stage.top[2475] + stage.bottom[2475] };
+  const flag = { x: 3375, y: 1800 };
   assert(m.setRally(b, flag));
   assert(!m.setRally(b, water));
   assert.deepEqual(b.rally, flag);
@@ -236,7 +237,7 @@ for (const [map, stage] of terrain.entries()) {
   assert(army.every((a) => a.order?.kind === 'march'));
   assert.equal(new Set(army.map((a) => a.order.x + ',' + a.order.y)).size, 8);
   assert(m.setRally(b, null) && !b.rally);
-  step(m, 76);
+  step(m, 114);
   assert(army.every((a) => !a.order && dist(a, flag) < 140));
   assert(vehicles.every((a, i) => !a.order && dist(a, i === 0 ? goal : water) < 20));
 
@@ -244,11 +245,11 @@ for (const [map, stage] of terrain.entries()) {
   const convoy = fixture(map);
   const kinds = ['rifle', 'tank', 'rocket', 'siege', 'heavy', 'scout'];
   const group = Array.from({ length: 36 }, (_, i) =>
-    convoy.add(kinds[i % 6], 0, 1950 + (i % 8) * 64, 4700 + Math.floor(i / 8) * 64),
+    convoy.add(kinds[i % 6], 0, 2925 + (i % 8) * 64, 7050 + Math.floor(i / 8) * 64),
   );
-  const target = { x: 2100, y: 1100 };
+  const target = { x: 3150, y: 1650 };
   convoy.command(group, target, 'march');
-  for (let i = 0; i < 90 / STEP; i++) {
+  for (let i = 0; i < 135 / STEP; i++) {
     convoy.tick();
     for (const u of group) assert(convoy.world.free(plane(u.k), ix(u.x, u.y)));
   }

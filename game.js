@@ -102,7 +102,10 @@ function roster() {
 }
 function lobby() {
   for (let i = 0; i < 4; i++) $('nations').children[i].classList.toggle('on', i === opt.country);
-  for (let i = 0; i < 3; i++) $('levels').children[i].classList.toggle('on', i === opt.diff);
+  for (let i = 0; i < 3; i++) {
+    $('levels').children[i].classList.toggle('on', i === opt.diff);
+    $('levels').children[i].setAttribute('aria-pressed', String(i === opt.diff));
+  }
   for (const [i, item] of [...$('sizes').children].entries()) {
     item.classList.toggle('on', i + 2 === opt.size);
     item.setAttribute('aria-pressed', String(i + 2 === opt.size));
@@ -114,7 +117,7 @@ function lobby() {
     '<b>' + n.doctrine + '</b><span>专属 · ' + D[n.special].name + '</span><div>' + n.perks + '</div>';
   $('countMap').innerHTML = '<b>0' + (i + 1) + '</b> / 03';
   $('mapTitle').textContent = maps[i];
-  $('mapInfo').textContent = ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
+  $('mapInfo').textContent = '大型 · ' + ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
   const img = 'art/land/thumb' + i + '.webp';
   $('mapPreview').src = window.PACK ? PACK[img] : img;
   $('continue').hidden = !storage.get('battle', null)?.match;
@@ -125,7 +128,9 @@ function boot() {
     .querySelectorAll('[data-icon]')
     .forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon)));
   $('nations').innerHTML = factions.map((n, i) => btn('nation' + i, flagText(i))).join('');
-  $('levels').innerHTML = diffNames.map((n, i) => btn('diff' + i, n)).join('');
+  $('levels').innerHTML = diffNames
+    .map((n, i) => btn('diff' + i, n + '<small>' + clock(CAMPAIGN[i].first) + '</small>'))
+    .join('');
   $('sizes').innerHTML = ['1 对 1', '三国混战', '四国混战'].map((n, i) => btn('size' + (i + 2), n)).join('');
   $('tabs').innerHTML = tabs
     .map((n, i) => btn('tab' + i, n, ['build', 'shield', 'infantry', 'armor', 'sea', 'troop'][i]))
@@ -140,6 +145,17 @@ function announce(text, tone, life = 2.7) {
   if (tone) sfx.play(tone);
 }
 function eventFX(type, a) {
+  if (type === 'muster' || type === 'raid') {
+    const accelerated = SPEEDS[pace] > 1;
+    if (accelerated) pace = 0;
+    const country = factions[run.p[a.s].c];
+    const report =
+      type === 'muster'
+        ? country + '正在集结 · 约 ' + Math.ceil(a.departure - run.time) + ' 秒后出兵'
+        : country + '出动 ' + a.size + ' 个单位' + (a.air ? ' · 含 ' + a.air + ' 架飞机' : ' · 注意地面防御');
+    announce(report + (accelerated ? ' · 已回到 1×' : ''), null, 4.5);
+    return;
+  }
   if (type === 'msg') {
     announce(a.text, a.tone);
     return;
@@ -240,7 +256,8 @@ async function start(saved = null, chosen = null) {
     box = hover = plan = null;
     fx = [];
     shake = 0;
-    pace = saved?.pace || 0;
+    // Do not resume a battle at fast-forward before the player can react.
+    pace = SPEEDS[saved?.pace] === 0.5 ? saved.pace : 0;
     pending = null;
     enemyCursor = buildingId = lastUnit = 0;
     lastRoster = '';
@@ -249,6 +266,10 @@ async function start(saved = null, chosen = null) {
     quickReset();
     resize();
     cam = saved?.cam || { x: SX[0], y: SY[0] - 35, z: clamp(Math.min(vw / 838, vh / 448), 0.82, 1.62) };
+    if (saved?.cam) {
+      const ratio = W / (saved.match.mapWidth || 4800);
+      cam = { ...cam, x: cam.x * ratio, y: cam.y * ratio };
+    }
     bounded();
     hudKey = trayKey = supportKey = '';
     lastTime = performance.now();
@@ -354,6 +375,9 @@ function economyReport() {
     '</tbody></table>' +
     '<p>在场和在训的战斗单位合计占用名额。每国开局 10,000 资金，矿石有限，油井每座每秒收入 12。' +
     (run.opt.diff === 0 ? '新兵的生产速度为你的 78%。' : '相同条件下，电脑和你的生产速度相同。') +
+    '当前全场速度为 ' +
+    SPEEDS[pace] +
+    '×，双方同步。' +
     '</p></details>'
   );
 }
@@ -506,7 +530,9 @@ function help() {
   popup(
     'help',
     '作战手册',
-    '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
+    '<p><b>开局布防</b>　首波最早出兵时间为新兵 04:30、标准 03:30、精锐 02:30，最多派 3、4、6 个地面单位。先造精炼厂、兵营和炮塔，留些兵力守基地。后续会有飞机和远程火力。</p>' +
+      '<p><b>速度与预警</b>　点右上角的倍速可切换到 0.5× 慢速。倍速会同时影响所有国家。敌军集结时提前约 30 秒提醒，若在快进会恢复至 1×。主动进攻敌方基地会遭到反击。</p>' +
+      '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
       '<p><b>建设</b>　点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览建成。长按或右键点生产栏卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p>' +
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
@@ -669,7 +695,28 @@ function hud() {
     .slice(1)
     .map((r, i) => (r.eliminated ? '' : `<span style="--team:${teamColors[i + 1]}">${factions[r.c]}</span>`))
     .join('');
-  put('mission', flag(p.c) + goal + '<small>' + rivals + '</small>');
+  const raid = run.nextRaid(),
+    incoming = run.incoming;
+  const active = incoming && run.time - incoming.at < 80 && incoming.ids.some((id) => run.alive(id));
+  const remaining = raid && Math.ceil(raid.departure - run.time);
+  const urgent = raid && remaining <= 30;
+  let warning = '';
+  if (urgent) warning = factions[run.p[raid.s].c] + (remaining > 0 ? '出兵 ' + clock(remaining) : '正在集结');
+  else if (active) warning = factions[run.p[incoming.s].c] + '来袭 · ' + incoming.size + ' 单位';
+  else if (raid && !p.raids) warning = '首波出兵 ' + clock(remaining);
+  if (p.owned.barracks && !p.raids && !job && !ready && statPower(p) && !p.owned.turret && !p.queues[1].length)
+    goal = '在基地前方建炮塔';
+  $('mission').classList.toggle('urgent', !!(urgent || active));
+  put(
+    'mission',
+    flag(p.c) +
+      '<span>' +
+      goal +
+      (warning ? '<em>' + warning + '</em>' : '') +
+      '</span><small>' +
+      rivals +
+      '</small>'
+  );
   for (let i = 0; i < 5; i++) {
     const item = $('tabs').children[i],
       job = p.queues[i][0];
@@ -939,6 +986,30 @@ function go(a) {
     return;
   }
   if (!run) return;
+  if (a === 'speed' && !paused) {
+    const speeds = [...SPEEDS]
+      .sort((a, b) => a - b)
+      .map((speed) => {
+        const i = SPEEDS.indexOf(speed);
+        return btn('pace' + i, speed + '×', '', i === pace ? 'on' : '');
+      });
+    popup(
+      'speed',
+      '全场速度',
+      '<p>双方同步变速。需要时间布防时，可以选择半速。敌军集结或出兵时，快进会自动恢复到 1×。</p>' +
+        '<div class="paceOptions">' +
+        speeds.join('') +
+        '</div>'
+    );
+    return;
+  }
+  if (modal === 'speed' && a.startsWith('pace')) {
+    const selected = Number(a.slice(4));
+    if (SPEEDS[selected]) pace = selected;
+    hideModal();
+    hud();
+    return;
+  }
   if (a === 'pause') {
     pauseMenu();
     return;
@@ -978,9 +1049,6 @@ function go(a) {
     $('tip').hidden = true;
   } else
     switch (a) {
-      case 'speed':
-        pace = (pace + 1) % SPEEDS.length;
-        break;
       case 'home':
         panTo(base());
         if (base() && !units.some(ownUnit)) choose([base()]);

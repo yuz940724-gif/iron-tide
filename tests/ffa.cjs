@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const terrain = JSON.parse(read('art/land/manifest.json'));
 const source = ['rules.js', 'world.js', 'match.js'].map(read).join('\n');
-const { Match, STEP, NEUTRAL, dist, factions, landInfo } = vm.runInThisContext(
-  '(() => {\n' + source + '\nreturn {Match, STEP, NEUTRAL, dist, factions, landInfo};})()',
+const { Match, STEP, NEUTRAL, dist, factions, landInfo, H, W, D } = vm.runInThisContext(
+  '(() => {\n' + source + '\nreturn {Match, STEP, NEUTRAL, dist, factions, landInfo, H, W, D};})()',
 );
 const create = (map = 0, slots = 4) =>
   new Match({ map, country: 0, enemies: [1, 2, 3].slice(0, slots - 1), diff: 1 }, terrain[map]);
@@ -42,9 +42,9 @@ for (const slots of [3, 4]) {
     for (const [s, base] of bases.entries()) {
       assert.equal(base.k, 'hq');
       const dock = game.suggest(s, 'dock');
-      assert.ok(dock && landInfo(terrain[map], dock.x, dock.y).wet);
+      assert.ok(dock && landInfo(game.world.map, dock.x, dock.y).wet);
       assert.equal(game.checkSite(s, 'dock', dock), '');
-      assert.equal(game.checkSite(base.y > 3000 ? 1 : 0, 'dock', dock), '请选择己方海岸');
+      assert.equal(game.checkSite(base.y > H / 2 ? 1 : 0, 'dock', dock), '请选择己方海岸');
     }
     let crossfire = false;
     game.notify = (type, a) => {
@@ -53,7 +53,9 @@ for (const slots of [3, 4]) {
         if (target && target.s !== 0 && target.s !== a.s) crossfire = true;
       }
     };
-    advance(game, 157);
+    // Let the last commander complete its first march across the larger map.
+    const lastDeparture = Math.max(...game.ais.slice(1).map((a) => a.wave));
+    advance(game, lastDeparture + 90 - game.time);
     assert.ok(crossfire, 'AI must fight AI');
     for (let s = 1; s < slots; s++) {
       assert.ok(game.p[s].earned > 0, 'independent economy');
@@ -125,14 +127,77 @@ for (const slots of [3, 4]) {
   assert.deepEqual(snapshot(resumed), snapshot(initial));
 }
 
+// Pre-expansion saves have 4800-wide coordinates, old grid IDs, and no
+// mapWidth. Orders scale with the terrain, while aircraft keep apron spacing.
+{
+  const m = new Match({ country: 1, enemy: 0, map: 0, diff: 1 }, terrain[0]);
+  const oldPositions = [
+    [800, 4180],
+    [4000, 1580],
+    [1850, 3830],
+    [2950, 1930],
+    [900, 1300],
+    [3900, 4460],
+  ];
+  for (const [i, a] of m.a.entries()) [a.x, a.y] = oldPositions[i];
+  m.ores = [{ id: 0, x: 386, y: 4450, q: 355, gem: false, seed: 0.5 }];
+  const tank = m.add('tank', 0, 1800, 4200);
+  tank.route = [{ x: 2200, y: 3920 }];
+  tank.goal = 2212;
+  tank.order = { kind: 'move', x: 2800, y: 4160 };
+  const field = m.add('airfield', 0, 1270, 4100);
+  field.rally = { x: 2300, y: 2800 };
+  const jet = m.spawn(0, 'jet', field);
+  Object.assign(jet, { ammo: 0, flight: 'resupply', refill: 4.5 });
+  const fighter = m.spawn(0, 'fighter', field);
+  m.scans.push({ x: 2800, y: 1800, until: 17, s: 0 });
+  m.bullets.push({
+    k: 'missile',
+    s: 1,
+    source: m.a[1].id,
+    sx: 4000,
+    sy: 1580,
+    x: 800,
+    y: 4180,
+    t: 1,
+    duration: 5.5,
+    damage: 1400,
+    radius: 348,
+  });
+  const legacy = snapshot(m);
+  delete legacy.mapWidth;
+  for (const p of legacy.p) delete p.raids;
+  legacy.ais[1].wave = 120;
+  const game = restore(legacy);
+  assert.equal(game.mapWidth, W);
+  assert.equal(game.ai.wave, m.ai.wave);
+  assert.equal(game.ores[0].q, 355);
+  assert.deepEqual([game.ores[0].x, game.ores[0].y], [579, 6675]);
+  const moving = game.alive(tank.id);
+  assert(!moving.route.length && moving.goal === undefined);
+  assert.deepEqual(moving.order, { kind: 'move', x: 4200, y: 6240 });
+  const home = game.alive(field.id),
+    parked = game.alive(jet.id);
+  assert.deepEqual(home.rally, { x: 3450, y: 4200 });
+  assert.deepEqual(game.alive(fighter.id).patrol, home.rally);
+  assert(dist(parked, home) < D.airfield.size && dist(parked, parked.pad) < 1);
+  assert.equal(parked.refill, 4.5);
+  assert.deepEqual(game.scans[0], { x: 4200, y: 2700, until: 17, s: 0 });
+  const shot = game.bullets[0];
+  assert.deepEqual([shot.sx, shot.sy, shot.x, shot.y], [6000, 2370, 1200, 6270]);
+  assert.deepEqual(snapshot(restore(snapshot(game))), snapshot(game), 'must not enlarge twice');
+  advance(game, 1);
+  assert(moving.x > 2700 && moving.x < 2900, 'replanned order resumes at normal speed');
+}
+
 // A job follows the selected facility's rally point, with a live fallback on destruction.
 {
   const game = create();
   assert.ok(game.deploy(game.a[0]));
-  const first = game.add('barracks', 0, 500, 4000);
-  const second = game.add('barracks', 0, 1200, 4000);
-  first.rally = { x: 350, y: 4200 };
-  second.rally = { x: 1200, y: 4200 };
+  const first = game.add('barracks', 0, 500, 6400);
+  const second = game.add('barracks', 0, 1400, 6400);
+  first.rally = { x: 350, y: 6600 };
+  second.rally = { x: 1400, y: 6600 };
   game.refresh();
   assert.ok(game.enqueue(0, 'rifle', second.id));
   assert.ok(game.enqueue(0, 'rifle', second.id));

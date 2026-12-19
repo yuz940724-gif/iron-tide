@@ -10,7 +10,7 @@ let run = null,
   paused = false,
   pace = 0,
   pending = null;
-let cam = { x: 800, y: 4170, z: 1 },
+let cam = { x: SX[0], y: SY[0], z: 1 },
   vw = 900,
   vh = 600,
   ratio = 1;
@@ -323,9 +323,12 @@ function fogOfWar() {
   }
   fog.globalCompositeOperation = 'source-over';
 }
+// Markers, camera, orders and radar taps use the same world-to-canvas ratios.
+const miniX = (x) => (x * mini.canvas.width) / W;
+const miniY = (y) => (y * mini.canvas.height) / H;
 function minimapMark(a, command) {
-  const x = Math.round(a.x / 12),
-    y = Math.round(a.y / 24),
+  const x = Math.round(miniX(a.x)),
+    y = Math.round(miniY(a.y)),
     r = command ? 7 : D[a.k].b ? 5 : 3;
   if (isFixedWing(a) && a.s === 0 && sel.has(a.id) && !isParked(a)) {
     mini.save();
@@ -377,7 +380,7 @@ function routeLine(g, x, y, tx, ty, color) {
 function rallyFlag(g, x, y) {
   g.save();
   g.translate(Math.round(x), Math.round(y));
-  if (x > (g === mini ? 400 : vw) - 23) g.scale(-1, 1);
+  if (x > (g === mini ? mini.canvas.width : vw) - 23) g.scale(-1, 1);
   if (g === mini && y < 25) g.scale(1, -1);
   g.lineWidth = 2;
   g.strokeStyle = '#211708';
@@ -400,8 +403,7 @@ function rallyFlag(g, x, y) {
 }
 function minimap() {
   if (!run || !terrain) return;
-  const h = 240,
-    w = 400;
+  const { width: w, height: h } = mini.canvas;
   mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
   mini.fillStyle = '#06111672';
   mini.fillRect(0, 0, w, h);
@@ -416,19 +418,19 @@ function minimap() {
       mini.strokeStyle = '#ff553d';
       mini.lineWidth = 3;
       mini.beginPath();
-      mini.arc(e.x / 12, e.y / 24, 18, 0, Math.PI * 2);
+      mini.ellipse(miniX(e.x), miniY(e.y), miniX(e.radius), miniY(e.radius), 0, 0, Math.PI * 2);
       mini.stroke();
     }
-  let rx = vw / cam.z / 12,
-    ry = vh / cam.z / 12;
+  const rx = miniX(vw / cam.z),
+    ry = miniY((vh * 2) / cam.z);
   mini.lineWidth = 2.5;
   mini.strokeStyle = '#f6ffe7';
-  mini.strokeRect(cam.x / 12 - rx / 2, cam.y / 24 - ry / 2, rx, ry);
+  mini.strokeRect(miniX(cam.x) - rx / 2, miniY(cam.y) - ry / 2, rx, ry);
   const rally = rallyBuilding();
   if (rally) {
     const { x, y } = rally.rally;
-    routeLine(mini, rally.x / 12, rally.y / 24, x / 12, y / 24, '#ffce53');
-    rallyFlag(mini, x / 12, y / 24);
+    routeLine(mini, miniX(rally.x), miniY(rally.y), miniX(x), miniY(y), '#ffce53');
+    rallyFlag(mini, miniX(x), miniY(y));
   }
 }
 const chimneys = {
@@ -1138,6 +1140,14 @@ function drawEffects() {
       circle(s.x, s.y / 2, r, '#68deff0e', '#7cd7dcaa', r * 0.5);
     }
 }
+// Sample only the visible part of the original terrain. Use this same
+// projection to repaint bridge decks above passing ships.
+function drawTerrain(x, y, w, h) {
+  const image = terrain.img;
+  const sx = image.naturalWidth / W;
+  const sy = (image.naturalHeight * 2) / H;
+  ctx.drawImage(image, x * sx, y * sy, w * sx, h * sy, x, y, w, h);
+}
 function draw() {
   if (!vw || !run || !terrain) return;
   const c = ctx,
@@ -1158,7 +1168,8 @@ function draw() {
     -x * z * ratio + (Math.random() - 0.5) * kick,
     -y * z * ratio + (Math.random() - 0.5) * kick
   );
-  c.drawImage(terrain.img, 0, 0);
+  const margin = 3 / z;
+  drawTerrain(x - margin, y - margin, 2 * (halfX + margin), 2 * (halfY + margin));
   c.lineWidth = 1.4 / z;
   for (let i = 0; i < 136; i++) {
     const X = (241 * i + 11 * t) % (W - 5),
@@ -1193,7 +1204,7 @@ function draw() {
     const d = D[plan.k];
     for (let a of run.a)
       if (a.s === 0 && D[a.k].b && a.k !== 'oil') {
-        const r = d.water ? 1340 : a.k === 'hq' ? 620 : 455;
+        const r = d.water ? DOCK_REACH : a.k === 'hq' ? 620 : 455;
         circle(a.x, a.y / 2, r, '#53e6990b', '#afefd483', r / 2);
       }
   }
@@ -1209,12 +1220,12 @@ function draw() {
   if (ships.length)
     for (let b of run.world.map.bridges) {
       const mx = run.world.map,
-        by = mx.top[b.x] - 36,
+        column = Math.round(b.x),
+        by = mx.top[column] - 36,
         w = b.w + 14,
         bx = b.x - w / 2,
-        h = mx.bottom[b.x] - by + 36;
-      if (ships.some((a) => Math.abs(a.x - b.x) < w / 2 + 100))
-        c.drawImage(terrain.img, bx, by, w, h, bx, by, w, h);
+        h = mx.bottom[column] - by + 36;
+      if (ships.some((a) => Math.abs(a.x - b.x) < w / 2 + 100)) drawTerrain(bx, by, w, h);
     }
   const layers = nearby.filter((a) => !D[a.k].air && (!D[a.k].water || D[a.k].b));
   for (let a of run.trees)

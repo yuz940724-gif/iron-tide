@@ -15,9 +15,9 @@ function setup(map = 0) {
   const m = new Match({ map, country: 1, enemy: 0, diff: 1 }, terrain[map]);
   for (const s of [0, 1]) assert(m.deploy(m.own(s, 'mcv')[0]));
   m.ai.next = 3600;
-  const home = m.add('airfield', 0, 1100, 4350);
-  m.add('lab', 0, 530, 4350);
-  const power = m.add('power', 0, 730, 4540);
+  const home = m.add('airfield', 0, 1300, 6810);
+  m.add('lab', 0, 730, 6810);
+  const power = m.add('power', 0, 930, 7000);
   m.refresh();
   assert(statPower(m.p[0]));
   return { m, home, power };
@@ -47,7 +47,7 @@ function parked(a, home, ready = true) {
 
 for (const map of terrain.keys()) {
   let { m, home } = setup(map);
-  const zone = { x: 2420, y: 4320 };
+  const zone = { x: 2620, y: 6780 };
   assert(m.setRally(home, zone));
   const cash = m.p[0].money;
   assert(m.enqueue(0, 'jet', home.id));
@@ -57,7 +57,7 @@ for (const map of terrain.keys()) {
   let [a] = m.own(0, 'jet');
   parked(a, home);
   assert.equal(decoy.hp, decoy.max, 'idle bomber attacked without an order');
-  const tank = m.add('tank', 0, 630, 3800);
+  const tank = m.add('tank', 0, 830, 6260);
   for (const mode of ['march', 'hold', 'stop']) {
     m.command([a, tank], zone, mode);
     m.tick();
@@ -74,12 +74,13 @@ for (const map of terrain.keys()) {
   assert.equal(a.order.kind, 'bomb');
   assert(isFlying(a));
   const distance = dist(a, hq);
+  const flightTime = distance / D.jet.speed + 2;
   step(m, 1);
   assert(dist(a, hq) < distance);
   assert.equal(a.ammo, 1);
   assert.equal(hq.hp, hq.max);
   ({ m, a } = reload(m, a));
-  wait(m, () => a.ammo === 0, 22, 'bomb release');
+  wait(m, () => a.ammo === 0, flightTime, 'bomb release');
   assert.equal(a.flight, 'return');
   assert(isFlying(a));
   const payloads = m.bullets.filter((shot) => shot.source === a.id);
@@ -88,7 +89,7 @@ for (const map of terrain.keys()) {
   assert.equal(m.command([a], zone, 'bomb'), 0);
   ({ m, a } = reload(m, a));
   const target = m.alive(hq.id);
-  wait(m, () => a.flight === 'resupply', 22, 'landing');
+  wait(m, () => a.flight === 'resupply', flightTime, 'landing');
   parked(a, home, false);
   assert.equal(target.hp, target.max - payloads[0].damage, 'one direct hit');
   assert.equal(a.refill, BOMBER_REFILL);
@@ -126,7 +127,7 @@ for (const map of terrain.keys()) {
 for (const abort of ['return', 'stop', 'destroyed']) {
   const { m, home } = setup();
   const a = m.spawn(0, 'jet', home);
-  const target = m.add('power', 1, 2550, 4300);
+  const target = m.add('power', 1, 2750, 6760);
   const neighbor = m.add('power', 1, target.x + 110, target.y);
   m.scans.push({ s: 0, x: target.x, y: target.y, until: 100 });
   assert.equal(m.command([a], target, 'attack', target), 1);
@@ -143,10 +144,10 @@ for (const abort of ['return', 'stop', 'destroyed']) {
 // Switching bases and power interruptions must never give a free reload.
 {
   const { m, home, power } = setup();
-  const backup = m.add('airfield', 0, 1650, 4500);
+  const backup = m.add('airfield', 0, 1850, 6960);
   m.refresh();
   const a = m.spawn(0, 'jet', home);
-  assert.equal(m.command([a], { x: 2250, y: 4300 }, 'bomb'), 1);
+  assert.equal(m.command([a], { x: 2450, y: 6760 }, 'bomb'), 1);
   wait(m, () => a.flight === 'return', 10, 'return trip');
   home.hp = 0;
   m.refresh();
@@ -160,7 +161,7 @@ for (const abort of ['return', 'stop', 'destroyed']) {
   step(m, BOMBER_REFILL + 1);
   parked(a, backup, false);
   assert.equal(a.refill, remaining);
-  m.add('power', 0, 730, 4540);
+  m.add('power', 0, 930, 7000);
   m.refresh();
   step(m, remaining + STEP);
   parked(a, backup);
@@ -182,7 +183,7 @@ console.log('Recall, destroyed targets, backup landing and power interruption OK
   assert.equal(plane.flight, 'return');
   assert.equal(plane.ammo, 0);
   assert(!plane.order && !plane.victim);
-  step(copy, 40);
+  step(copy, dist(plane, home) / D.jet.speed + BOMBER_REFILL + 2);
   parked(plane, home);
   assert.equal(copy.alive(hq.id).hp, hq.max);
 }

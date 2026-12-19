@@ -35,8 +35,8 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
           labels.length = 0;
           draw();
           minimap();
-          const x = Math.round(a.x / 12),
-            y = Math.round(a.y / 24),
+          const x = Math.round((a.x / W) * mini.canvas.width),
+            y = Math.round((a.y / H) * mini.canvas.height),
             rgba = mini.getImageData(x, y, 1, 1).data;
           const color = '#' + [...rgba.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
           results[kind + ' radar ' + s] = a.k === kind && color === teamColors[s];
@@ -65,6 +65,41 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       draw();
       results['scan reveals enemy'] = visible.includes(enemy) && shotVisible(shot) && picked()[0] === enemy;
       results['reduced motion'] = shake === 0;
+      // Inspect actual canvas samples at the far corner and under bridge decks.
+      const regions = [];
+      const drawImage = ctx.drawImage.bind(ctx);
+      ctx.drawImage = (image, ...args) => {
+        if (image === terrain.img) regions.push(args);
+        drawImage(image, ...args);
+      };
+      const aligned = ([u, v, sw, sh, x, y, w, h]) => {
+        const fx = terrain.img.naturalWidth / W;
+        const fy = (terrain.img.naturalHeight * 2) / H;
+        return [u - x * fx, v - y * fy, sw - w * fx, sh - h * fy].every((d) => Math.abs(d) < 1e-4);
+      };
+      for (let map = 0; map < maps.length; map++) {
+        await start(null, { country: 0, enemy: 1, diff: 1, map });
+        paused = true;
+        cam.z = 0.45;
+        panTo({ x: W, y: H });
+        regions.length = 0;
+        draw();
+        const [, , , , x, y, w, h] = regions[0];
+        results['full terrain at far corner ' + map] =
+          terrain.id === map && aligned(regions[0]) && x + w >= W && y + h >= H / 2;
+        const { bridges, top, bottom } = run.world.map;
+        const column = Math.round(bridges.at(-1).x);
+        const ship = run.add('boat', 0, column, top[column] + bottom[column]);
+        cam.z = 1.2;
+        panTo(ship);
+        run.tickID++;
+        regions.length = 0;
+        draw();
+        results['bridge deck above ship ' + map] =
+          regions.length === 2 &&
+          regions.every(aligned) &&
+          Math.abs(regions[1][4] + regions[1][6] / 2 - column) < 1;
+      }
       return results;
     });
     for (const [name, result] of Object.entries(checks)) assert.ok(result, name);

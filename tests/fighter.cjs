@@ -25,12 +25,12 @@ const {
     source +
     '\nreturn {Match,D,STEP,dist,isFlying,isParked,statPower,costs,FIGHTER_AMMO,FIGHTER_REFILL,PATROL_RADIUS};})()',
 );
-const zone = { x: 2320, y: 2830 };
+const zone = { x: 2320, y: 5830 };
 function setup(map = 0, country = 0) {
   const m = new Match({ map, country, enemy: (country + 1) % 4, diff: 1 }, terrain[map]);
   for (const s of [0, 1]) assert(m.deploy(m.own(s, 'mcv')[0]));
   m.ai.next = 3600;
-  const home = m.add('airfield', 0, 1100, 4350);
+  const home = m.add('airfield', 0, 1100, 7350);
   m.refresh();
   return { m, home };
 }
@@ -144,13 +144,13 @@ for (const map of terrain.keys()) {
   assert(survivor);
   assert.equal(m.command([a], survivor, 'attack', survivor), 0);
   ({ m, a } = reload(m, a));
-  const next = { x: 820, y: 2350 };
+  const next = { x: 820, y: 5350 };
   assert.equal(m.command([a], next, 'patrol'), 1);
   assert.equal(a.flight, 'return');
   wait(m, () => a.flight === 'resupply', 12, 'empty magazine landing');
   step(m, 1);
   const remaining = a.refill;
-  m.add('barracks', 0, 870, 4590);
+  m.add('barracks', 0, 870, 7590);
   m.refresh();
   assert(!statPower(m.p[0]));
   step(m, FIGHTER_REFILL + 1);
@@ -159,7 +159,7 @@ for (const map of terrain.keys()) {
   assert(isParked(a));
   assert.equal(m.command([a], next, 'patrol'), 1);
   assert.equal(a.flight, 'resupply');
-  m.add('power', 0, 650, 4570);
+  m.add('power', 0, 650, 7570);
   m.refresh();
   assert(statPower(m.p[0]));
   step(m, remaining + STEP);
@@ -173,9 +173,9 @@ for (const map of terrain.keys()) {
 {
   let { m, home } = setup();
   let a = scramble(m, home);
-  const backup = m.add('airfield', 0, 1570, 4580);
-  m.add('power', 0, 610, 4510);
-  m.add('airfield', 1, 980, 4580);
+  const backup = m.add('airfield', 0, 1570, 7580);
+  m.add('power', 0, 610, 7510);
+  m.add('airfield', 1, 980, 7580);
   m.refresh();
   a.ammo = 0;
   wait(m, () => a.flight === 'resupply', 12, 'landing at home field');
@@ -194,7 +194,7 @@ for (const map of terrain.keys()) {
   assert.equal(a.flight, 'stranded');
   assert.equal(a.ammo, 0);
   ({ m, a } = reload(m, a));
-  const rebuilt = m.add('airfield', 0, 1250, 3970);
+  const rebuilt = m.add('airfield', 0, 1250, 6970);
   m.refresh();
   wait(m, () => a.flight === 'resupply', 8, 'return to rebuilt airport');
   assert.equal(a.homeId, rebuilt.id);
@@ -208,8 +208,8 @@ for (const map of terrain.keys()) {
 {
   const { m, home } = setup();
   const a = scramble(m, home);
-  const tank = m.add('tank', 0, 1850, 4570);
-  assert.equal(m.command([tank, a], { x: 2130, y: 4170 }, 'march'), 1);
+  const tank = m.add('tank', 0, 1850, 7570);
+  assert.equal(m.command([tank, a], { x: 2130, y: 7170 }, 'march'), 1);
   assert.deepEqual(a.patrol, zone, 'ground advance must not displace air patrol');
   assert.equal(m.command([tank, a], home, 'return'), 1);
   assert.equal(tank.order.kind, 'march');

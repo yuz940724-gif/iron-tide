@@ -72,8 +72,8 @@ async function check(browser, width, height, touch) {
     await act('patrol');
     const mini = await p.locator('#radar').boundingBox();
     await tap(mini.x + mini.width * 0.4, mini.y + mini.height * 0.62);
-    assert(await p.evaluate(() => dist(picked()[0].patrol, { x: 1920, y: 3571.2 }) < 55));
-    await advance(5);
+    assert(await p.evaluate(() => dist(picked()[0].patrol, { x: W * 0.4, y: H * 0.62 }) < 55));
+    await advance(8);
     await act('locate');
     await act('patrol');
     const box = await p.locator('#field').boundingBox();
@@ -116,7 +116,7 @@ async function check(browser, width, height, touch) {
       ['patrol', 4, zone],
     );
     await act('return');
-    await advance(8);
+    await advance(12);
     assert(await p.evaluate(() => picked()[0].flight === 'ready' && !picked()[0].patrol));
     await act('locate');
     await shot('ready');

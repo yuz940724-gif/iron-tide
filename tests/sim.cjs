@@ -10,7 +10,9 @@ const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const terrain = JSON.parse(read('art/land/manifest.json'));
 const source = ['rules.js', 'world.js', 'match.js'].map(read).join('\n');
 const { Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix, NEUTRAL } = vm.runInThisContext(
-  '(() => {\n' + source + '\nreturn {Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix, NEUTRAL};})()',
+  '(() => {\n' +
+    source +
+    '\nreturn {Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix, NEUTRAL};})()',
 );
 assert.equal(terrain.length, 3);
 assert.equal(nations.length, 4);
@@ -133,7 +135,7 @@ for (let map = 0; map < terrain.length; map++) {
 
   check('map ' + map + ' coastal placement and navigation under all bridges', () => {
     const game = deployed(map, 3),
-      stage = terrain[map];
+      stage = game.world.map;
     build(game, 'power');
     const ref = build(game, 'refinery');
     const dock = prepare(game, 'dock');
@@ -152,7 +154,7 @@ for (let map = 0; map < terrain.length; map++) {
       wait(
         game,
         () => !boat.order,
-        58,
+        Math.ceil((W * 2) / D.boat.speed),
         'boat crossing',
         () => {
           assert.ok(

@@ -13,14 +13,21 @@ function run(map, country, enemy, diff, dual = false) {
   let attacked = false,
     hadSpec = [false, false],
     ever = [new Set(), new Set()];
-  for (let tick = 0; tick < 20 * (dual ? 760 : 430) && m.result < 0; tick++) {
+  for (let tick = 0; tick < (dual ? 1200 : 540) / STEP && m.result < 0; tick++) {
     if (dual) m.computer(0, ai);
     m.tick();
-    if (tick % 20 === 0) {
+    if (tick % Math.round(1 / STEP) === 0) {
+      for (const s of [0, 1]) {
+        const fleet = m.a.filter((a) => a.s === s && isArmy(a) && D[a.k].water);
+        assert(
+          fleet.length <= Math.floor(AI_CAP[diff] / 4),
+          'a fleet must leave production capacity for land units',
+        );
+      }
       for (let a of m.a)
         if (a.s < 2) {
           ever[a.s].add(a.k);
-          if (a.s === 1 && isArmy(a) && a.y > 3000) attacked = true;
+          if (a.s === 1 && isArmy(a) && a.y > H / 2 + 120) attacked = true;
           if (a.k === nations[m.p[a.s].c].special) hadSpec[a.s] = true;
           assert(Number.isFinite(a.x + a.y + a.hp));
         }
@@ -54,4 +61,9 @@ function run(map, country, enemy, diff, dual = false) {
   return m;
 }
 if (process.argv.length > 2) run(...process.argv.slice(2).map(Number));
-else for (let m = 0; m < 3; m++) for (let n = 0; n < 4; n++) run(m, n, (n + 1) % 4, m, true);
+else
+  for (let m = 0; m < 3; m++)
+    for (let n = 0; n < 4; n++) {
+      const battle = run(m, n, (n + 1) % 4, m, true);
+      assert.notEqual(battle.result, -1, 'standard test matchup stalled on map ' + m + ', country ' + n);
+    }

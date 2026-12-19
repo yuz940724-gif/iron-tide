@@ -2043,3 +2043,31 @@ header span {
 .hangar .armed small {color:#a8edb5}
 #buildingMenu:has(.hangar) .quickCards button {flex:1 0 var(--quick)}
 #buildingMenu:has(.hangar) .quickCards {flex:1}
+
+#setup #levelLabel, #levels button {
+  flex-direction:column;
+  gap:1px;
+  line-height:1.1;
+}
+#setup #levelLabel {align-items:flex-start}
+#levelLabel small, #levels small {
+  font-size:10px;
+  font-weight:500;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:0;
+  color:#acc4d0;
+}
+#levels .on small {color:inherit}
+#mission em {
+  display:block;
+  font:600 11px/1.2 var(--mono);
+  margin-top:2px;
+  color:#a9deee;
+}
+#mission.urgent {border-left-color:#ff8658}
+#mission.urgent em {color:#ffad78}
+@media (orientation:portrait) and (max-width:750px) {
+  #support {top:58px}
+}
+.paceOptions {display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.paceOptions button {padding:0;font-size:15px;min-height:44px;font-variant-numeric:tabular-nums}
