@@ -2,6 +2,7 @@
 function player(c) {
   return {
     c,
+    eliminated: false,
     money: 10000,
     out: 0,
     use: 0,
@@ -21,14 +22,22 @@ const researchCost = [1200, 1100, 1500];
 const researchText = ['武装部队的伤害提高 20%', '所有作战单位受到的伤害降低 15%'];
 class Match {
   constructor(opt, map, save) {
-    this.opt = opt;
+    const enemies = opt.enemies || [opt.enemy];
     this.world = new World(map);
-    const field = fieldData(map, opt.map);
+    const field = fieldData(map, opt.map, enemies.length + 1);
     this.trees = field.decoration;
     this.notify = () => {};
-    if (save) Object.assign(this, save);
-    else {
-      this.p = [player(opt.country), player(opt.enemy)];
+    if (save) {
+      // Duels saved before free-for-all used side 2 for neutral wells and a single AI timer.
+      const { ai, ...state } = save;
+      Object.assign(this, state);
+      if (ai) {
+        this.ais = [null, ai];
+        for (const a of this.a) if (a.k === 'oil' && a.s === 2) a.s = NEUTRAL;
+        for (const p of this.p) p.eliminated = false;
+      }
+    } else {
+      this.p = [opt.country, ...enemies].map(player);
       this.time = 0;
       this.a = [];
       this.ores = field.ores;
@@ -37,21 +46,33 @@ class Match {
       this.bullets = [];
       this.scans = [];
       this.result = -1;
-      this.ai = { next: 0, wave: [195, 120, 88][opt.diff], turn: 0, n: 0, wait: 0 };
+      this.ais = [
+        null,
+        ...enemies.map((_, i) => ({
+          next: 0,
+          wave: [195, 120, 88][opt.diff] + i * 12,
+          turn: 0,
+          n: 0,
+          wait: 0,
+        })),
+      ];
       this.lastHit = -20;
-      for (let s = 0; s < 2; s++) this.add('mcv', s, SX[s], SY[s]);
-      for (const b of field.oils) this.add('oil', 2, b.x, b.y);
+      for (let s = 0; s < this.p.length; s++) this.add('mcv', s, SX[s], SY[s]);
+      for (const b of field.oils) this.add('oil', NEUTRAL, b.x, b.y);
     }
+    this.opt = { ...opt, enemies, enemy: enemies[0] };
     this.recount();
     this.world.refresh(this.a);
+  }
+  get ai() {
+    return this.ais[1];
   }
   data() {
     const { world, trees, notify, ...data } = this;
     return data;
   }
   add(k, s, x, y) {
-    const d = D[k],
-      hp = maxHp(this.p[s]?.c, k);
+    const hp = maxHp(this.p[s]?.c, k);
     const a = {
       id: ++this.id,
       k,
@@ -61,7 +82,7 @@ class Match {
       hp,
       max: hp,
       cool: 0,
-      dir: s === 0 ? -0.5 : Math.PI * 0.84,
+      dir: Math.atan2(H / 2 - y, W / 2 - x),
       order: null,
       route: [],
       birth: this.time,
@@ -84,7 +105,7 @@ class Match {
       p.owned = {};
     }
     for (let a of this.a) {
-      if (a.hp <= 0 || a.s === 2) continue;
+      if (a.hp <= 0 || a.s === NEUTRAL) continue;
       const p = this.p[a.s],
         d = D[a.k];
       p.owned[a.k] = (p.owned[a.k] || 0) + 1;
@@ -152,8 +173,7 @@ class Match {
         X = Math.round(v.x),
         depth = Math.min(v.y - m.top[X] * 2, m.bottom[X] * 2 - v.y);
       if (depth < 75 || depth > 240) return '请放在靠岸的水面';
-      if ((s === 0 && v.y < m.top[X] + m.bottom[X]) || (s === 1 && v.y > m.top[X] + m.bottom[X]))
-        return '请选择己方海岸';
+      if (southBank(s) ? v.y < m.top[X] + m.bottom[X] : v.y > m.top[X] + m.bottom[X]) return '请选择己方海岸';
     } else {
       for (let [x, y] of [
         [0, 0],
@@ -177,7 +197,6 @@ class Match {
   suggest(s, k, focus) {
     let anchor = this.own(s, 'hq')[0] || { x: SX[s], y: SY[s] },
       m = this.world.map;
-    const drift = s ? -1 : 1;
     let offsets = {
       power: [-200, -185],
       barracks: [75, -276],
@@ -191,8 +210,8 @@ class Match {
       missile: [-101, 426],
     };
     let delta = offsets[k] || [185, 144];
-    let x = anchor.x + delta[0] * drift,
-      y = anchor.y + delta[1] * drift;
+    let x = anchor.x + delta[0] * eastward(s),
+      y = anchor.y + delta[1] * (southBank(s) ? 1 : -1);
     if (focus && dist(anchor, focus) > 630 && k !== 'dock') {
       x = focus.x;
       y = focus.y;
@@ -200,7 +219,7 @@ class Match {
     if (k === 'dock') {
       for (let i = 0; i < 125; i++) {
         let X = clamp(Math.round(anchor.x + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 40), 180, W - 180);
-        let pos = { x: X, y: s ? m.top[X] * 2 + 164 : m.bottom[X] * 2 - 164 };
+        let pos = { x: X, y: southBank(s) ? m.bottom[X] * 2 - 164 : m.top[X] * 2 + 164 };
         if (!this.checkSite(s, k, pos)) return pos;
       }
       return null;
@@ -223,7 +242,7 @@ class Match {
     let req = needs(p.c, k).find((n) => !p.owned[n]);
     return req ? '需要' + D[req].name : '';
   }
-  enqueue(s, k) {
+  enqueue(s, k, sourceId) {
     let d = D[k],
       p = this.p[s],
       cost = costs(p.c, k),
@@ -243,7 +262,9 @@ class Match {
       return false;
     }
     p.money -= cost;
-    q.push({ k, cost, left: d.time });
+    const job = { k, cost, left: d.time };
+    if (!d.b && sourceId) job.sourceId = sourceId;
+    q.push(job);
     if (s === 0) this.notify('order', { k });
     return true;
   }
@@ -280,16 +301,17 @@ class Match {
   }
   spawn(s, k, from) {
     let t = plane(k),
-      sign = s ? -1 : 1,
+      sign = eastward(s),
+      vertical = southBank(s) ? 1 : -1,
       r = D[from.k].size;
-    let dest = { x: from.x + sign * r * 0.58, y: from.y + sign * r * 0.68 };
-    if (t === 1) dest = { x: from.x + sign * r * 1.24, y: from.y - sign * 46 };
+    let dest = { x: from.x + sign * r * 0.58, y: from.y + vertical * r * 0.68 };
+    if (t === 1) dest = { x: from.x + sign * r * 1.24, y: from.y - vertical * 46 };
     const pos = center(this.world.nearest(t, dest));
     let a = this.add(k, s, pos.x, pos.y);
     if (k !== 'miner') {
       const rally = from.rally || {
         x: a.x + sign * (87 + Math.sin(a.id) * 75),
-        y: a.y + sign * (64 + Math.cos(a.id) * 86),
+        y: a.y + vertical * (64 + Math.cos(a.id) * 86),
       };
       this.command([a], rally, 'move');
     }
@@ -311,7 +333,7 @@ class Match {
     let p = this.p[s],
       ok = statPower(p),
       step = dt * (ok ? 1 : 0.36);
-    if (s === 1) step *= [0.78, 1, 1.16][this.opt.diff];
+    if (s !== 0) step *= [0.78, 1, 1.16][this.opt.diff];
     if (p.owned.radar && ok) p.scan = Math.max(0, p.scan - dt);
     if (p.owned.missile && ok) p.nuke = Math.max(0, p.nuke - dt);
     p.money += dt * (p.owned.oil || 0) * 12;
@@ -339,7 +361,8 @@ class Match {
       }
       if (j.left <= 0 && !d.b) {
         q.shift();
-        const from = this.own(s, d.from)[0];
+        const sources = this.own(s, d.from);
+        const from = sources.find((a) => a.id === j.sourceId) || sources[0];
         const a = this.spawn(s, j.k, from);
         this.notify('train', a);
       }
@@ -371,7 +394,7 @@ class Match {
         s,
         source: a.id,
       });
-      this.notify('warning', v);
+      if (!s || this.a.some((u) => u.s === 0 && dist(u, v) < 550)) this.notify('warning', { x: v.x, y: v.y, s });
       return true;
     }
     return false;
@@ -515,16 +538,13 @@ class Match {
       if (b.k === 'oil') {
         a.capture = (a.capture || 0) + dt / 3;
         if (a.capture >= 1) {
+          const previous = b.s;
           b.s = a.s;
           a.order = null;
           a.capture = 0;
           this.recount();
-          this.msg(
-            0,
-            b.s === 0 ? '油井占领成功 · 每秒收入 +12' : '电脑占领了一座油井',
-            b.s === 0 ? 'ready' : 'alert',
-            b,
-          );
+          if (b.s === 0) this.msg(0, '油井占领成功 · 每秒收入 +12', 'ready', b);
+          else if (previous === 0) this.msg(0, factions[this.p[b.s].c] + '夺取了我方油井', 'alert', b);
         }
         return;
       }
@@ -540,7 +560,9 @@ class Match {
   }
   canFire(a, b) {
     let d = D[a.k];
-    return b.hp > 0 && a.s !== b.s && b.s < 2 && b.k !== 'oil' && d.damage && (D[b.k].air ? d.aa : d.aa !== 2);
+    return (
+      b.hp > 0 && a.s !== b.s && b.s !== NEUTRAL && b.k !== 'oil' && d.damage && (D[b.k].air ? d.aa : d.aa !== 2)
+    );
   }
   reach(a, b) {
     const d = D[a.k],
@@ -638,7 +660,8 @@ class Match {
         if (
           e === target ||
           e.hp <= 0 ||
-          e.s !== 1 - shot.s ||
+          e.s === shot.s ||
+          e.s === NEUTRAL ||
           e.k === 'oil' ||
           (D[e.k].air && shot.k !== 'missile')
         )
@@ -759,9 +782,17 @@ class Match {
     }
   }
 
-  computer(s = 1, ai = this.ai) {
+  // Each wave uses a different offset around the surviving bases. On the same
+  // wave no two commanders pick the same target, even after an elimination.
+  opponent(s, wave) {
+    const ring = [0, 2, 1, 3].filter((i) => this.p[i] && !this.p[i].eliminated);
+    if (ring.length <= 1) return null;
+    const offset = 1 + (wave % (ring.length - 1));
+    return ring[(ring.indexOf(s) + offset) % ring.length];
+  }
+  computer(s = 1, ai = this.ais[s]) {
+    if (this.p[s].eliminated) return;
     const p = this.p[s],
-      own = p.owned,
       c = p.c,
       n = nations[c],
       diff = this.opt.diff;
@@ -815,7 +846,8 @@ class Match {
       ai.wait = this.time + [12.5, 6, 3.6][diff];
       const turn = ai.turn++;
       if (!q[2].length && p.owned.barracks) {
-        if (!p.owned.engineer && this.own(2, 'oil').length && turn % 4 === 1) enlist('engineer');
+        if (!p.owned.engineer && turn % 4 === 1 && this.a.some((a) => a.k === 'oil' && a.s !== s))
+          enlist('engineer');
         else enlist(turn % 2 === 1 ? 'rocket' : 'rifle');
       }
       if (!q[3].length && p.owned.factory && p.owned.miner && p.money > 700) {
@@ -831,10 +863,11 @@ class Match {
       let o = this.a.filter((a) => a.k === 'oil' && a.s !== s).sort((a, b) => between(a, e) - between(b, e))[0];
       if (o) this.command([e], o, 'capture', o);
     }
-    let enemy = this.own(1 - s, 'hq')[0] || this.own(1 - s, 'mcv')[0];
+    const target = this.opponent(s, ai.n);
+    let enemy = this.own(target, 'hq')[0] || this.own(target, 'mcv')[0];
     if (!enemy) return;
     if (p.owned.missile && p.nuke <= 0) this.action(s, 'nuke', enemy);
-    let threatened = this.a.find((a) => a.s === 1 - s && dist(hq, a) < 795);
+    let threatened = this.a.find((a) => a.s !== s && isArmy(a) && dist(hq, a) < 795);
     if (threatened) {
       let units = army.filter((a) => dist(a, hq) < 920 && !D[a.k].water && this.canFire(a, threatened));
       for (let a of units) if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
@@ -842,16 +875,17 @@ class Match {
     if (this.time >= ai.wave && army.length >= 2) {
       ai.wave = this.time + [101, 77, 57][diff];
       ai.n++;
-      const raid = diff === 2 && ai.n % 3 === 1 ? this.own(1 - s, 'refinery')[0] || enemy : enemy;
+      const raid = diff === 2 && ai.n % 3 === 1 ? this.own(target, 'refinery')[0] || enemy : enemy;
       const troops = army.filter((a) => !D[a.k].water && (!a.order || dist(a, hq) < 1250));
       let group = troops.slice(0, Math.max(3, Math.floor(troops.length * (diff === 0 ? 0.68 : 0.9))));
       if (group.length) this.command(group, raid, 'march');
       for (let a of army.filter((u) => D[u.k].water)) {
         const v = this.world.map;
-        const shore = s === 1 ? v.bottom[Math.round(raid.x)] * 2 - 60 : v.top[Math.round(raid.x)] * 2 + 60;
+        const x = Math.round(raid.x);
+        const shore = raid.y > v.top[x] + v.bottom[x] ? v.bottom[x] * 2 - 60 : v.top[x] * 2 + 60;
         this.command([a], { x: raid.x, y: shore }, 'march');
       }
-      if (s === 1 && group.length) this.msg(0, '侦察报告 · 敌军正在集结', 'alert');
+      if (target === 0 && group.length) this.msg(0, '侦察报告 · ' + factions[c] + '正在集结', 'alert');
     }
   }
   tick(dt = STEP) {
@@ -859,22 +893,37 @@ class Match {
     this.tickID++;
     this.time += dt;
     this.scans = this.scans.filter((s) => s.until > this.time);
-    this.computer();
-    for (let s = 0; s < 2; s++) this.production(s, dt);
-    for (let a of this.a) if (a.s !== 2 && a.hp > 0) this.behave(a, dt);
+    for (let s = 1; s < this.p.length; s++) this.computer(s);
+    for (let s = 0; s < this.p.length; s++) if (!this.p[s].eliminated) this.production(s, dt);
+    for (let a of this.a) if (a.s !== NEUTRAL && a.hp > 0) this.behave(a, dt);
     this.updateShots(dt);
     if (this.tickID % 2 === 0) this.separate();
     const dead = this.a.filter((a) => a.hp <= 0);
     if (dead.length) {
-      this.a = this.a.filter((a) => a.hp > 0);
-      if (dead.some((a) => D[a.k].b)) this.refresh();
+      const defeated = [];
+      for (const a of dead) {
+        const s = a.s;
+        if ((a.k !== 'hq' && a.k !== 'mcv') || this.p[s].eliminated) continue;
+        if (this.own(s, 'hq').length || this.own(s, 'mcv').length) continue;
+        this.p[s].eliminated = true;
+        defeated.push(factions[this.p[s].c]);
+      }
+      if (defeated.length) {
+        for (const a of this.a) if (a.k === 'oil' && this.p[a.s]?.eliminated) a.s = NEUTRAL;
+        this.bullets = this.bullets.filter((b) => !this.p[b.s].eliminated);
+        this.scans = this.scans.filter((b) => !this.p[b.s].eliminated);
+      }
+      this.a = this.a.filter((a) => a.hp > 0 && !this.p[a.s]?.eliminated);
+      if (defeated.length || dead.some((a) => D[a.k].b)) this.refresh();
       else this.recount();
-      for (let s = 0; s < 2; s++)
-        if (!this.p[s].owned.hq && !this.p[s].owned.mcv) {
-          this.result = 1 - s;
+      if (defeated.length) {
+        if (this.p[0].eliminated || this.p.slice(1).every((p) => p.eliminated)) {
+          this.result = this.p[0].eliminated ? 1 : 0;
           this.notify('finish', this.result);
           return;
         }
+        this.msg(0, defeated.join('、') + '已出局', 'ready');
+      }
     }
     if (this.tickID % 12 === 0) this.recount();
     if (this.tickID % 100 === 0) {

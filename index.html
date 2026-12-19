@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="钢铁潮汐，原创单人即时战略游戏。展开基地车，建设基地，集结陆海空部队，与电脑对战。">
 <title>钢铁潮汐 · IRON TIDE</title>
-<link rel="icon" href="./art/mark.svg" type="image/svg+xml">
+<link rel="icon" href="art/mark.svg" type="image/svg+xml">
 <link rel="preload" href="./art/cover.webp" as="image">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <main id="lobby">
@@ -17,16 +17,17 @@
  <div class="hero">
   <header class="title"><img src="art/mark.svg" alt=""><div><h1>钢铁潮汐</h1><b>IRON TIDE</b></div></header>
   <div class="lobbyBar">
-   <button data-a="help" data-icon="book">作战手册</button><button data-a="sound" title="切换声音"></button><button data-a="full" title="全屏" data-icon="full"></button>
+   <button data-a="help" data-icon="book">作战手册</button><button data-a="sound" title="声音设置"></button><button data-a="full" title="全屏" data-icon="full"></button>
   </div>
  </div>
  <section id="setup" class="steel">
-  <header><span data-icon="aim">遭遇战</span><small>1 <i>VS</i> AI</small></header>
+  <header><span data-icon="aim">遭遇战</span><small id="matchSize"></small></header>
   <div class="label">选择国家<button data-a="tree" data-icon="tree">科技树</button></div>
   <div id="nations"></div>
   <div id="intro"></div>
   <div class="label">战场地图<div id="countMap"></div></div>
   <div id="mapChoose"><img id="mapPreview" alt="地图预览"><div class="previewTitle"><b id="mapTitle"></b><span id="mapInfo"></span></div><div class="paging"><button data-a="prev" aria-label="上一张地图" data-icon="left"></button><button data-a="next" aria-label="下一张地图" data-icon="right"></button></div></div>
+  <div class="level"><span class="label">参战规模</span><div id="sizes" role="group" aria-label="参战规模"></div></div>
   <div class="level"><span class="label">电脑难度</span><div id="levels"></div></div>
   <div id="starts"><button id="continue" data-a="resume" hidden>继续战局</button><button id="begin" class="gold" data-a="start">开始作战 <span data-icon="forward"></span></button></div>
  </section>
@@ -35,7 +36,7 @@
  <div id="topbar">
   <button class="brand" data-a="home" title="定位基地"><img src="art/mark.svg" alt="">钢铁潮汐</button>
   <div id="funds" data-icon="funds"></div><div id="power" data-icon="power"></div><div id="pop" data-icon="troop"></div>
-  <div id="time"></div><button id="speed" data-a="speed">1×</button><button data-a="sound" title="切换声音" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
+  <div id="time"></div><button id="speed" data-a="speed">1×</button><button data-a="sound" title="声音设置" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
  </div>
  <div id="arena">
   <canvas id="field"></canvas>
@@ -44,9 +45,9 @@
   <div id="support"></div>
   <div id="zoom"><button data-a="plus" aria-label="放大">+</button><button data-a="minus" aria-label="缩小">−</button></div>
   <div id="modeHint" hidden></div>
-  <div id="techMenu" class="steel" hidden></div>
+  <div id="buildingMenu" role="group" aria-label="建筑操作" hidden></div>
  </div>
- <div id="mini"><canvas id="radar" width="400" height="240"></canvas><button data-a="ping" aria-label="定位敌军" data-icon="aim"></button></div>
+ <div id="mini"><canvas id="radar" width="400" height="240"></canvas><button data-a="ping" title="依次定位敌军" aria-label="依次定位敌军" data-icon="aim"></button></div>
  <nav id="tabs"></nav>
  <div id="tray"></div>
  <div id="sidebarTools"><button data-a="tree" data-icon="tree">科技树</button><button data-a="help" data-icon="book">手册</button></div>
@@ -57,6 +58,6 @@
 </main>
 <div id="tip" hidden></div>
 <div id="veil" hidden><div id="popup" class="steel" role="dialog" aria-modal="true"></div></div>
-<script src="rules.js"></script><script src="world.js"></script><script src="match.js"></script><script src="audio.js"></script><script src="music.js"></script>
-<script src="icons.js"></script><script src="render.js"></script><script src="game.js"></script><script src="controls.js"></script>
+<script src="rules.js?v=2"></script><script src="world.js?v=2"></script><script src="match.js?v=2"></script><script src="audio.js?v=2"></script><script src="music.js?v=2"></script>
+<script src="icons.js?v=2"></script><script src="render.js?v=2"></script><script src="game.js?v=2"></script><script src="buildings.js?v=2"></script><script src="controls.js?v=2"></script>
 </body></html>

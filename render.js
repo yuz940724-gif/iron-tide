@@ -19,6 +19,8 @@ const stage = $('field'),
   mini = $('radar').getContext('2d', { alpha: false });
 const mask = document.createElement('canvas'),
   fog = mask.getContext('2d');
+const teamColors = ['#43caff', '#ff6855', '#ffb433', '#cd92ff', '#c7d2d9'];
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const bank = {},
   art = {},
   landfill = [],
@@ -61,14 +63,32 @@ async function loadArt(id) {
     const [m, p, b, u] = await Promise.all(metas.map((s) => jsonFile('art/' + s + '.json')));
     props = p;
     Object.assign(art, b, u);
+    // Only the team paint differs between the two original sprite sheets.
+    // Keep the same anchors and alpha masks for selection and hit testing.
+    for (const [key, red] of Object.entries(art)) {
+      if (!/^[a-zA-Z]+1(_\d)?$/.test(key)) continue;
+      const blue = art[key.replace('1', '0')];
+      for (const team of [2, 3]) art[key.replace('1', team)] = { ...red, blue, team };
+    }
+    art['oil' + NEUTRAL] = { ...b.oil1, blue: b.oil0, team: NEUTRAL };
     const loads = [];
     for (let [path, entries] of [
       ['land', Object.values(p).flat()],
       ['structures', Object.values(b)],
       ['units', Object.values(u)],
     ]) {
-      for (let f of new Set(entries.map((a) => a.file)))
-        loads.push(bitmap('art/' + path + '/' + f).then((i) => (bank[f] = i)));
+      for (let f of new Set(entries.map((a) => a.file))) {
+        const url = 'art/' + path + '/' + f;
+        loads.push(
+          bitmap(url).then(async (img) => {
+            // Decode during loading so the first tap or new unit doesn't have
+            // to synchronously decompress an entire atlas for pixel reads.
+            bank[f] =
+              path !== 'land' && window.createImageBitmap ? await createImageBitmap(img).catch(() => img) : img;
+            delete cache[url];
+          }),
+        );
+      }
     }
     await Promise.all(loads);
     scenes = m;
@@ -92,6 +112,38 @@ function unitArt(a) {
   if (m.n) dir = (Math.round((a.dir * m.n) / (2 * Math.PI)) + m.n) % m.n;
   return [m, dir];
 }
+// Cache one directional strip on first use, rather than cloning both full
+// atlases. Comparing both original paint jobs preserves lights and metalwork.
+function paintStrip(m) {
+  const strip = document.createElement('canvas'),
+    w = (strip.width = m.w * (m.n || 1)),
+    h = (strip.height = m.h),
+    g = strip.getContext('2d', { willReadFrequently: true });
+  function read(source) {
+    g.clearRect(0, 0, w, h);
+    g.drawImage(bank[source.file], source.x, source.y, w, h, 0, 0, w, h);
+    return g.getImageData(0, 0, w, h);
+  }
+  const pixels = read(m),
+    red = pixels.data,
+    blue = read(m.blue).data;
+  const [dr, dg, db] = m.team === 2 ? [0.14, 0.6, -0.04] : m.team === 3 ? [-0.22, 0.12, 1.07] : [-0.3, 0.6, 0.75];
+  for (let i = 0; i < red.length; i += 4) {
+    const paint = (red[i] - blue[i] + blue[i + 2] - red[i + 2]) * 0.5;
+    if (paint < 12) continue;
+    red[i] += paint * dr;
+    red[i + 1] += paint * dg;
+    red[i + 2] += paint * db;
+  }
+  g.putImageData(pixels, 0, 0);
+  return strip;
+}
+function drawSprite(g, m, f, x, y, w, h) {
+  if (m.blue) {
+    if (!m.strip) m.strip = paintStrip(m);
+    g.drawImage(m.strip, m.w * f, 0, m.w, m.h, x, y, w, h);
+  } else g.drawImage(bank[m.file], m.x + m.w * f, m.y, m.w, m.h, x, y, w, h);
+}
 function portrait(k, s = 0) {
   if (portraits[k + s]) return portraits[k + s];
   const c = document.createElement('canvas');
@@ -104,12 +156,12 @@ function portrait(k, s = 0) {
   const w = m.w * size,
     h = m.h * size;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(bank[m.file], m.x + m.w * dir, m.y, m.w, m.h, (c.width - w) / 2, (c.height - h) / 2, w, h);
+  drawSprite(g, m, dir, (c.width - w) / 2, (c.height - h) / 2, w, h);
   return (portraits[k + s] = c.toDataURL());
 }
 function sprite(m, x, y, f = 0, r = 1) {
   let s = r / m.scale;
-  ctx.drawImage(bank[m.file], m.x + m.w * f, m.y, m.w, m.h, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
+  drawSprite(ctx, m, f, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
 }
 function resize() {
   if (!run) return;
@@ -153,7 +205,7 @@ function zoomTo(z, x = vw / 2, y = vh / 2) {
 function base(s = 0) {
   return run.a.find((a) => a.s === s && a.k === 'hq') || run.a.find((a) => a.s === s && a.k === 'mcv');
 }
-const picked = () => run.a.filter((a) => sel.has(a.id) && a.hp > 0);
+const picked = () => run.a.filter((a) => sel.has(a.id) && a.hp > 0 && run.visible(a));
 function circle(x, y, r, fill, stroke, h = r) {
   ctx.beginPath();
   ctx.ellipse(x, y, Math.max(0.1, r), Math.max(0.1, h), 0, 0, Math.PI * 2);
@@ -238,6 +290,20 @@ function fogOfWar() {
   }
   fog.globalCompositeOperation = 'source-over';
 }
+function minimapMark(a, command) {
+  const x = Math.round(a.x / 12),
+    y = Math.round(a.y / 24),
+    r = command ? 7 : D[a.k].b ? 5 : 3;
+  mini.fillStyle = '#121719';
+  mini.fillRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
+  mini.fillStyle = teamColors[a.s];
+  mini.fillRect(x - r, y - r, r * 2, r * 2);
+  if (command || sel.has(a.id) || a.k === 'oil') {
+    mini.strokeStyle = a.k === 'oil' ? '#ffe29f' : '#fff';
+    mini.lineWidth = command ? 2.5 : 1.6;
+    mini.strokeRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
+  }
+}
 function minimap() {
   if (!run || !terrain) return;
   const h = 240,
@@ -245,22 +311,11 @@ function minimap() {
   mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
   mini.fillStyle = '#06111672';
   mini.fillRect(0, 0, w, h);
-  for (let a of visible) {
-    let x = a.x / 12,
-      y = a.y / 24,
-      r = D[a.k].b ? 4.8 : 2.7;
-    mini.fillStyle = '#121719';
-    mini.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
-    mini.fillStyle = sel.has(a.id) ? '#ecffef' : a.s === 0 ? '#43caff' : a.s === 1 ? '#ff5743' : '#ffda5e';
-    mini.fillRect(x - r, y - r, r * 2, r * 2);
-    if (a.k === 'mcv' || a.k === 'hq' || a.k === 'oil') {
-      mini.strokeStyle = a.k === 'oil' ? '#ffdc78' : '#fff';
-      mini.lineWidth = 1.6;
-      mini.strokeRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
-    }
-  }
+  // Keep command markers above the garrison even on the smallest radar.
+  for (let a of visible) if (a.k !== 'mcv' && a.k !== 'hq') minimapMark(a, false);
+  for (let a of visible) if (a.k === 'mcv' || a.k === 'hq') minimapMark(a, true);
   for (let e of run.bullets)
-    if (e.k === 'missile') {
+    if (e.k === 'missile' && shotVisible(e)) {
       mini.strokeStyle = '#ff553d';
       mini.lineWidth = 3;
       mini.beginPath();
@@ -287,7 +342,13 @@ const chimneys = {
     [50, -31],
   ],
 };
-const lighting = { hq: [12, -113], radar: [27, -69], airfield: [0, -100], dock: [-20, -68], missile: [6, -104] };
+const lighting = {
+  hq: [12, -113],
+  radar: [27, -69],
+  airfield: [0, -100],
+  dock: [-20, -68],
+  missile: [6, -104],
+};
 function drawActor(a) {
   const t = run.time,
     x = a.x,
@@ -315,7 +376,7 @@ function drawActor(a) {
     ctx.globalAlpha = 1;
   }
   if (selected) {
-    const color = a.s === 1 ? '#ff6b55' : a.s === 2 ? '#ffcd61' : '#7ff4db';
+    const color = a.s === 0 ? '#7ff4db' : teamColors[a.s];
     ctx.lineWidth = 2 / cam.z;
     if (d.b) diamond(x, y, d.size * 1.12, color + '32', color);
     else {
@@ -375,21 +436,11 @@ function drawActor(a) {
       circle(x + Math.cos(a.dir) * 25 + p * 8, y + Math.sin(a.dir) * 12 - 9 - p * 13, 2 - p, '#ffdd68');
     }
   }
-  if (a.healing || a.repair) label(x + 12, y - up - m.ay / m.scale - 13, '✚', '#87ff9f', 17);
-  if (a.k === 'oil')
-    label(
-      x,
-      y - m.ay / m.scale - 5,
-      a.s === 2 ? '油井' : '+12/s',
-      a.s === 0 ? '#86e7ff' : a.s === 1 ? '#ff967d' : '#ffdc75',
-      12,
-    );
-  if (a.k === 'hq' && a.s === 1)
-    label(x, y - m.ay / m.scale - 18, factions[run.opt.enemy] + ' · 电脑', '#ff9b83');
+  if (a.healing || a.repair) label(x - 26 / cam.z, y - up - m.ay / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
   if (a.capture) label(x, y - 36, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
-  if (selected || a.hp < a.max * 0.99 || a.s === 1) {
+  if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
     const ww = clamp(d.size * 0.68 * cam.z, 22, 89) / cam.z,
       h = 4 / cam.z,
       xx = x - ww / 2,
@@ -397,16 +448,45 @@ function drawActor(a) {
     ctx.fillStyle = '#091218d9';
     ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
     ctx.fillStyle =
-      a.hp < a.max * 0.32 ? '#ff5533' : a.hp < a.max * 0.56 ? '#fbce3e' : a.s === 1 ? '#f46c63' : '#67e282';
-    ctx.fillRect(xx, yy, (ww * a.hp) / a.max, h);
+      a.s !== 0 ? teamColors[a.s] : a.hp < a.max * 0.32 ? '#ff5533' : a.hp < a.max * 0.56 ? '#fbce3e' : '#67e282';
+    const remaining = (ww * a.hp) / a.max;
+    ctx.fillRect(xx, yy, remaining, h);
+    if (t - a.hit < 0.23) {
+      ctx.globalAlpha = 1 - (t - a.hit) / 0.23;
+      ctx.fillStyle = '#ffdf9c';
+      ctx.fillRect(xx + remaining, yy, Math.min(ww - remaining, 9 / cam.z), h);
+      ctx.globalAlpha = 1;
+    }
     if (a.kills >= 2) label(xx - 7, yy + 4, a.kills >= 5 ? '★★' : '★', '#ffd253', 10);
   }
 }
+function drawMapLabels(nearby) {
+  for (const a of nearby) {
+    const oil = a.k === 'oil';
+    if (!oil && (a.s === 0 || (a.k !== 'hq' && a.k !== 'mcv'))) continue;
+    const m = art[a.k + a.s],
+      y = a.y * 0.5 - m.ay / m.scale - (a.repair ? 27 : 13) / cam.z;
+    if (a.s === NEUTRAL) label(a.x, y, '油井', '#ffdc75', 12);
+    else {
+      const text = factions[run.p[a.s].c] + (oil ? ' +12/s' : ' · ' + D[a.k].name);
+      label(a.x, y, text, teamColors[a.s], oil ? 12 : 13);
+    }
+  }
+}
 
+function shotVisible(shot) {
+  // Our shots and rounds headed for our troops remain visible. Keep
+  // strategic warnings in sync with the simulation's 550-unit danger zone.
+  return (
+    shot.s === 0 ||
+    run.visible(shot) ||
+    (shot.k === 'missile' && run.a.some((a) => a.s === 0 && between(a, shot) < 550 ** 2))
+  );
+}
 function drawEffects() {
   for (let b of run.bullets) {
     const p = b.t / b.duration;
-    if (p < 0) continue;
+    if (p < 0 || !shotVisible(b)) continue;
     let x = b.sx + (b.x - b.sx) * p,
       y = (b.sy + (b.y - b.sy) * p) / 2 - b.z * (1 - p) - (b.endZ || 0) * p;
     let arc = b.k === 'missile' ? 620 : ['siege', 'ship', 'volley', 'frigate'].includes(b.k) ? 105 : 6;
@@ -444,7 +524,10 @@ function drawEffects() {
       }
       gr.addColorStop(1, '#251b0d00');
       circle(x, y - q * r * 0.26, l, gr);
-      circle(x, y, l * 1.32, null, '#ffd07d7d', l * 0.56);
+      if (r >= 26) {
+        ctx.lineWidth = 1.3 / cam.z;
+        circle(x, y, l * 1.28, null, '#ffd07d62', l * 0.56);
+      }
     } else if (e.type === 'debris') {
       let v = r * (0.36 + e.r) * q,
         dx = Math.cos(e.angle) * v,
@@ -480,8 +563,8 @@ function draw() {
   let x = cam.x - halfX,
     y = cam.y * 0.5 - halfY;
   const near = (a, p = 128) => Math.abs(a.x - cam.x) < halfX + p && Math.abs((a.y - cam.y) * 0.5) < halfY + p;
-  const kick = Math.max(shake, 0);
-  shake *= 0.85;
+  const kick = reducedMotion.matches ? 0 : clamp(shake, 0, 2.4);
+  shake = kick * 0.68;
   c.setTransform(
     ratio * z,
     0,
@@ -535,7 +618,7 @@ function draw() {
   }
   let nearby = visible.filter((a) => near(a, 190));
   for (let a of nearby)
-    if (sel.has(a.id)) {
+    if (a.s === 0 && sel.has(a.id)) {
       let goal = a.rally || a.order;
       if (goal) {
         c.setLineDash([6 / z, 5 / z]);
@@ -579,6 +662,7 @@ function draw() {
   fogOfWar();
   c.drawImage(mask, x, y, 2 * halfX, 2 * halfY);
   drawEffects();
+  drawMapLabels(nearby);
   if (plan) {
     let x = plan.x,
       y = plan.y / 2,
@@ -591,7 +675,7 @@ function draw() {
     sprite(art[plan.k + '0'], x, y);
     c.globalAlpha = 1;
     if (d.range) circle(x, y, d.range, color + '16', color, d.range / 2);
-    label(x, y + d.size * 0.28 + 17 / z, bad || d.name + ' · 可以放置', color, 12);
+    label(x, y, bad || '点此建造', color, 14);
   }
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   if (box) {

@@ -1,0 +1,203 @@
+'use strict';
+// Direct orders stay attached to the structure that the player tapped.
+const buildingMenu = $('buildingMenu');
+let menuStamp = '',
+  menuView = '';
+const productionTabs = {
+  hq: 0,
+  power: 0,
+  refinery: 0,
+  barracks: 2,
+  factory: 3,
+  dock: 4,
+  airfield: 4,
+  turret: 1,
+  flak: 1,
+};
+function openBuilding(a) {
+  if (a.s !== 0) return;
+  toastUntil = 0;
+  tab = productionTabs[a.k] ?? tab;
+  choose([a]);
+  if (a.k === 'lab') return studyMenu();
+  if (a.k === 'hq') {
+    const finished = run.p[0].queues.slice(0, 2).find((q) => q[0]?.left === 0);
+    if (finished) return openPlan(finished[0].k);
+  }
+  buildingId = a.id;
+  menuStamp = '';
+  hud();
+}
+function facilityOptions(a) {
+  const c = run.p[0].c;
+  if (a.k === 'hq') return entries.filter((d) => d.b && d.tab >= 0);
+  if (a.k === 'power') return [D.power, D.refinery, D.barracks];
+  if (a.k === 'refinery') return [D.miner, D.refinery, D.factory];
+  if (a.k === 'turret' || a.k === 'flak') return [D.turret, D.flak, D.missile];
+  return entries.filter((d) => d.from === a.k && (d.exclusive === undefined || d.exclusive === c));
+}
+function buildingStatus(a) {
+  const p = run.p[0];
+  if (a.k === 'power') return '供电 +' + D.power.power;
+  if (a.k === 'refinery') return '矿车 ×' + (p.owned.miner || 0);
+  if (a.k === 'oil') return '每秒 +12';
+  if (D[a.k].damage && !statPower(p)) return '缺电停机';
+  return Math.ceil(a.hp) + ' / ' + a.max;
+}
+function updateBuildingMenu(a) {
+  if (!a || buildingId !== a.id || a.s !== 0 || mode || !D[a.k].b) {
+    buildingMenu.hidden = true;
+    return;
+  }
+  const opts = facilityOptions(a),
+    p = run.p[0];
+  const skill = a.k === 'radar' ? 'scan' : a.k === 'missile' ? 'nuke' : '';
+  const canFix = a.hp < a.max && a.k !== 'oil';
+  const stamp = [a.id, canFix, a.repair].join('/');
+  if (stamp !== menuStamp) {
+    const action = (id, title, key) =>
+      `<button data-a="${id}" title="${title}" aria-label="${title}">${icon(key)}</button>`;
+    const cards = opts
+      .map(
+        (d) =>
+          `<button data-quick="${d.id}" aria-label="${d.name}"><img draggable="false" alt="" src="${portrait(
+            d.id
+          )}"><b>${d.name}</b><small></small></button>`
+      )
+      .join('');
+    const name = a.k === 'oil' ? '油井' : D[a.k].name;
+    buildingMenu.innerHTML =
+      `<div class="facility"><b>${name}</b><span></span>` +
+      (canFix ? action('repair', a.repair ? '停止维修' : '维修', 'repair') : '') +
+      (D[a.k].price ? action('sell', '回收', 'sell') : '') +
+      action('deselect', '关闭', 'close') +
+      '</div>' +
+      (cards
+        ? `<div class="quickRow"><div class="quickCards">${cards}</div>` +
+          (opts.length > 4 ? `<button data-more aria-label="下一组">${icon('right')}</button>` : '') +
+          '</div>'
+        : '') +
+      (skill ? btn(skill, '', skill === 'scan' ? 'scan' : 'strike', 'facilitySkill') : '');
+    menuStamp = stamp;
+    buildingMenu.hidden = false;
+  }
+  const status = buildingMenu.querySelector('.facility span');
+  status.textContent = buildingStatus(a);
+  status.classList.toggle('damaged', canFix);
+  if (skill) {
+    const button = buildingMenu.querySelector('.facilitySkill');
+    const busy = !statPower(p) || p[skill] > 0;
+    button.disabled = busy;
+    button.textContent = !statPower(p)
+      ? '电力不足'
+      : busy
+      ? '充能 ' + Math.ceil(p[skill]) + ' 秒'
+      : skill === 'scan'
+      ? '定点侦察'
+      : '选择打击目标';
+  }
+  for (const button of buildingMenu.querySelectorAll('[data-quick]')) {
+    const k = button.dataset.quick,
+      d = D[k],
+      req = run.prerequisite(0, k);
+    const queue = p.queues[d.tab],
+      count = queue.filter((j) => j.k === k).length;
+    const job = queue[0]?.k === k ? queue[0] : null;
+    const done = d.b && job && !job.left;
+    const hint = done
+      ? '点此放置'
+      : job
+      ? Math.ceil(job.left) + 's' + (count > 1 ? ' ×' + count : '')
+      : count
+      ? '排队 ×' + count
+      : req
+      ? '未解锁'
+      : '$' + fmt(costs(p.c, k));
+    button.classList.toggle('locked', !!req);
+    button.classList.toggle('ready', !!done);
+    button.classList.toggle('queued', !!count);
+    button.querySelector('small').textContent = hint;
+    button.title = d.name + ' · ' + (req || hint);
+  }
+  positionMenu(a);
+}
+function followBuilding() {
+  if (menuView !== [cam.x, cam.y, cam.z, vw, vh].join('/')) {
+    const a = run.alive(buildingId);
+    if (a && sel.has(a.id) && a.s === 0) positionMenu(a);
+    else buildingMenu.hidden = true;
+  }
+}
+function positionMenu(a) {
+  menuView = [cam.x, cam.y, cam.z, vw, vh].join('/');
+  const pt = project(a);
+  buildingMenu.hidden = pt.x < 0 || pt.x > vw || pt.y < 0 || pt.y > vh;
+  if (buildingMenu.hidden) return;
+  const width = buildingMenu.offsetWidth,
+    height = buildingMenu.offsetHeight;
+  const top = 5,
+    bottom = Math.max(
+      top,
+      vh -
+        height -
+        (getComputedStyle($('commands')).position === 'static' ? 6 : $('commands').offsetHeight + 15)
+    );
+  // Choose an open side of the structure so the next building remains tappable.
+  const below = pt.y + D[a.k].size * cam.z * 0.28 + 9;
+  const above = pt.y - (art[a.k + '0'].ay / art[a.k + '0'].scale) * cam.z - 14 - height;
+  const side = D[a.k].size * cam.z * 0.51 + 8;
+  const mid = pt.x - width / 2;
+  const obstacles = [];
+  for (const b of run.a) {
+    if (b.s !== 0 || !D[b.k].b) continue;
+    const { x, y } = project(b),
+      half = (D[b.k].size * cam.z) / 2;
+    obstacles.push([x - half, y - half * 0.83, x + half, y + half * 0.5, b === a ? 5 : 1]);
+  }
+  const origin = stage.getBoundingClientRect();
+  for (const id of ['mini', 'support', 'zoom', 'mission']) {
+    const rect = $(id).getBoundingClientRect();
+    if (rect.width && rect.height)
+      obstacles.push([
+        rect.left - origin.left,
+        rect.top - origin.top,
+        rect.right - origin.left,
+        rect.bottom - origin.top,
+        4,
+      ]);
+  }
+  let best = Infinity,
+    left,
+    upper;
+  for (const [x, y] of [
+    [mid, below],
+    [mid, above],
+    [pt.x + side, pt.y - height / 2],
+    [pt.x - side - width, pt.y - height / 2],
+    [mid, bottom],
+    [mid, top],
+  ]) {
+    const l = clamp(x, 4, vw - width - 4),
+      t = clamp(y, top, bottom);
+    let score = (Math.abs(x - l) + Math.abs(y - t)) * 10;
+    for (const [x0, y0, x1, y1, weight] of obstacles)
+      score +=
+        weight *
+        Math.max(0, Math.min(l + width, x1) - Math.max(l, x0)) *
+        Math.max(0, Math.min(t + height, y1) - Math.max(t, y0));
+    if (score < best) {
+      best = score;
+      left = l;
+      upper = t;
+    }
+    if (score === 0) break;
+  }
+  buildingMenu.style.left = Math.round(left) + 'px';
+  buildingMenu.style.top = Math.round(upper) + 'px';
+}
+buildingMenu.addEventListener('click', (event) => {
+  if (paused || !buildingId || !event.target.closest('[data-more]')) return;
+  const strip = buildingMenu.querySelector('.quickCards');
+  strip.scrollLeft =
+    strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2 ? 0 : strip.scrollLeft + strip.clientWidth;
+});

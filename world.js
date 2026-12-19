@@ -149,43 +149,44 @@ class World {
     return out;
   }
 }
-function fieldData(map, index) {
+function fieldData(map, index, slots = 2) {
+  const ffa = slots > 2;
   const random = roll(index + 9471),
     ores = [],
     decoration = [],
     oils = [
       { x: 1850, y: 3830 },
       { x: 2950, y: 1930 },
-      { x: 900, y: 1300 },
-      { x: 3900, y: 4460 },
+      ffa ? { x: 1850, y: 1930 } : { x: 900, y: 1300 },
+      ffa ? { x: 2950, y: 3830 } : { x: 3900, y: 4460 },
     ];
+  // The extra corners have the same starting mine, reserve and gems.
+  // Keep the original order (and therefore saved ore IDs) intact for duels.
   const pairs = [
     [386, 4450],
     [1200, 4790],
     [2050, 4290],
-    [2950, 3900],
-    [3420, 4960],
-    [500, 3610],
   ];
-  for (let side = 0; side < 2; side++)
-    for (let i = 0; i < pairs.length; i++) {
-      let [x, y] = pairs[i];
-      if (side) {
-        x = W - x;
-        y = H - y;
-      }
-      for (let j = 0; j < (i === 5 ? 4 : 9); j++) {
+  if (!ffa) pairs.push([2950, 3900, 9, true], [3420, 4960]);
+  pairs.push([500, 3610, 4, true, 420]);
+  for (let side = 0; side < (ffa ? 4 : 2); side++)
+    for (const [baseX, baseY, count = 9, gem = false, q = 830] of pairs) {
+      const right = eastward(side) < 0,
+        north = !southBank(side),
+        x = right ? W - baseX : baseX,
+        y = north ? H - baseY : baseY;
+      for (let j = 0; j < count; j++) {
         let ang = j * 2.4,
           radius = Math.sqrt(j) * 51;
-        let X = x + Math.cos(ang) * radius,
-          Y = y + Math.sin(ang) * radius;
+        let X = x + Math.cos(ang) * radius * (ffa && right ? -1 : 1),
+          Y = y + Math.sin(ang) * radius * (ffa && north ? -1 : 1);
         if (landInfo(map, X, Y).wet) continue;
         ores.push({
           id: ores.length,
           x: X,
           y: Y,
-          q: i === 5 ? 420 : 830,
-          gem: i === 5 || i === 3,
+          q,
+          gem,
           seed: random(),
         });
       }
@@ -206,7 +207,7 @@ function fieldData(map, index) {
         map.bridges.some((b) => Math.abs(b.x - X) < b.w * 0.7 && Math.abs(Y - H / 2) < 950) ||
         oils.some((b) => dist(b, p) < 160) ||
         ores.some((b) => dist(b, p) < 89) ||
-        SX.some((x, s) => Math.hypot(x - X, SY[s] - Y) < (rock ? 580 : 710))
+        SX.some((x, s) => s < slots && Math.hypot(x - X, SY[s] - Y) < (rock ? 580 : 710))
       )
         continue;
       decoration.push({

@@ -17,37 +17,95 @@ const storage = {
   },
 };
 const opt = storage.get('settings', { country: 0, diff: 1, map: 0 });
-let sound = storage.get('sound', true),
-  score = storage.get('music', true),
+if (![2, 3, 4].includes(opt.size)) opt.size = 4;
+const volume = {
+  effects: storage.get('effectsVolume', storage.get('sound', true) ? 30 : 0),
+  music: storage.get('musicVolume', 0),
+};
+let enemyCursor = 0,
+  buildingId = 0,
   modal = '',
   previous = '',
   loading = false,
   toastUntil = 0,
   trayKey = '',
   hudKey = '',
-  supportKey = '',
-  sellPending = false;
+  supportKey = '';
 let controlsTime = 0,
   lastTime = performance.now(),
   acc = 0,
   saveAt = 0;
-const cardFor = (k) => $('tray').querySelector('[data-k="' + k + '"]');
 const btn = (a, t, i = '', cl = '') =>
   '<button data-a="' + a + '" class="' + cl + '">' + (i ? icon(i) : '') + t + '</button>';
 const flagText = (c) => flag(c) + factions[c];
 const school = (c) => nations[c].doctrine + ' · ' + D[nations[c].special].name;
-function sounds() {
-  sfx.enable(sound);
-  document.querySelectorAll('[data-a=sound]').forEach((b) => {
-    b.innerHTML = icon(sound ? 'sound' : 'muted');
-    b.setAttribute('aria-label', sound ? '关闭音效' : '打开音效');
+function sounds(preview = false) {
+  sfx.setVolume(volume.effects);
+  music.setVolume(volume.music);
+  document.querySelectorAll('#topbar [data-a=sound], .lobbyBar [data-a=sound]').forEach((b) => {
+    b.innerHTML = icon(volume.effects || volume.music ? 'sound' : 'muted');
+    b.setAttribute('aria-label', '声音设置');
   });
-  if (run && !paused && score && sound && run.result < 0) music.play();
+  if (volume.music && (preview || (run && !paused && run.result < 0))) music.play();
   else music.stop();
+}
+function soundMenu() {
+  if (modal === 'pause') previous = 'pause';
+  const slider = (key, name) =>
+    `<label class="volume"><span>${name}</span><input type="range" min="0" max="100" value="${volume[key]}" data-volume="${key}"><output>${volume[key]}%</output></label>`;
+  popup(
+    'sound',
+    '声音设置',
+    slider('effects', '游戏音效') +
+      slider('music', '背景音乐') +
+      '<div class="actions">' +
+      btn('mute', '全部静音', 'muted') +
+      btn('back', '完成', 'ok', 'gold') +
+      '</div>'
+  );
+}
+function changeVolume(input, preview = true) {
+  const key = input.dataset.volume;
+  volume[key] = input.valueAsNumber;
+  storage.put(key + 'Volume', volume[key]);
+  input.nextElementSibling.textContent = volume[key] + '%';
+  sounds(preview && key === 'music');
+}
+$('popup').addEventListener('input', (e) => {
+  if (e.target.dataset.volume) changeVolume(e.target);
+});
+$('popup').addEventListener('change', (e) => {
+  if (e.target.dataset.volume === 'effects') sfx.play('select');
+});
+function newBattle() {
+  const pool = factions.map((_, i) => i).filter((i) => i !== opt.country);
+  const enemies = [];
+  while (enemies.length < opt.size - 1)
+    enemies.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
+  return { ...opt, enemy: enemies[0], enemies };
+}
+function roster() {
+  return (
+    '<div class="roster">' +
+    run.p
+      .map(
+        (p, s) =>
+          `<span class="${p.eliminated ? 'out' : ''}" style="--team:${teamColors[s]}">${factions[p.c]}${
+            !s ? ' · 我' : p.eliminated ? ' · 出局' : ''
+          }</span>`
+      )
+      .join('') +
+    '</div>'
+  );
 }
 function lobby() {
   for (let i = 0; i < 4; i++) $('nations').children[i].classList.toggle('on', i === opt.country);
   for (let i = 0; i < 3; i++) $('levels').children[i].classList.toggle('on', i === opt.diff);
+  for (const [i, item] of [...$('sizes').children].entries()) {
+    item.classList.toggle('on', i + 2 === opt.size);
+    item.setAttribute('aria-pressed', String(i + 2 === opt.size));
+  }
+  $('matchSize').innerHTML = '玩家 1 <i>+</i> 电脑 ' + (opt.size - 1);
   const n = nations[opt.country],
     i = opt.map;
   $('intro').innerHTML =
@@ -66,6 +124,7 @@ function boot() {
     .forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon)));
   $('nations').innerHTML = factions.map((n, i) => btn('nation' + i, flagText(i))).join('');
   $('levels').innerHTML = diffNames.map((n, i) => btn('diff' + i, n)).join('');
+  $('sizes').innerHTML = ['1 对 1', '三国混战', '四国混战'].map((n, i) => btn('size' + (i + 2), n)).join('');
   $('tabs').innerHTML = tabs
     .map((n, i) => btn('tab' + i, n, ['build', 'shield', 'infantry', 'armor', 'sea'][i]))
     .join('');
@@ -92,7 +151,7 @@ function eventFX(type, a) {
     return;
   }
   if (type === 'warning') {
-    announce('战略导弹来袭 · 注意红色落点', 'alert', 5.5);
+    announce(a.s === 0 ? '战略导弹已发射' : '战略导弹来袭 · 注意红色落点', a.s === 0 ? 'ready' : 'alert', 5.5);
     return;
   }
   const p = project(a),
@@ -102,7 +161,9 @@ function eventFX(type, a) {
     return;
   }
   if (!seen) return;
+  if (type === 'impact' ? !shotVisible(a) : a.k && !run.visible(a)) return;
   let pan = clamp((p.x / vw - 0.5) * 1.6, -1, 1);
+  const distance = Math.hypot((2 * p.x) / vw - 1, (2 * p.y) / vh - 1);
   if (type === 'income' && a.s === 0) {
     particles('text', { ...a, z: 72, text: '+' + a.amount, color: '#ffdb77', life: 1.4 });
     sfx.play('money', 0.44);
@@ -110,7 +171,7 @@ function eventFX(type, a) {
   if (type === 'build') particles('dust', { ...a, size: D[a.k].size * 0.65 }, 18);
   if (type === 'fire') {
     let d = D[a.k];
-    sfx.play(d.damage < 40 ? 'light' : 'heavy', 0.76, pan);
+    sfx.play(d.damage < 40 ? 'light' : 'heavy', 0.76, pan, distance);
     let reach = d.b ? 34 : d.size * 0.52;
     particles('boom', {
       x: a.x + Math.cos(a.dir) * reach,
@@ -125,14 +186,14 @@ function eventFX(type, a) {
       big = a.k === 'missile',
       size = big ? 154 : heavy ? D[a.k].size * 0.64 : Math.min(32, 6 + a.damage * 0.18);
     if (heavy || big) {
-      sfx.play('boom', 1, pan);
-      shake = big ? 13 : Math.min(size / 13, 6);
+      sfx.play('boom', 0.85, pan, distance);
+      shake = Math.max(shake, big ? 4 : Math.min(size / 30, 2));
     }
     particles('boom', { ...a, z: a.endZ || 9, size, life: big ? 1.8 : heavy ? 0.88 : 0.34 });
     particles(
       'debris',
       { ...a, z: a.endZ || 9, size: size * 1.35, life: heavy ? 0.9 : 0.46 },
-      big ? 34 : heavy ? 12 : 3,
+      big ? 34 : heavy ? 12 : 3
     );
   }
 }
@@ -147,8 +208,7 @@ async function start(saved = null, chosen = null) {
   paused = true;
   music.stop();
   sfx.unlock();
-  const opts = saved?.match.opt ||
-    chosen || { ...opt, enemy: (opt.country + 1 + Math.floor(Math.random() * 3)) % 4 };
+  const opts = saved?.match.opt || chosen || newBattle();
   $('veil').hidden = false;
   $('popup').innerHTML =
     '<h2>正在部署部队</h2><p>' +
@@ -156,7 +216,7 @@ async function start(saved = null, chosen = null) {
     '　/　' +
     factions[opts.country] +
     ' 对阵 ' +
-    factions[opts.enemy] +
+    (opts.enemies || [opts.enemy]).map((c) => factions[c]).join('、') +
     '</p><progress></progress>';
   try {
     await loadArt(opts.map);
@@ -178,6 +238,7 @@ async function start(saved = null, chosen = null) {
     shake = 0;
     pace = saved?.pace || 0;
     pending = null;
+    enemyCursor = buildingId = 0;
     previous = '';
     quickReset();
     resize();
@@ -200,7 +261,7 @@ async function start(saved = null, chosen = null) {
     popup(
       'error',
       '载入未完成',
-      '<p>战场文件未能完整载入。检查网络后可以重试。</p>' + btn('start', '重新载入', '', 'gold big'),
+      '<p>战场文件未能完整载入。检查网络后可以重试。</p>' + btn('start', '重新载入', '', 'gold big')
     );
   } finally {
     loading = false;
@@ -263,21 +324,23 @@ function pauseMenu() {
       diffNames[run.opt.diff] +
       '</span><b>' +
       clock(run.time) +
-      '</b></div><p>' +
-      factions[run.opt.country] +
-      ' 对阵 ' +
-      factions[run.opt.enemy] +
-      '（电脑）</p><div class="actions">' +
+      '</b></div>' +
+      roster() +
+      '<div class="actions">' +
       btn('tree', '科技树', 'tree') +
       btn('help', '作战手册', 'book') +
       btn('save', '保存进度', 'save') +
       btn('full', '全屏切换', 'full') +
-      btn('sound', sound ? '关闭声音' : '开启声音', sound ? 'sound' : 'muted') +
-      btn('music', score ? '关闭配乐' : '开启配乐') +
+      btn('sound', '声音设置', volume.effects || volume.music ? 'sound' : 'muted') +
+      btn(
+        'mute',
+        volume.effects || volume.music ? '全部静音' : '恢复音效',
+        volume.effects || volume.music ? 'muted' : 'sound'
+      ) +
       btn('restart', '重新开局') +
       btn('leave', '返回主菜单') +
       '</div>' +
-      btn('back', '继续作战', 'forward', 'big gold'),
+      btn('back', '继续作战', 'forward', 'big gold')
   );
 }
 function finish() {
@@ -291,11 +354,9 @@ function finish() {
     won ? '战斗胜利' : '作战失利',
     '<p>' +
       maps[run.opt.map] +
-      '　' +
-      factions[run.opt.country] +
-      ' 对阵 ' +
-      factions[run.opt.enemy] +
-      '</p><p>' +
+      '</p>' +
+      roster() +
+      '<p>' +
       (won ? '敌方指挥中心和基地车已全部摧毁。' : '我方已失去全部指挥中心和基地车。') +
       '</p>' +
       [
@@ -310,7 +371,7 @@ function finish() {
       btn('leave', '主菜单') +
       btn('again', '再战一局', 'forward', 'gold') +
       '</div>',
-    false,
+    false
   );
 }
 function tree() {
@@ -346,7 +407,7 @@ function tree() {
               lab: 'tree',
               airfield: 'aim',
               dock: 'sea',
-            }[k] || (D[k].water ? 'sea' : D[k].air ? 'strike' : 'armor'),
+            }[k] || (D[k].water ? 'sea' : D[k].air ? 'strike' : 'armor')
           );
       return (
         '<div class="' +
@@ -382,7 +443,7 @@ function tree() {
       d.name,
       needs(c, d.id)
         .map((k) => D[k].name)
-        .join(' + ') || '指挥中心',
+        .join(' + ') || '指挥中心'
     );
     if (units) html += '<p>' + units + '</p>';
   }
@@ -393,8 +454,8 @@ function help() {
   popup(
     'help',
     '作战手册',
-    '<p><b>胜利目标</b>　消灭敌方所有指挥中心和基地车。你在左下角，电脑在右上角。双方各有一辆基地车和 10,000 资金。</p><p><b>建设</b>　选中基地车，点「展开基地」。依次建电站、精炼厂、兵营和车厂。建筑进度完成后点「放置」，可调整位置。长按或右键生产卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p><p><b>经济</b>　精炼厂附带自动矿车。蓝晶矿采集更快。选工程师再点油井可获得额外收入，每秒 12。工程师会维修附近建筑。</p><p><b>手机</b>　单指拖地图，双指缩放。点选单位，再点地面移动或点敌军攻击。双击选同类，点框选后拖动多选。点「推进」再点目的地，沿途自动迎战。直接点敌方总部会集中攻击总部，可能遭遇侧击。可拖动小地图，点右下角准星查看敌军总部。</p><p><b>电脑</b>　左键框选，右键下令。滚轮缩放，中键拖动或 WASD 移动视角。空格回基地，Q 全军，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p><p><b>陆海空</b>　车辆经桥过河，船坞在己方近岸建造。舰艇可点射岸上目标。防空阵列只对空。建雷达后可定点侦察，建研究院后可升级国家科技。</p><p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
-      btn('back', '了解', 'ok', 'big gold'),
+    '<p><b>胜利目标</b>　每国一辆基地车、10,000 资金。蓝色是你，从左下角出发。三国和四国混战中各国独立作战，失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p><p><b>建设</b>　开局直接点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览或合适的空地直接建成。长按或右键生产栏卡片可取消并退款。点兵营、车厂、机场或船坞，在建筑旁选择要生产的单位。点研究院直接选择科技。缺电会减慢生产，防御塔与支援停机。</p><p><b>经济</b>　精炼厂附带自动矿车。蓝晶矿采集更快。选工程师再点油井可获得额外收入，每秒 12。工程师会维修附近建筑。</p><p><b>手机</b>　单指拖地图，双指缩放。点选单位，再点地面移动或点敌军攻击。双击选同类，点框选后拖动多选。点「推进」再点目的地，沿途自动迎战。直接点敌方总部会集中攻击总部，可能遭遇侧击。可拖动小地图，点准星依次查看各国基地。</p><p><b>电脑</b>　左键框选，右键下令。滚轮缩放，中键拖动或 WASD 移动视角。空格回基地，Q 全军，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p><p><b>陆海空</b>　车辆经桥过河，船坞在己方近岸建造。舰艇可点射岸上目标。防空阵列只对空。建雷达后可定点侦察，建研究院后可升级国家科技。</p><p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
+      btn('back', '了解', 'ok', 'big gold')
   );
 }
 function studyMenu() {
@@ -409,10 +470,14 @@ function studyMenu() {
         '</b><small>' +
         (i === 2 ? n.effect : researchText[i]) +
         '</small></span><i>' +
-        (p.up[i] ? '已完成' : p.study?.i === i ? '剩 ' + Math.ceil(p.study.left) + ' 秒' : fmt(researchCost[i])) +
+        (p.up[i]
+          ? '已完成'
+          : p.study?.i === i
+          ? '剩 ' + Math.ceil(p.study.left) + ' 秒'
+          : fmt(researchCost[i])) +
         '</i>',
       '',
-      'tech',
+      'tech'
     );
   popup('study', '技术研究院', html);
 }
@@ -422,6 +487,7 @@ function openPlan(k) {
     announce('附近没有合适位置，请调整建筑布局', 'error');
     return;
   }
+  toastUntil = 0;
   mode = 'place';
   plan = { ...pos, k };
   hudKey = '';
@@ -447,7 +513,7 @@ function giveOrder(k, cancel = false) {
   if (q[0]?.k === k && d.b) {
     if (q[0].left === 0) openPlan(k);
     else announce('还需 ' + Math.ceil(q[0].left) + ' 秒 · 长按可退款');
-  } else if (run.enqueue(0, k) && d.b) announce(d.name + '开始建造');
+  } else if (run.enqueue(0, k, buildingId) && d.b) announce(d.name + '开始建造');
   hud();
 }
 function clearMode() {
@@ -458,6 +524,7 @@ function clearMode() {
 }
 function choose(people, pan = false) {
   clearMode();
+  buildingId = 0;
   sel = new Set(people.map((a) => a.id));
   if (pan && people.length) panTo(people[0]);
   hud();
@@ -473,7 +540,7 @@ function ability(i) {
   setMode(m);
 }
 function deploy() {
-  let m = picked().find((a) => a.k === 'mcv');
+  let m = picked().find((a) => a.s === 0 && a.k === 'mcv');
   if (m && run.deploy(m)) {
     tab = 0;
     choose([m], true);
@@ -505,23 +572,27 @@ function hud() {
   const job = p.queues[0][0],
     ready = p.queues.find((q) => q.length && D[q[0].k].b && q[0].left === 0)?.[0];
   let goal = !p.owned.hq
-    ? '展开基地车'
+    ? '点基地车展开'
     : !statPower(p)
-      ? '电力不足 · 补建电站'
-      : ready
-        ? '待放置 · ' + D[ready.k].name
-        : job
-          ? D[job.k].name + ' ' + Math.ceil(job.left) + ' 秒'
-          : !p.owned.power
-            ? '建造涡轮电站'
-            : !p.owned.refinery
-              ? '建造矿石精炼厂'
-              : !p.owned.barracks
-                ? '建造野战兵营'
-                : !p.owned.factory
-                  ? '建造战车工厂'
-                  : '摧毁敌方指挥中心';
-  put('mission', flag(p.c) + goal + '<small>对手 · ' + factions[run.opt.enemy] + '</small>');
+    ? '电力不足 · 补建电站'
+    : ready
+    ? '点指挥中心放置' + D[ready.k].name
+    : job
+    ? D[job.k].name + ' ' + Math.ceil(job.left) + ' 秒'
+    : !p.owned.power
+    ? '建造涡轮电站'
+    : !p.owned.refinery
+    ? '建造矿石精炼厂'
+    : !p.owned.barracks
+    ? '建造野战兵营'
+    : !p.owned.factory
+    ? '建造战车工厂'
+    : '摧毁敌方指挥中心';
+  const rivals = run.p
+    .slice(1)
+    .map((r, i) => (r.eliminated ? '' : `<span style="--team:${teamColors[i + 1]}">${factions[r.c]}</span>`))
+    .join('');
+  put('mission', flag(p.c) + goal + '<small>' + rivals + '</small>');
   for (let i = 0; i < 5; i++) {
     const item = $('tabs').children[i],
       job = p.queues[i][0];
@@ -554,7 +625,7 @@ function hud() {
           '</b><span></span><i hidden></i>' +
           icon('lock') +
           (o.exclusive !== undefined ? '<strong>★</strong>' : '') +
-          '</button>',
+          '</button>'
       )
       .join('');
     $('tray').scrollTop = $('tray').scrollLeft = 0;
@@ -574,7 +645,11 @@ function hud() {
     const lock = b.querySelector('svg');
     lock.style.display = req ? 'block' : 'none';
     const hint = b.querySelector('span');
-    hint.textContent = done ? '点击放置' : req ? req.replace('请先展开基地车', '展开基地车') : '$ ' + fmt(price);
+    hint.textContent = done
+      ? '点击放置'
+      : req
+      ? req.replace('请先展开基地车', '展开基地车')
+      : '$ ' + fmt(price);
     hint.style.color = !req && !done && price > p.money ? '#ef9583' : '';
     let progress = b.querySelector('em');
     progress.hidden = !cur;
@@ -590,8 +665,9 @@ function hud() {
     title = factions[p.c];
     small = '已就绪';
   } else if (u.length === 1) {
-    title = d.name;
-    small = a.k === 'lab' && p.study ? '研究 ' + Math.ceil(p.study.left) + 's' : Math.ceil(a.hp) + ' / ' + a.max;
+    title = a.k === 'oil' && a.s !== NEUTRAL ? '油井' : d.name;
+    small =
+      a.k === 'lab' && p.study ? '研究 ' + Math.ceil(p.study.left) + 's' : Math.ceil(a.hp) + ' / ' + a.max;
   } else {
     title = '已选 ' + u.length + ' 个单位';
     small = u.filter(isArmy).length + ' 个战斗单位';
@@ -603,10 +679,10 @@ function hud() {
       title +
       '</b><small>' +
       small +
-      '</small></div>',
+      '</small></div>'
   );
   let hints = {
-    place: '轻点选址，绿色可建造',
+    place: '点绿色预览建造 · 拖动可调整位置',
     box: '拖动框选部队',
     march: '点目的地，沿途自动迎战',
     scan: '点选区域进行侦察',
@@ -626,7 +702,7 @@ function hud() {
       if (mode === 'sell') html += btn('sellYes', '确认回收', 'sell', 'danger');
       html += btn('cancel', '取消', 'close');
     } else {
-      if (u.some((m) => m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
+      if (u.some((m) => m.s === 0 && m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
       if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
       if (a && d.b && a.s === 0) {
         if (a.k === 'lab') html += btn('research', '研究', 'tree', 'primary');
@@ -647,6 +723,7 @@ function hud() {
     orders.scrollLeft = 0;
     hudKey = key;
   }
+  updateBuildingMenu(a);
   const sk = [
     p.owned.radar,
     p.owned.missile,
@@ -686,27 +763,28 @@ function go(a) {
   if (a === 'full') {
     const e = document.documentElement;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else if (e.requestFullscreen) e.requestFullscreen().catch(() => announce('当前浏览器未开放全屏，可横屏游玩'));
+    else if (e.requestFullscreen)
+      e.requestFullscreen().catch(() => announce('当前浏览器未开放全屏，可横屏游玩'));
     else if (e.webkitRequestFullscreen) e.webkitRequestFullscreen();
     else if (run) announce('可将网页添加到主屏幕再打开');
     else
       popup(
         'full',
         '全屏游玩',
-        '<p>当前浏览器不支持页面全屏。可以横屏游玩，或在浏览器分享菜单选择「添加到主屏幕」。</p>',
+        '<p>当前浏览器不支持页面全屏。可以横屏游玩，或在浏览器分享菜单选择「添加到主屏幕」。</p>'
       );
     return;
   }
-  if (a === 'sound' || a === 'music') {
-    if (a === 'sound') {
-      sound = !sound;
-      storage.put('sound', sound);
-    } else {
-      score = !score;
-      storage.put('music', score);
-    }
+  if (a === 'sound') return soundMenu();
+  if (a === 'mute') {
+    const silent = !volume.effects && !volume.music;
+    volume.effects = silent && modal === 'pause' ? 30 : 0;
+    volume.music = 0;
+    storage.put('effectsVolume', volume.effects);
+    storage.put('musicVolume', 0);
     sounds();
     if (modal === 'pause') pauseMenu();
+    else if (modal === 'sound') soundMenu();
     return;
   }
   sfx.play('click', 0.55);
@@ -728,6 +806,11 @@ function go(a) {
     lobby();
     return;
   }
+  if (a.startsWith('size')) {
+    opt.size = Number(a.at(-1));
+    lobby();
+    return;
+  }
   if (a === 'start' && storage.get('battle', null)?.match?.time > 15 && modal !== 'confirm') {
     popup(
       'confirm',
@@ -735,7 +818,7 @@ function go(a) {
       '<p>新战局会替换当前浏览器保存的进度。</p><div class="actions">' +
         btn('back', '取消') +
         btn('start', '开始新战局', '', 'gold') +
-        '</div>',
+        '</div>'
     );
     return;
   }
@@ -757,7 +840,7 @@ function go(a) {
       '<p>当前进度会被替换。确认在同一战场重新开局？</p><div class="actions">' +
         btn('back', '返回') +
         btn('again', '重新开局', '', 'gold') +
-        '</div>',
+        '</div>'
     );
     return;
   }
@@ -778,6 +861,8 @@ function go(a) {
     u = units[0];
   if (a.startsWith('tab')) {
     tab = Number(a.at(-1));
+    buildingId = 0;
+    clearMode();
     $('tip').hidden = true;
   } else
     switch (a) {
@@ -786,11 +871,19 @@ function go(a) {
         break;
       case 'home':
         panTo(base());
-        if (base()?.k === 'mcv') choose([base()]);
+        if (base()) choose([base()]);
         break;
-      case 'ping':
-        panTo(base(1));
+      case 'ping': {
+        for (let i = 1; i < run.p.length; i++) {
+          enemyCursor = (enemyCursor % (run.p.length - 1)) + 1;
+          const target = base(enemyCursor);
+          if (!target) continue;
+          panTo(target);
+          announce(factions[run.p[enemyCursor].c] + ' · ' + D[target.k].name, null, 1.6);
+          break;
+        }
         break;
+      }
       case 'plus':
       case 'minus':
         zoomTo(cam.z * (a === 'plus' ? 1.24 : 1 / 1.24));
@@ -816,12 +909,16 @@ function go(a) {
         studyMenu();
         break;
       case 'stop':
-        run.command(units, cam, 'stop');
+        run.command(
+          units.filter((v) => v.s === 0),
+          cam,
+          'stop'
+        );
         clearMode();
         break;
       case 'repair':
-        if (u) {
-          u.repair = !u.repair;
+        if (u && u.s === 0 && D[u.k].b) {
+          u.repair = u.hp < u.max && !u.repair;
           announce(u.hp >= u.max ? '建筑完好' : u.repair ? '维修中，每秒消耗 21 资金' : '已停止维修');
         }
         break;
@@ -837,6 +934,7 @@ function go(a) {
       case 'place':
         if (plan && run.place(0, plan.k, plan)) {
           clearMode();
+          buildingId = 0;
           sel.clear();
         }
         break;
@@ -854,7 +952,7 @@ function go(a) {
       case 'recall':
         choose(
           run.a.filter((a) => group.includes(a.id)),
-          true,
+          true
         );
         break;
       case 'scan':
@@ -893,6 +991,7 @@ function frame(now) {
         saveAt = run.time + 18;
       }
     }
+    if (buildingId && !mode) followBuilding();
     draw();
   }
   requestAnimationFrame(frame);
@@ -900,9 +999,13 @@ function frame(now) {
 window.addEventListener('resize', () => {
   resize();
   if (run && paused) draw();
+  if (run && buildingId) hud();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && run && !paused) pauseMenu();
+  if (document.hidden) {
+    music.stop();
+    if (run && !paused) pauseMenu();
+  }
 });
 window.addEventListener('pagehide', () => {
   if (!loading) storeGame();

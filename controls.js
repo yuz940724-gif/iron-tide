@@ -10,6 +10,8 @@ let held = null,
 function quickReset() {
   points.clear();
   keys.clear();
+  clearTimeout(holdTimer);
+  suppress = null;
   held = null;
   pinch = null;
   pairTap = { when: 0 };
@@ -19,42 +21,71 @@ function local(event, el = stage) {
   let r = el.getBoundingClientRect();
   return { x: event.clientX - r.left, y: event.clientY - r.top };
 }
+// Project the pointer back into the same sprite frame used to draw the unit.
+// Test opaque paint before using a small touch fallback so overlapping roofs,
+// shadows and nearby infantry don't steal each other's taps.
+const hitMasks = new Map();
+function onSprite(m, frame, dx, dy) {
+  const x = Math.floor(dx + m.ax / m.scale),
+    y = Math.floor(dy + m.ay / m.scale),
+    w = Math.ceil(m.w / m.scale),
+    h = Math.ceil(m.h / m.scale);
+  if (x < 0 || y < 0 || x >= w || y >= h) return false;
+  const key = [m.file, m.x, m.y, frame].join('/');
+  let pixels = hitMasks.get(key);
+  if (!pixels) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bank[m.file], m.x + frame * m.w, m.y, m.w, m.h, 0, 0, w, h);
+    pixels = g.getImageData(0, 0, w, h).data;
+    if (hitMasks.size >= 96) hitMasks.delete(hitMasks.keys().next().value);
+    hitMasks.set(key, pixels);
+  }
+  return pixels[4 * (y * w + x) + 3] >= 125;
+}
 function hitTest(x, y, isTouch = true) {
-  let best = null,
+  let front = null,
+    depth = -Infinity,
+    closest = null,
     cost = Infinity;
-  for (let u of visible) {
+  for (const u of visible) {
     if (u.hp <= 0) continue;
     const p = project(u),
       d = D[u.k],
-      dx = Math.abs(x - p.x),
-      dy = y - p.y + (d.air ? 64 * cam.z : 0);
-    let w = Math.max(isTouch ? 20 : 12, d.size * cam.z * 0.51),
-      h = d.b
-        ? Math.max(24, (art[u.k + u.s].ay / art[u.k + u.s].scale) * cam.z)
-        : Math.max(isTouch ? 20 : 13, cam.z * (d.inf ? 24 : 31));
-    if (d.b) {
-      if (dx > w || dy < -h || dy > w * 0.6 || (dy > 0 && dx + dy * 1.7 > w * 1.1)) continue;
-    } else if (Math.hypot(dx, (dy + h * 0.32) * 1.1) > w + 0.24 * h) continue;
-    let score = Math.hypot(dx, dy + h * 0.3) + (d.b ? 25 : 0);
-    if (score < cost) {
+      dx = (x - p.x) / cam.z,
+      dy = (y - p.y) / cam.z + (d.air ? 52 + Math.sin(run.time * 3 + u.id) * 2 : 0);
+    if (Math.abs(dx) > 150 || Math.abs(dy) > 160) continue;
+    const [m, f] = unitArt(u);
+    if (onSprite(m, f, dx, dy)) {
+      const z = u.y + (d.air ? H : d.water && !d.b ? -H : 0);
+      if (z >= depth) {
+        front = u;
+        depth = z;
+      }
+    }
+    const size = d.size * cam.z;
+    const r = Math.max(isTouch ? 21 : 10, size * (d.b ? 0.48 : 0.52));
+    const score = Math.hypot(dx, (dy + (d.b ? d.size * 0.16 : d.inf ? 11 : 9)) * (d.b ? 1.3 : 1.1)) * cam.z;
+    if (score < r && score < cost) {
       cost = score;
-      best = u;
+      closest = u;
     }
   }
-  return best;
+  return front || closest;
 }
 function marker(p, color = '#93ffad') {
   particles('order', { ...p, size: 29 / cam.z, life: 0.66, color });
 }
-function usePoint(loc, u, force = false) {
+function usePoint(loc, u, force = false, onPreview = false) {
   const a = picked(),
     team = a.filter((z) => z.s === 0 && !D[z.k].b);
   if (mode === 'place') {
-    if (plan) {
-      plan.x = loc.x;
-      plan.y = loc.y;
-      hud();
-    }
+    if (!plan) return;
+    if (u?.s === 0 && D[u.k].b && !onPreview) return openBuilding(u);
+    if (!onPreview) Object.assign(plan, loc);
+    go('place');
     return;
   }
   if (mode === 'sell') {
@@ -72,6 +103,7 @@ function usePoint(loc, u, force = false) {
     return;
   }
   if (mode === 'rally' && a[0]) {
+    if (u?.s === 0 && D[u.k].b) return openBuilding(u);
     a[0].rally = { ...loc };
     marker(loc, '#ffa94f');
     clearMode();
@@ -94,11 +126,12 @@ function usePoint(loc, u, force = false) {
     return;
   }
   if (u && u.s === 0 && !force && mode !== 'march') {
+    if (D[u.k].b) return openBuilding(u);
     let now = performance.now(),
       twice = now - pairTap.when < 370 && pairTap.id === u.id;
     pairTap = { id: u.id, when: now };
-    if (twice && u.k === 'mcv') {
-      choose([u]);
+    if (u.k === 'mcv' && sel.size === 1 && sel.has(u.id) && !keys.has('Shift')) {
+      pairTap = { when: 0 };
       deploy();
       return;
     }
@@ -116,24 +149,16 @@ function usePoint(loc, u, force = false) {
       return;
     }
     choose([u]);
-    if (u.k === 'lab') announce('点「研究」升级国家科技');
-    else if (u.k === 'miner') announce('自动采矿中 · 可点矿脉指定目标');
+    if (u.k === 'miner') announce('自动采矿中 · 可点矿脉指定目标');
     else if (u.k === 'engineer') announce('点油井占领，或点受损建筑维修');
-    else if (D[u.k].b) {
-      let idx = { barracks: 2, factory: 3, dock: 4, airfield: 4, hq: 0 }[u.k];
-      if (idx !== undefined) {
-        tab = idx;
-        hud();
-      }
-    }
     return;
   }
   if (!team.length) {
     if (u) {
       choose([u]);
       if (u.k === 'oil') announce('派工程师占领，每秒收入增加 12');
-      else if (u.s === 1)
-        announce(factions[run.opt.enemy] + ' · ' + D[u.k].name + '  ' + Math.ceil(u.hp) + ' / ' + u.max);
+      else if (u.s !== 0)
+        announce(factions[run.p[u.s].c] + ' · ' + D[u.k].name + '  ' + Math.ceil(u.hp) + ' / ' + u.max);
     } else if (force && a[0]?.s === 0 && ['factory', 'barracks', 'airfield', 'dock'].includes(a[0].k)) {
       a[0].rally = loc;
       marker(loc);
@@ -147,7 +172,7 @@ function usePoint(loc, u, force = false) {
   }
   let order = mode === 'march' ? 'march' : 'move',
     goal = null;
-  if (u?.s === 1 && mode !== 'march') {
+  if (u && u.s !== 0 && u.s !== NEUTRAL && mode !== 'march') {
     order = 'attack';
     goal = u;
   } else if (team.some((a) => a.k === 'miner')) {
@@ -164,7 +189,9 @@ function usePoint(loc, u, force = false) {
   hud();
 }
 function inTag(p) {
-  return tagPos && p.x >= tagPos.x && p.y >= tagPos.y && p.x <= tagPos.x + tagPos.w && p.y <= tagPos.y + tagPos.h;
+  return (
+    tagPos && p.x >= tagPos.x && p.y >= tagPos.y && p.x <= tagPos.x + tagPos.w && p.y <= tagPos.y + tagPos.h
+  );
 }
 function twoPointers() {
   const [a, b] = [...points.values()];
@@ -185,14 +212,23 @@ stage.addEventListener('pointerdown', (e) => {
     return;
   }
   let mouse = e.pointerType === 'mouse',
-    placing = mode === 'place' && Math.abs(project(plan).x - p.x) < 88 && Math.abs(project(plan).y - p.y) < 84;
+    placing =
+      mode === 'place' &&
+      plan &&
+      e.button === 0 &&
+      Math.abs(project(plan).x - p.x) <= Math.max(24, D[plan.k].size * cam.z * 0.5) &&
+      Math.abs(project(plan).y - p.y) <= Math.max(28, D[plan.k].size * cam.z * 0.44);
   let select = mode === 'box' || (mouse && e.button === 0 && !mode && !keys.has(' ') && !inTag(p));
   held = { p, cam: { ...cam }, mouse, drag: false, select, placing, button: e.button };
 });
 stage.addEventListener('pointermove', (e) => {
   if (paused || !run) return;
   let p = local(e);
-  if (e.pointerType === 'mouse' && !held) hover = hitTest(p.x, p.y, false)?.id;
+  if (e.pointerType === 'mouse' && !held) {
+    hover = hitTest(p.x, p.y, false)?.id;
+    stage.style.cursor = mode ? 'crosshair' : hover || inTag(p) ? 'pointer' : 'crosshair';
+    if (mode === 'place' && plan) Object.assign(plan, locate(p.x, p.y));
+  }
   if (!points.has(e.pointerId)) return;
   points.set(e.pointerId, p);
   if (pinch && points.size >= 2) {
@@ -245,17 +281,16 @@ function release(e) {
     choose(units);
     return;
   }
-  if (h.drag) return;
-  if (inTag(p)) {
-    deploy();
-    return;
-  }
+  if (h.drag || h.button === 1) return;
   if (h.button === 2 && mode && mode !== 'march') {
     clearMode();
     hud();
     return;
   }
-  usePoint(locate(p.x, p.y), hitTest(p.x, p.y, !h.mouse), h.button === 2);
+  if (!h.button && !mode && inTag(p)) return deploy();
+  const target = hitTest(p.x, p.y, !h.mouse);
+  const preview = h.placing && plan && !run.checkSite(0, plan.k, plan);
+  usePoint(locate(p.x, p.y), target, h.button === 2, preview);
 }
 stage.addEventListener('pointerup', release);
 stage.addEventListener('pointercancel', release);
@@ -267,7 +302,7 @@ stage.addEventListener(
     let p = local(e);
     zoomTo(cam.z * Math.exp(-e.deltaY * 0.00145), p.x, p.y);
   },
-  { passive: false },
+  { passive: false }
 );
 const miniMap = $('radar');
 function radarAt(e) {
@@ -292,7 +327,7 @@ miniMap.onpointermove = (e) => {
   if (miniMap.hasPointerCapture(e.pointerId) && !paused) panTo(radarAt(e));
 };
 function cardTip(card) {
-  const k = card.dataset.k,
+  const k = card.dataset.k || card.dataset.quick,
     d = D[k],
     p = run.p[0],
     tip = $('tip'),
@@ -320,39 +355,50 @@ $('tray').onpointerover = (e) => {
 $('tray').onpointerout = (e) => {
   if (e.pointerType === 'mouse') $('tip').hidden = true;
 };
-$('tray').oncontextmenu = (e) => {
-  e.preventDefault();
-  let c = e.target.closest('.card');
-  if (c && !suppress) giveOrder(c.dataset.k, true);
-};
-$('tray').onpointerdown = (e) => {
-  const c = e.target.closest('.card');
-  if (!c || e.button !== 0) return;
-  clearTimeout(holdTimer);
-  suppress = null;
-  holdTimer = setTimeout(() => {
-    suppress = c;
-    const k = c.dataset.k;
-    if (run.p[0].queues[D[k].tab].some((j) => j.k === k)) giveOrder(k, true);
-    else cardTip(c);
-  }, 550);
-};
-function endHold() {
-  clearTimeout(holdTimer);
-  if (suppress)
-    setTimeout(() => {
-      $('tip').hidden = true;
-      suppress = null;
-    }, 900);
+// The tray and on-map options share the same queue and refund gestures.
+function productionInputs(panel, selector) {
+  const id = (c) => c.dataset.k || c.dataset.quick;
+  panel.oncontextmenu = (e) => {
+    e.preventDefault();
+    const c = e.target.closest(selector);
+    if (c && e.pointerType !== 'touch' && suppress !== c) giveOrder(id(c), true);
+  };
+  panel.onpointerdown = (e) => {
+    const c = e.target.closest(selector);
+    if (!c || e.button !== 0) return;
+    clearTimeout(holdTimer);
+    suppress = null;
+    holdTimer = setTimeout(() => {
+      if (!run || paused || !c.isConnected || panel.hidden) return;
+      suppress = c;
+      const k = id(c);
+      if (run.p[0].queues[D[k].tab].some((j) => j.k === k)) giveOrder(k, true);
+      else cardTip(c);
+    }, 550);
+  };
+  function endHold() {
+    clearTimeout(holdTimer);
+    if (suppress) {
+      const prev = suppress;
+      setTimeout(() => {
+        if (suppress === prev) {
+          $('tip').hidden = true;
+          suppress = null;
+        }
+      }, 900);
+    }
+  }
+  for (const name of ['pointercancel', 'pointerup', 'pointerleave']) panel.addEventListener(name, endHold);
+  panel.onclick = (e) => {
+    const c = e.target.closest(selector);
+    if (!c || suppress === c || paused || panel.hidden) return;
+    const k = id(c);
+    if (c.dataset.quick) tab = D[k].tab;
+    giveOrder(k);
+  };
 }
-$('tray').addEventListener('pointercancel', endHold);
-$('tray').addEventListener('pointerup', endHold);
-$('tray').addEventListener('pointerleave', endHold);
-$('tray').onclick = (e) => {
-  let c = e.target.closest('.card');
-  if (!c || suppress === c) return;
-  giveOrder(c.dataset.k);
-};
+productionInputs($('tray'), '.card');
+productionInputs(buildingMenu, '[data-quick]');
 function moveCamera(dt) {
   const amount = (dt * 610) / cam.z;
   if (keys.has('a') || keys.has('ArrowLeft')) cam.x -= amount;
@@ -389,7 +435,7 @@ window.onkeydown = (e) => {
     } else if (groups[k])
       choose(
         run.a.filter((a) => groups[k].includes(a.id)),
-        true,
+        true
       );
     return;
   }

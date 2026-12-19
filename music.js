@@ -17,8 +17,8 @@ const music = (() => {
     clock,
     rest,
     barNo = 0,
-    at = 0;
-  const level = 0.142;
+    at = 0,
+    level = 0;
 
   function instruments() {
     let seed = 0x239c41;
@@ -56,7 +56,7 @@ const music = (() => {
         return Math.tanh(1.7 * wave(f) * Math.exp(-t * 10)) + 0.22 * r * Math.exp(-t * 180);
       },
       4400,
-      15,
+      15
     );
     const snare = voice(
       0.4,
@@ -69,7 +69,7 @@ const music = (() => {
         );
       },
       5900,
-      110,
+      110
     );
     const tom = voice(
       0.63,
@@ -77,16 +77,16 @@ const music = (() => {
         Math.tanh(
           1.23 * wave(102 * t + 0.99 * (1 - Math.exp(-t * 47))) +
             0.32 * wave(159 * t) +
-            r * 0.46 * Math.exp(-t * 82),
+            r * 0.46 * Math.exp(-t * 82)
         ) * Math.exp(-t * 7.83),
       2800,
-      45,
+      45
     );
     const hat = voice(
       0.41,
       (t, r) => (r + 0.24 * wave(5261 * t) + 0.23 * wave(3640 * t) + 0.14 * wave(7129 * t)) * Math.exp(-t * 11),
       7500,
-      4900,
+      4900
     );
     const metal = voice(
       0.59,
@@ -98,7 +98,7 @@ const music = (() => {
           r * 0.67 * Math.exp(-t * 39)) *
         Math.exp(-t * 11),
       3600,
-      390,
+      390
     );
     const crash = voice(
       1.94,
@@ -106,7 +106,7 @@ const music = (() => {
         r * (1 + 0.14 * wave(19 * t)) * Math.exp(-t * 2.85) +
         0.11 * wave(4857 * t + 1.66 * wave(117 * t)) * Math.exp(-t * 4),
       6900,
-      3100,
+      3100
     );
     const swell = voice(measure, (t, r) => r * (t / measure) ** 3 * (0.75 + 0.25 * wave(6 * t)), 4400, 1300);
 
@@ -127,7 +127,7 @@ const music = (() => {
         );
       },
       1500,
-      17,
+      17
     );
     function guitar(detune) {
       return voice(
@@ -149,17 +149,17 @@ const music = (() => {
           );
         },
         3010,
-        214,
+        214
       );
     }
     const scrape = voice(
       0.5,
       (t, r) =>
         Math.tanh(
-          1.13 * wave(t * 96 + 1.19 * wave(t * 156) + 0.53 * wave(t * 224)) + r * 0.5 * Math.exp(-t * 24),
+          1.13 * wave(t * 96 + 1.19 * wave(t * 156) + 0.53 * wave(t * 224)) + r * 0.5 * Math.exp(-t * 24)
         ) * Math.exp(-t * 10),
       1900,
-      137,
+      137
     );
     const glass = voice(
       2.94,
@@ -175,7 +175,7 @@ const music = (() => {
         );
       },
       3400,
-      105,
+      105
     );
     const string = voice(
       5.5,
@@ -196,7 +196,7 @@ const music = (() => {
         );
       },
       1600,
-      58,
+      58
     );
     return {
       scrape,
@@ -222,9 +222,9 @@ const music = (() => {
     if (!Audio) return;
     ctx = new Audio();
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -11;
+    limiter.threshold.value = -15;
     limiter.knee.value = 12;
-    limiter.ratio.value = 4;
+    limiter.ratio.value = 6;
     limiter.attack.value = 0.004;
     limiter.release.value = 0.15;
     master = ctx.createGain();
@@ -252,7 +252,23 @@ const music = (() => {
     bank = instruments();
   }
 
+  // Keep the melody and strings over the rhythm section. Leave headroom for
+  // combat and command cues on small speakers.
+  const trim = {
+    kick: 0.64,
+    snare: 0.48,
+    tom: 0.65,
+    hat: 0.3,
+    metal: 0.28,
+    crash: 0.26,
+    swell: 0.45,
+    bass: 0.78,
+    scrape: 0.28,
+    low: 0.55,
+    high: 0.55,
+  };
   function hit(sound, time, volume, pan = 2, pitch = 0, span = 10, tail = 0.025) {
+    volume *= trim[sound] ?? 1;
     const src = ctx.createBufferSource(),
       gain = ctx.createGain(),
       rate = tune(pitch);
@@ -384,10 +400,10 @@ const music = (() => {
     const root = intro
       ? [0, 0, 8, 10][n]
       : drop
-        ? [5, 8, 0, 7][part]
-        : ending
-          ? [0, 10, 8, 7][part]
-          : (broad ? crest : advance)[k];
+      ? [5, 8, 0, 7][part]
+      : ending
+      ? [0, 10, 8, 7][part]
+      : (broad ? crest : advance)[k];
     const a = (i) => t + tick * i;
     const last = n === 3 || n === 11 || n === 19 || n === 27 || n === 31 || n === 39 || n === 47;
     const third = root === 0 || root === 5 ? 3 : 4;
@@ -412,7 +428,7 @@ const music = (() => {
         accent(i) * (i % 4 ? 0.113 : 0.066),
         3,
         ((i + n) % 3) - 1,
-        open ? 0.29 : 0.076,
+        open ? 0.29 : 0.076
       );
       if ((broad || (n >= 12 && !airy)) && i % 8 === 6) hit('hat', a(i + 1), 0.056, 1, 2.1, 0.056);
     }
@@ -465,7 +481,7 @@ const music = (() => {
     // Keep the strings in two close inversions so that the bass stays clear.
     const chord = [root, root + third, root + 7].map((v) => (v > 9 ? v - 12 : v));
     chord.forEach((v, j) =>
-      hit('string', a(0) + j * 0.015, airy ? 0.074 : 0.05, [0, 3, 4][j], v, measure + 0.12, 0.38),
+      hit('string', a(0) + j * 0.015, airy ? 0.074 : 0.05, [0, 3, 4][j], v, measure + 0.12, 0.38)
     );
     if (broad || (n >= 12 && n < 20) || (n >= 40 && !ending)) {
       for (const [i, tone, len] of (broad ? answer : call)[k])
@@ -480,7 +496,7 @@ const music = (() => {
           5,
           chord[(j + part) % 3] - (j % 2 ? 0 : 12),
           tick * 3,
-          0.18,
+          0.18
         );
     }
   }
@@ -497,7 +513,13 @@ const music = (() => {
       barNo = (barNo + 1) % 48;
     }
   }
+  function setVolume(percent) {
+    level = Math.max(0, Math.min(100, Number(percent) || 0)) * 0.00095;
+    if (!level) stop();
+    else if (playing) master.gain.setTargetAtTime(level, ctx.currentTime, 0.04);
+  }
   function play() {
+    if (!level) return;
     try {
       if (!ctx || ctx.state === 'closed') {
         playing = false;
@@ -511,7 +533,7 @@ const music = (() => {
       if (playing) return;
       playing = true;
       master.gain.cancelScheduledValues(ctx.currentTime);
-      master.gain.setTargetAtTime(level, ctx.currentTime, 0.035);
+      master.gain.setTargetAtTime(level, ctx.currentTime, 0.16);
       schedule();
       clock = setInterval(schedule, 165);
     } catch (_) {
@@ -524,10 +546,10 @@ const music = (() => {
     clearInterval(clock);
     if (!ctx || ctx.state === 'closed') return;
     master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
+    master.gain.setTargetAtTime(0, ctx.currentTime, 0.025);
     rest = setTimeout(() => {
       if (!playing && ctx.state === 'running') ctx.suspend().catch(() => {});
-    }, 75);
+    }, 150);
   }
-  return { play, stop };
+  return { setVolume, play, stop };
 })();

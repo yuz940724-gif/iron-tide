@@ -287,7 +287,7 @@ header span {
   background: none;
 }
 #nations,
-#levels {
+:is(#levels, #sizes) {
   display: grid;
   gap: 8px;
   grid-template-columns: repeat(4, 1fr);
@@ -402,12 +402,12 @@ header span {
   height: 38px;
   padding: 0;
 }
-#levels {
+:is(#levels, #sizes) {
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
   width: 73%;
 }
-#levels button {
+:is(#levels, #sizes) button {
   font-size: 14px;
   padding: 0;
   min-height: 39px;
@@ -522,7 +522,7 @@ header span {
     height: clamp(69px, 21vh, 106px);
     margin-top: -2px;
   }
-  #levels button {
+  :is(#levels, #sizes) button {
     min-height: 32px;
     font-size: 12px;
   }
@@ -758,7 +758,7 @@ header span {
 }
 #mini button {
   position: absolute;
-  bottom: 4px;
+  bottom: calc(50% - 16px);
   right: 4px;
   padding: 0;
   color: #ffad8c;
@@ -1105,8 +1105,7 @@ header span {
   backdrop-filter: blur(5px);
   padding: 14px max(14px, var(--sx)) max(14px, env(safe-area-inset-bottom));
 }
-#popup,
-#techMenu {
+#popup {
   width: min(490px, 100%);
   max-height: 100%;
   padding: 22px;
@@ -1115,13 +1114,7 @@ header span {
   touch-action: pan-y;
   scrollbar-width: thin;
 }
-#techMenu {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-}
-#popup h2,
-#techMenu h2 {
+#popup h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1135,8 +1128,7 @@ header span {
   width: 30px;
   margin-right: 12px;
 }
-#popup button,
-#techMenu button {
+#popup button {
   min-height: 44px;
   padding: 8px 14px;
   font-size: 14px;
@@ -1449,7 +1441,7 @@ header span {
   #mini button {
     width: 26px;
     height: 26px;
-    bottom: 2px;
+    bottom: calc(50% - 13px);
     right: 2px;
     font-size: 12px;
   }
@@ -1633,7 +1625,7 @@ header span {
   #intro {
     font-size: 11px;
   }
-  #levels button {
+  :is(#levels, #sizes) button {
     min-height: 34px;
     padding: 0 10px;
     font-size: 12px;
@@ -1690,4 +1682,184 @@ header span {
   #continue {
     min-height: 34px;
   }
+}
+
+/* Skirmish and field commands */
+#setup header small {
+  font: 650 13px system-ui;
+  color: #c4d2d9;
+  letter-spacing: .025em;
+}
+#sizes {
+  grid-template-columns: .82fr 1.09fr 1.09fr;
+}
+#sizes button {
+  letter-spacing: 0;
+}
+@media (orientation: portrait) {
+  .hero { height: clamp(154px, calc(100svh - 596px), 425px); }
+  #art { height: clamp(177px, calc(100svh - 565px), 480px); }
+  #setup { gap: clamp(7px, 1.15svh, 12px); }
+}
+@media (orientation: portrait) and (max-height: 735px) {
+  .hero { height: clamp(108px,calc(100svh - 509px),208px); min-height: 108px; }
+  #art { height: max(144px,calc(100svh - 480px)); }
+  #setup { gap: 7px; }
+  .hero .lobbyBar { bottom: 7px; }
+  #mapChoose { height: clamp(75px, 12svh, 99px); }
+}
+@media (orientation: landscape) and (max-height: 510px) {
+  #setup { gap: 5px; padding: 9px 14px; }
+  #mapChoose { height: clamp(62px, 18vh, 88px); }
+  #intro div { display:none; }
+  #setup .level button { min-height: 31px; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  #setup { padding: 7px 10px; }
+  #intro { display:none; }
+  #setup .level button { min-height: 28px; }
+}
+.volume {
+  display:grid;
+  grid-template-columns: auto 1fr 46px;
+  align-items:center;
+  gap: 12px;
+  padding: 8px 0;
+  font-weight:600;
+}
+.volume input {
+  margin:0;
+  width:100%;
+  min-width:0;
+  height:36px;
+  touch-action:none;
+  accent-color:#ffc465;
+}
+.volume output {
+  font: bold 14px var(--mono);
+  color:#ffd486;
+  text-align:right;
+}
+.roster {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  margin: 14px 0 10px;
+  font-size:14px;
+}
+.roster span, #mission small span {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+#mission small span + span { margin-left:9px; }
+#mission small { color:#e3ecee; }
+.roster span::before, #mission small span::before {
+  content:"";
+  width:8px;
+  height:8px;
+  background:var(--team);
+  box-shadow:0 0 5px #0005;
+  border-radius:1px;
+}
+.roster .out { opacity:0.6; text-decoration:line-through; }
+#buildingMenu {
+  position:absolute;
+  z-index:1;
+  padding: 3px;
+  border:1px solid #7eb8d0;
+  border-top:2px solid #7edbff;
+  background:linear-gradient(#1f343ff7,#0b171ffa);
+  border-radius:4px;
+  box-shadow:0 5px 16px #02090d77;
+  width:max-content;
+  max-width:calc(100% - 8px);
+  --quick:clamp(58px, 16vw, 76px);
+  --gap:3px;
+  --stack:calc((var(--quick) + var(--gap)) * 4 - var(--gap));
+  touch-action:pan-x;
+}
+.facility, .quickRow, .quickCards {
+  display:flex;
+  align-items:center;
+  gap:var(--gap);
+}
+.facility {
+  padding-left:5px;
+  font-size:13px;
+  color:#e1f4fe;
+}
+.facility span {
+  font:11px var(--mono);
+  color:#95e2ad;
+  padding:0 4px 0 6px;
+  margin-right:auto;
+}
+.facility span.damaged {color:#ffb17d}
+.facility button {
+  padding:0;
+  width:33px;
+  height:31px;
+  border:0;
+  color:#d4e4e9;
+  background:#b4d6ea12;
+  box-shadow:none;
+}
+.facility button[data-a=repair] {color:#8bf7ba}
+.facility button[data-a=sell] {color:#ffd485}
+.quickRow {
+  margin-top:3px;
+  max-width:100%;
+}
+.quickCards {
+  position:relative;
+  overflow-x:auto;
+  max-width:var(--stack);
+  scrollbar-width:none;
+  overscroll-behavior:contain;
+  touch-action:pan-x;
+  scroll-snap-type:x mandatory;
+}
+.quickCards button {
+  width:var(--quick);
+  padding:2px 0;
+  flex:none;
+  flex-direction:column;
+  gap:0;
+  line-height:1.3;
+  font-size:12px;
+  letter-spacing:0;
+  background:linear-gradient(#354e5b,#182831);
+  scroll-snap-align:start;
+  touch-action:pan-x;
+}
+.quickCards img {
+  height:31px; width:100%; object-fit:contain;
+  pointer-events:none;
+}
+.quickCards small { font:600 11px/1.4 var(--mono); color:#faca6c }
+.quickCards .locked { color:#a9b9bf; background:#1b2b34 }
+.quickCards .locked img { opacity:.55; filter:grayscale(1) }
+.quickCards .locked small { color:#acbdc4 }
+.quickCards .queued { border-color:#8ddcf5 }
+.quickCards .ready { border-color:#6ae0a1; background:#245039 }
+.quickCards .ready small { color:#a4f7c2 }
+#buildingMenu [data-more] {padding:0; align-self:stretch; width:31px; color:#ffd485}
+.facilitySkill {width:100%;min-height:35px;font-size:13px;color:#ffcf71;margin-top:3px}
+@media (max-height:535px), (max-width:400px) {
+  #buildingMenu { --quick:clamp(58px, 16vw, 64px); }
+  .quickCards button { font-size:11px; }
+  .quickCards img { height:24px; }
+  .quickCards small { font-size:10px; }
+  .facility {font-size:12px}
+  .facility button {width:30px;height:27px}
+}
+@media (orientation:landscape) and (max-height: 460px) {
+  #popup:has([data-a=restart]) { padding:11px 15px; }
+  #popup:has([data-a=restart]) h2 { margin:0; padding-bottom:4px; }
+  #popup:has([data-a=restart]) .row { padding:4px 0; }
+  #popup:has([data-a=restart]) .roster { margin:7px 0; }
+  #popup:has([data-a=restart]) .actions { gap:5px; margin-top:6px; }
+  #popup:has([data-a=restart]) .actions button { min-height:36px; padding:4px 10px; }
+  #popup:has([data-a=restart]) .big { min-height:37px; margin-top:7px; }
 }

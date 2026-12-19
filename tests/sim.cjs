@@ -9,8 +9,8 @@ const vm = require('node:vm');
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const terrain = JSON.parse(read('art/land/manifest.json'));
 const source = ['rules.js', 'world.js', 'match.js'].map(read).join('\n');
-const { Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix } = vm.runInThisContext(
-  '(() => {\n' + source + '\nreturn {Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix};})()',
+const { Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix, NEUTRAL } = vm.runInThisContext(
+  '(() => {\n' + source + '\nreturn {Match, D, STEP, nations, costs, landInfo, dist, W, statPower, ix, NEUTRAL};})()',
 );
 assert.equal(terrain.length, 3);
 assert.equal(nations.length, 4);
@@ -205,10 +205,10 @@ for (let map = 0; map < terrain.length; map++) {
     build(game, 'power');
     const barracks = build(game, 'barracks');
     const eng = train(game, 'engineer');
-    const oil = game.own(2, 'oil').sort((a, b) => dist(eng, a) - dist(eng, b))[0];
+    const oil = game.own(NEUTRAL, 'oil').sort((a, b) => dist(eng, a) - dist(eng, b))[0];
     game.command([eng], oil, 'capture', oil);
     wait(game, () => eng.capture > 0, 30, 'engineer arrived');
-    assert.equal(oil.s, 2);
+    assert.equal(oil.s, NEUTRAL);
     wait(game, () => oil.s === 0, 4, 'capturing oil');
     const wallet = game.p[0].money;
     advance(game, 2);

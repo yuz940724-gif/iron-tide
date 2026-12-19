@@ -4,8 +4,12 @@ const W = 4800,
   H = 5760,
   SPEEDS = [1, 1.5, 2, 3],
   STEP = 1 / 20;
-const SX = [800, 4000],
-  SY = [4180, 1580];
+// Keep the first two slots in their original corners for duels and old saves.
+const NEUTRAL = 4,
+  SX = [800, 4000, 800, 4000],
+  SY = [4180, 1580, 1580, 4180];
+const eastward = (s) => (SX[s] < W / 2 ? 1 : -1),
+  southBank = (s) => SY[s] > H / 2;
 const $ = (id) => document.getElementById(id);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y),
@@ -499,7 +503,7 @@ function routeTo(c, k) {
 const entries = Object.values(D);
 const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c === 3 && D[k].water) ? 0.8 : 1));
 const isArmy = (a) => !D[a.k].b && D[a.k].damage > 0;
-const maxHp = (s, k) => Math.round(D[k].hp * (s === 2 && D[k].tab === 3 ? 1.15 : 1));
+const maxHp = (c, k) => Math.round(D[k].hp * (c === 2 && D[k].tab === 3 ? 1.15 : 1));
 const statPower = (p) => p.out >= p.use;
 function roll(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
