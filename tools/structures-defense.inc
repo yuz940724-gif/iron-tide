@@ -86,6 +86,63 @@ void frame(V base,float h,float width,C c,int floors){
   }
  }
 }
+// Long-range sky battery. The fixed tracking dish sits on the corner
+// of the control bunker. The rack and its three elevated pods turn together.
+void sam(){
+ base(108);
+ bunker(0,0,3.55,39,39,9,steel,shade,4);
+ for(bool east:{true,false}){
+  Wall f={east?19.5f:0.f,east?0.f:19.5f,east};
+  f.vent(-5,6,13,4.3,3);
+  f.stripe(9,7,10,2.7);
+  f.slab(15,9.5,1.51,1.45,.96,flash);
+ }
+ // The tracking tower is offset sideways to keep its silhouette distinct.
+ box(-18,18,3.66,10.5,10.5,10,coal,1.5);
+ frame(V(-18,18,13),16,6.2,steel,3);
+ box(-18,18,28,8.2,8.2,2.3,hi,1.4);
+ dish(-18,18,30.3,7.8,V(.35,1,.55));
+ mast(16,-17,13.75,17.4);
+ beaconPad(16,16,13.75);
+ cyl(0,0,13.65,17,2,coal,-1,16);
+ cyl(0,0,15.65,16,4,team,14,16);
+ cyl(0,0,19.65,14,1.8,hi,-1,16);
+ cyl(0,0,21.4,13.1,2.4,coal,-1,16);
+ for(int i=0;i<16;i++){
+  float a=i*pi/8;
+  cyl(12*cosf(a),12*sinf(a),23.7,.78,.44,silver,-1,6);
+ }
+ float a=directionIndex*pi/4-pi*.25f;
+ V D(cosf(a),sinf(a)),U=D.cross(Z),O(0,0,32);
+ V A=(D*.56f+Z*.83f).unit(),B=U.cross(A);
+ cyl(0,0,23.7,9.1,6.8,team,7,10);
+ pipe(O-U*14.8,O+U*14.8,4.8,steel,14);
+ for(int side:{-1,1}){
+  V e=O+U*side*12.2;
+  pipe(e,e+U*side*3.3,4.95,team,12);
+  pipe(e+U*side*3.3,e+U*side*4,3.86,hi,12);
+  pipe(e+U*side*4,e+U*side*4.35,1.93,amber,10);
+ }
+ // Two rigid rails cross the backs of the tubes.
+ for(float t:{-3.f,8.f}){
+  V p=O+A*t-B*2.8;
+  pipe(p-U*12,p+U*12,2.2,coal,6);
+  pipe(p-U*12-B*.8,p+U*12-B*.8,1.92,hi,6);
+ }
+ for(int i=-1;i<=1;i++){
+  V p=O+U*(i*9.8f)+B*2.2f+A*(i==0?3.1f:0.f);
+  pipe(p-A*11,p+A*16,4.36,team,14);
+  pipe(p-A*11.4,p-A*8,4.57,coal,14);
+  pipe(p-A*7.95,p-A*6.7,4.6,silver,14);
+  pipe(p+A*2,p+A*7.3,4.53,hi,14);
+  pipe(p+A*8.7,p+A*10.6,4.59,hazard,14);
+  pipe(p+A*12.8,p+A*16.95,4.64,steel,14);
+  pipe(p+A*15.8,p+A*17,4.76,silver,14);
+  pipe(p+A*17,p+A*17.28,3.94,black,14);
+  pipe(p+A*17.28,p+A*21.3,3.07,cream,14);
+  tube(p+A*21.3,p+A*28.5,3.07,.18,scarlet,14);
+ }
+}
 void missile(){
  base(118);
  // Recessed launcher, split silo blast doors and trussed support.

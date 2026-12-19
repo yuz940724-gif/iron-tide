@@ -13,6 +13,7 @@ const productionTabs = {
   airfield: 4,
   turret: 1,
   flak: 1,
+  sam: 1,
 };
 function openBuilding(a) {
   if (a.s !== 0) return;
@@ -33,7 +34,7 @@ function facilityOptions(a) {
   if (a.k === 'hq') return entries.filter((d) => d.b && d.tab >= 0);
   if (a.k === 'power') return [D.power, D.refinery, D.barracks];
   if (a.k === 'refinery') return [D.miner, D.refinery, D.factory];
-  if (a.k === 'turret' || a.k === 'flak') return [D.turret, D.flak, D.missile];
+  if (D[a.k].damage) return [D.turret, D.flak, D.sam, D.missile];
   return entries.filter((d) => d.from === a.k && (d.exclusive === undefined || d.exclusive === c));
 }
 function buildingStatus(a) {
@@ -41,7 +42,7 @@ function buildingStatus(a) {
   if (a.k === 'power') return '供电 +' + D.power.power;
   if (a.k === 'refinery') return '矿车 ×' + (p.owned.miner || 0);
   if (a.k === 'oil') return '每秒 +12';
-  if (D[a.k].damage && !statPower(p)) return '缺电停机';
+  if (D[a.k].damage) return statPower(p) ? weaponText(p, a.k) : '缺电停机';
   return Math.ceil(a.hp) + ' / ' + a.max;
 }
 function updateBuildingMenu(a) {
@@ -53,7 +54,7 @@ function updateBuildingMenu(a) {
     p = run.p[0];
   const skill = a.k === 'radar' ? 'scan' : a.k === 'missile' ? 'nuke' : '';
   const canFix = a.hp < a.max && a.k !== 'oil';
-  const stamp = [a.id, canFix, a.repair].join('/');
+  const stamp = [a.id, canFix, a.repair, !!a.rally].join('/');
   if (stamp !== menuStamp) {
     const action = (id, title, key) =>
       `<button data-a="${id}" title="${title}" aria-label="${title}">${icon(key)}</button>`;
@@ -77,7 +78,13 @@ function updateBuildingMenu(a) {
           (opts.length > 4 ? `<button data-more aria-label="下一组">${icon('right')}</button>` : '') +
           '</div>'
         : '') +
-      (skill ? btn(skill, '', skill === 'scan' ? 'scan' : 'strike', 'facilitySkill') : '');
+      (skill ? btn(skill, '', skill === 'scan' ? 'scan' : 'strike', 'facilitySkill') : '') +
+      (producer(a)
+        ? '<div class="flagRow">' +
+          btn('rally', a.rally ? '更改集结点' : a.k === 'dock' ? '点水面设集结点' : '点空地设集结点', 'flag') +
+          (a.rally ? btn('clearRally', '清除') : '') +
+          '</div>'
+        : '');
     menuStamp = stamp;
     buildingMenu.hidden = false;
   }
@@ -149,10 +156,20 @@ function positionMenu(a) {
   const mid = pt.x - width / 2;
   const obstacles = [];
   for (const b of run.a) {
-    if (b.s !== 0 || !D[b.k].b) continue;
+    if (b.s !== 0) continue;
+    if (!D[b.k].b) {
+      const pt = project(b),
+        y = pt.y - (D[b.k].air ? 52 : 8) * cam.z;
+      if (pt.x > 0 && pt.x < vw && y > 0 && y < vh) obstacles.push([pt.x - 15, y - 24, pt.x + 15, y + 12, 1.6]);
+      continue;
+    }
     const { x, y } = project(b),
       half = (D[b.k].size * cam.z) / 2;
     obstacles.push([x - half, y - half * 0.83, x + half, y + half * 0.5, b === a ? 5 : 1]);
+  }
+  if (a.rally) {
+    const pt = project(a.rally);
+    obstacles.push([pt.x - 10, pt.y - 32, pt.x + 24, pt.y + 8, 5]);
   }
   const origin = stage.getBoundingClientRect();
   for (const id of ['mini', 'support', 'zoom', 'mission']) {
@@ -179,7 +196,8 @@ function positionMenu(a) {
   ]) {
     const l = clamp(x, 4, vw - width - 4),
       t = clamp(y, top, bottom);
-    let score = (Math.abs(x - l) + Math.abs(y - t)) * 10;
+    let score =
+      (Math.abs(x - l) + Math.abs(y - t)) * 10 + Math.hypot(l + width / 2 - pt.x, t + height / 2 - pt.y);
     for (const [x0, y0, x1, y1, weight] of obstacles)
       score +=
         weight *
@@ -190,7 +208,6 @@ function positionMenu(a) {
       left = l;
       upper = t;
     }
-    if (score === 0) break;
   }
   buildingMenu.style.left = Math.round(left) + 'px';
   buildingMenu.style.top = Math.round(upper) + 'px';

@@ -35,12 +35,12 @@ let terrain = null,
   lastMini = -100,
   lastFog = -100,
   visible = [],
-  controls = [],
+  unitMarks = [],
   tagPos = null;
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
-    : fetch(p).then((r) => {
+    : fetch(p === 'art/structures/manifest.json' ? p + '?v=3' : p).then((r) => {
         if (!r.ok) throw Error(p);
         return r.json();
       });
@@ -86,7 +86,7 @@ async function loadArt(id) {
             bank[f] =
               path !== 'land' && window.createImageBitmap ? await createImageBitmap(img).catch(() => img) : img;
             delete cache[url];
-          }),
+          })
         );
       }
     }
@@ -107,10 +107,19 @@ function unitArt(a) {
   if (k === 'miner' && a.cargo >= 120) k = 'minerfull';
   if (a.moving && D[a.k].inf) k += 'walk' + (Math.sin(run.time * 21 + a.id) > 0 ? 'A' : 'B');
   let key = k + a.s;
-  if (k === 'flak' || k === 'turret') key += '_' + ((Math.round((a.dir * 4) / Math.PI) + 8) % 8);
+  if (k === 'flak' || k === 'turret' || k === 'sam') key += '_' + ((Math.round((a.dir * 4) / Math.PI) + 8) % 8);
   const m = art[key];
   if (m.n) dir = (Math.round((a.dir * m.n) / (2 * Math.PI)) + m.n) % m.n;
   return [m, dir];
+}
+// Infantry occupy less than ten pixels at the widest zoom. Enlarge their
+// art a little on the overview while preserving ground positions and ranges.
+// The pointer code uses this exact scale when sampling the sprite's alpha.
+function actorScale(a) {
+  const d = D[a.k];
+  if (d.inf) return clamp(1.08 / cam.z, 1, 1.55);
+  if (!d.b && !d.air && !d.water && d.size <= 70) return clamp(0.8 / cam.z, 1, 1.23);
+  return 1;
 }
 // Cache one directional strip on first use, rather than cloning both full
 // atlases. Comparing both original paint jobs preserves lights and metalwork.
@@ -127,7 +136,8 @@ function paintStrip(m) {
   const pixels = read(m),
     red = pixels.data,
     blue = read(m.blue).data;
-  const [dr, dg, db] = m.team === 2 ? [0.14, 0.6, -0.04] : m.team === 3 ? [-0.22, 0.12, 1.07] : [-0.3, 0.6, 0.75];
+  const [dr, dg, db] =
+    m.team === 2 ? [0.14, 0.6, -0.04] : m.team === 3 ? [-0.22, 0.12, 1.07] : [-0.3, 0.6, 0.75];
   for (let i = 0; i < red.length; i += 4) {
     const paint = (red[i] - blue[i] + blue[i + 2] - red[i + 2]) * 0.5;
     if (paint < 12) continue;
@@ -272,7 +282,7 @@ function fogOfWar() {
     0,
     sy * cam.z * 0.5,
     sx * (vw / 2 - cam.x * cam.z),
-    sy * (vh / 2 - cam.y * cam.z * 0.5),
+    sy * (vh / 2 - cam.y * cam.z * 0.5)
   );
   const left = cam.x - vw / (2 * cam.z),
     right = cam.x + vw / (2 * cam.z),
@@ -304,6 +314,49 @@ function minimapMark(a, command) {
     mini.strokeRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
   }
 }
+function rallyBuilding() {
+  if (sel.size !== 1) return null;
+  const a = run.alive(sel.values().next().value);
+  return a?.s === 0 && a.rally && D[a.k].b ? a : null;
+}
+function routeLine(g, x, y, tx, ty, color) {
+  g.save();
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(tx, ty);
+  g.setLineDash([6, 4]);
+  g.lineWidth = 3;
+  g.strokeStyle = '#041821ad';
+  g.stroke();
+  g.lineWidth = 1.5;
+  g.strokeStyle = color;
+  g.stroke();
+  g.restore();
+}
+function rallyFlag(g, x, y) {
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  if (x > (g === mini ? 400 : vw) - 23) g.scale(-1, 1);
+  if (g === mini && y < 25) g.scale(1, -1);
+  g.lineWidth = 2;
+  g.strokeStyle = '#211708';
+  g.fillStyle = '#ffca48';
+  g.beginPath();
+  g.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-1.5, 0);
+  g.lineTo(-1.5, -24);
+  g.lineTo(17, -24);
+  g.lineTo(12, -18);
+  g.lineTo(17, -13);
+  g.lineTo(1.5, -13);
+  g.lineTo(1.5, 0);
+  g.fill();
+  g.stroke();
+  g.restore();
+}
 function minimap() {
   if (!run || !terrain) return;
   const h = 240,
@@ -311,6 +364,8 @@ function minimap() {
   mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
   mini.fillStyle = '#06111672';
   mini.fillRect(0, 0, w, h);
+  // The outer range may exceed the phone's viewport, so keep it visible here.
+  drawRanges(mini, true);
   // Keep command markers above the garrison even on the smallest radar.
   for (let a of visible) if (a.k !== 'mcv' && a.k !== 'hq') minimapMark(a, false);
   for (let a of visible) if (a.k === 'mcv' || a.k === 'hq') minimapMark(a, true);
@@ -327,6 +382,12 @@ function minimap() {
   mini.lineWidth = 2.5;
   mini.strokeStyle = '#f6ffe7';
   mini.strokeRect(cam.x / 12 - rx / 2, cam.y / 24 - ry / 2, rx, ry);
+  const rally = rallyBuilding();
+  if (rally) {
+    const { x, y } = rally.rally;
+    routeLine(mini, rally.x / 12, rally.y / 24, x / 12, y / 24, '#ffce53');
+    rallyFlag(mini, x / 12, y / 24);
+  }
 }
 const chimneys = {
   power: [
@@ -354,6 +415,7 @@ function drawActor(a) {
     x = a.x,
     y = a.y * 0.5,
     d = D[a.k],
+    scale = actorScale(a),
     [m, f] = unitArt(a);
   const up = d.air ? 52 + Math.sin(t * 3 + a.id) * 2 : 0;
   const focus = sel.has(a.id),
@@ -376,12 +438,15 @@ function drawActor(a) {
     ctx.globalAlpha = 1;
   }
   if (selected) {
-    const color = a.s === 0 ? '#7ff4db' : teamColors[a.s];
+    const color = a.s === 0 ? (focus ? '#70ffe1' : '#d2fff8') : teamColors[a.s];
     ctx.lineWidth = 2 / cam.z;
     if (d.b) diamond(x, y, d.size * 1.12, color + '32', color);
     else {
-      const r = Math.max(d.size * 0.62, 14 / cam.z);
-      circle(x, y, r, color + '33', color, r * 0.52);
+      const r = Math.max(d.size * scale * 0.65, (sel.size > 4 ? 10 : 14) / cam.z);
+      ctx.lineWidth = 4 / cam.z;
+      circle(x, y, r, color + '39', '#07181bd1', r * 0.52);
+      ctx.lineWidth = (focus ? 2 : 1.5) / cam.z;
+      circle(x, y, r, null, color, r * 0.52);
     }
   }
   if (d.b && a.k !== 'oil' && t - a.birth < 0.75) {
@@ -396,7 +461,7 @@ function drawActor(a) {
       ctx.fillStyle = '#ffcd6cbb';
       ctx.fillRect(x - d.size * 0.46, y + 43 - 200 * p, d.size * 0.92, 2);
     }
-  } else sprite(m, x, y - up, f);
+  } else sprite(m, x, y - up, f, scale);
   if (a.k === 'heli') {
     ctx.save();
     ctx.translate(x, y - up - 23);
@@ -436,19 +501,26 @@ function drawActor(a) {
       circle(x + Math.cos(a.dir) * 25 + p * 8, y + Math.sin(a.dir) * 12 - 9 - p * 13, 2 - p, '#ffdd68');
     }
   }
-  if (a.healing || a.repair) label(x - 26 / cam.z, y - up - m.ay / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
+  if (a.healing || a.repair)
+    label(x - 26 / cam.z, y - up - (m.ay * scale) / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
-  if (a.capture) label(x, y - 36, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
+  if (a.capture) label(x, y - 36 * scale, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
   if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
     const ww = clamp(d.size * 0.68 * cam.z, 22, 89) / cam.z,
       h = 4 / cam.z,
       xx = x - ww / 2,
-      yy = y - up - m.ay / m.scale - 5 / cam.z;
+      yy = y - up - (m.ay * scale) / m.scale - 5 / cam.z;
     ctx.fillStyle = '#091218d9';
     ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
     ctx.fillStyle =
-      a.s !== 0 ? teamColors[a.s] : a.hp < a.max * 0.32 ? '#ff5533' : a.hp < a.max * 0.56 ? '#fbce3e' : '#67e282';
+      a.s !== 0
+        ? teamColors[a.s]
+        : a.hp < a.max * 0.32
+        ? '#ff5533'
+        : a.hp < a.max * 0.56
+        ? '#fbce3e'
+        : '#67e282';
     const remaining = (ww * a.hp) / a.max;
     ctx.fillRect(xx, yy, remaining, h);
     if (t - a.hit < 0.23) {
@@ -474,6 +546,238 @@ function drawMapLabels(nearby) {
   }
 }
 
+// Labels use CSS pixels, so zooming out never shrinks the text or its hit
+// box. Reserve the bodies of other units first and keep label hits disjoint.
+function unitMarkAt(x, y) {
+  for (const m of unitMarks) {
+    if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) continue;
+    const p = project(m.actor);
+    if (
+      Math.abs(p.x - m.px) < 1 &&
+      Math.abs(p.y - m.py) < 1 &&
+      run.alive(m.actor.id) === m.actor &&
+      run.visible(m.actor)
+    )
+      return m.actor;
+  }
+  return null;
+}
+function drawUnitMarks(nearby) {
+  unitMarks = [];
+  const bodies = [],
+    candidates = [];
+  for (const a of nearby) {
+    const d = D[a.k],
+      p = project(a),
+      scale = cam.z * actorScale(a);
+    const x = Math.round(p.x),
+      y = Math.round(p.y - (d.air ? cam.z * 52 : 0));
+    const m = art[a.k + a.s];
+    const rise = (m.ay * scale) / m.scale;
+    const hw = d.size * scale * 0.43;
+    bodies.push({ x: x - hw, y: y - rise * 0.9, w: hw * 2, h: rise * 0.9 + hw / 2 });
+    if (d.b || a.capture || (a.k === 'mcv' && a.s !== 0) || x < 0 || x > vw || y < 0 || y - rise > vh) continue;
+    const active = sel.has(a.id),
+      detail = hover === a.id || (active && sel.size === 1);
+    candidates.push({
+      a,
+      p,
+      x,
+      y,
+      rise,
+      hw,
+      active,
+      detail,
+      priority: detail ? 0 : active ? 1 : a.s === 0 ? 2 : 3,
+    });
+  }
+  if (!candidates.length) return;
+  // Give different roles a label before repeating a nearby type.
+  const seen = new Set();
+  for (const unit of candidates) {
+    const key = [unit.priority, unit.a.s, unit.a.k].join('/');
+    unit.repeat = Number(seen.has(key));
+    seen.add(key);
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.repeat - b.repeat || a.a.id - b.a.id);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
+    const size = detail ? 12 : 11;
+    const name = detail ? D[a.k].name : shortUnitName(a.k);
+    const shield = a.s === 0 && a.hold;
+    const w = size * name.length + 10 + (shield ? 12 : 0),
+      h = size + 7;
+    let left = clamp(x - Math.floor(w / 2), 2, vw - w - 2);
+    const above = Math.round(y - rise - h - 9);
+    let top = above;
+    function free() {
+      if (top < 1 || top + h > vh - 1) return false;
+      const overlaps = (b) =>
+        left < b.x + b.w + 2 && left + w + 2 > b.x && top < b.y + b.h + 2 && top + h + 2 > b.y;
+      return !unitMarks.some(overlaps) && !bodies.some(overlaps);
+    }
+    // Leave a short leader for the inspected actor inside a tight crowd.
+    // Avoid pushing a label directly above the next row of units.
+    let placed = free();
+    if (!placed && detail) {
+      for (const offset of [14, 28, 42]) {
+        top = above - offset;
+        placed = free();
+        if (placed) break;
+      }
+    }
+    // Try a side label for an isolated role surrounded by other troops.
+    if (!placed && (detail || !unitMarks.some((m) => m.actor.s === a.s && m.actor.k === a.k))) {
+      const start = left;
+      for (const dx of [-1, 1]) {
+        left = dx < 0 ? Math.round(x - hw - w - 8) : Math.round(x + hw + 8);
+        if (left < 2 || left + w > vw - 2) continue;
+        top = Math.round(y - rise * 0.68 - h / 2);
+        if (free()) {
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) left = start;
+    }
+    if (!placed) {
+      if (a.k === 'mcv' || a.k === 'miner') continue;
+      top = Math.round(y + hw * 0.65 + 5);
+      if (!free() || bodies.some((b) => b.y >= top && b.y < top + h + 22 && b.x < left + w && b.x + b.w > left))
+        continue;
+    }
+    const team = teamColors[a.s],
+      color = active && a.s === 0 ? '#73ffe3' : team;
+    const highlight = active || detail;
+    const aboveUnit = top < y,
+      startY = aboveUnit ? top + h : top,
+      endY = aboveUnit ? y - rise - 4 : y + hw * 0.6;
+    ctx.beginPath();
+    if (x < left || x > left + w) {
+      const side = x < left ? 1 : -1;
+      ctx.moveTo(side > 0 ? left : left + w, top + h / 2);
+      ctx.lineTo(x + side * hw, y - rise * 0.64);
+    } else {
+      ctx.moveTo(x, startY);
+      ctx.lineTo(x, endY);
+    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#071a24cf';
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(left + 0.5, top + 0.5, w - 1, h - 1, 3);
+    ctx.fillStyle = highlight ? color : '#061420e6';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = highlight ? '#071a24' : color;
+    ctx.stroke();
+    ctx.fillStyle = highlight ? '#05151c' : '#effaff';
+    if (shield) {
+      ctx.beginPath();
+      ctx.moveTo(left + 4, top + 4);
+      ctx.lineTo(left + 13, top + 4);
+      ctx.lineTo(left + 12, top + 11);
+      ctx.lineTo(left + 8.5, top + 14);
+      ctx.lineTo(left + 5, top + 11);
+      ctx.fill();
+    }
+    ctx.font = 'bold ' + size + 'px system-ui,sans-serif';
+    ctx.fillText(name, left + w / 2 + (shield ? 6 : 0), top + h / 2 + 0.5);
+    unitMarks.push({ x: left, y: top, w, h, actor: a, px: p.x, py: p.y });
+  }
+  ctx.restore();
+}
+
+// Range is measured on the ground, before the top-down projection halves y.
+// Never paint another commander's technology or hidden orders.
+function drawRanges(g, small = false) {
+  if (!plan && !sel.size) return;
+  const units = plan ? [] : visible.filter((a) => a.s === 0 && sel.has(a.id) && D[a.k].damage);
+  const focus =
+    plan ||
+    units.find((a) => a.id === hover) ||
+    (units.length <= 4 && units.every((a) => a.k === units[0].k) && units[0]);
+  if (!focus || !D[focus.k].damage) return;
+  const p = run.p[0],
+    d = D[focus.k];
+  const offline = d.b && p.out < p.use - (plan ? d.power : 0);
+  const scaleX = small ? g.canvas.width / W : 1;
+  const scaleY = small ? g.canvas.height / H : 0.5;
+  const line = small ? 1.7 : 1 / cam.z;
+  g.save();
+  function rim(a, air, background = false) {
+    const reach = weaponRange(p, a.k, air);
+    if (!reach) return;
+    const color = offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
+    g.beginPath();
+    g.ellipse(a.x * scaleX, a.y * scaleY, reach * scaleX, reach * scaleY, 0, 0, Math.PI * 2);
+    g.setLineDash(air ? [7 * line, 5 * line] : []);
+    g.fillStyle = color + (background ? '08' : small ? '2b' : '0d');
+    g.fill();
+    if (!background) {
+      g.lineWidth = 3 * line;
+      g.strokeStyle = '#16212977';
+      g.stroke();
+    }
+    g.lineWidth = (background ? 1.1 : 1.65) * line;
+    g.strokeStyle = background ? color + '99' : color;
+    g.stroke();
+  }
+  // Fainter rings show the other fixed batteries. Leave mobile escorts out
+  // so a passing convoy can't make an unguarded site look safe.
+  if (d.b && d.aa) {
+    for (const a of visible) {
+      if (a !== focus && a.s === 0 && a.hp > 0 && D[a.k].b && D[a.k].aa) rim(a, true, true);
+    }
+  }
+  rim(focus, false);
+  rim(focus, true);
+  g.restore();
+}
+function drawOrders() {
+  const rally = rallyBuilding();
+  ctx.save();
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (rally) {
+    const p = project(rally),
+      q = project(rally.rally);
+    routeLine(ctx, p.x, p.y, q.x, q.y, '#ffce53');
+  } else if (sel.size) {
+    let lines = 0;
+    for (const a of visible) {
+      if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
+      const order = a.order;
+      const attack = order?.kind === 'attack',
+        auto = sel.size === 1 && a.victim && order?.kind !== 'move';
+      const target = (attack || auto) && visible.find((b) => b.id === (attack ? order.id : a.victim));
+      if (!order && !target) continue;
+      const p = project(a),
+        q = project(target || order);
+      p.y -= D[a.k].air ? 52 * cam.z : 0;
+      if (target && D[target.k].air) q.y -= 52 * cam.z;
+      const color = attack || target ? '#ff8163' : order.kind === 'move' ? '#b5e4ff' : '#93ffbb';
+      // Keep one representative line instead of a fan of crossing paths.
+      if (!lines || (sel.size <= 3 && !attack)) {
+        routeLine(ctx, p.x, p.y, q.x, q.y, color);
+        lines++;
+        const r = target ? Math.max(13, D[target.k].size * 0.6 * cam.z) : 7;
+        ctx.lineWidth = 2;
+        circle(q.x, q.y, r, null, color, r * 0.52);
+      }
+      if (target || attack) break;
+      if (q.x < 0 || q.y < 0 || q.x > vw || q.y > vh) continue;
+      ctx.lineWidth = 1;
+      circle(q.x, q.y, 2.7, color, '#10291e');
+    }
+  }
+  ctx.restore();
+}
+
 function shotVisible(shot) {
   // Our shots and rounds headed for our troops remain visible. Keep
   // strategic warnings in sync with the simulation's 550-unit danger zone.
@@ -495,6 +799,23 @@ function drawEffects() {
       circle(b.x, b.y * 0.5, 348, '#f9301828', '#ff7343', 174);
       circle(b.x, b.y * 0.5, 348 * (1 - p), null, '#ffe5ac', 174 * (1 - p));
       label(b.x, b.y * 0.5, '导弹落点  ' + Math.ceil(b.duration - b.t), '#ffbea4', 16);
+    }
+    if (b.endZ > 60) {
+      const interceptor = b.k === 'sam';
+      const dx = b.x - b.sx,
+        dy = (b.y - b.sy) * 0.5 + b.z - b.endZ;
+      const tail = Math.min(p, (interceptor ? 82 : 36) / Math.max(1, Math.hypot(dx, dy)));
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - dx * tail, y - dy * tail + arc * (1 - 2 * p) * 4 * tail);
+      ctx.lineWidth = interceptor ? 6 : 4;
+      ctx.strokeStyle = '#58cfff66';
+      ctx.stroke();
+      ctx.lineWidth = interceptor ? 2.5 : 1.5;
+      ctx.strokeStyle = '#a3f4ff';
+      ctx.stroke();
+      circle(x, y, interceptor ? 4.2 : 2.3, '#f3ffff', '#5bdbff');
+      continue;
     }
     ctx.strokeStyle = b.damage > 30 ? '#ffdf88' : '#ffffb7';
     ctx.lineWidth = b.k === 'missile' ? 6 : b.damage > 30 ? 2.3 : 1.5;
@@ -571,7 +892,7 @@ function draw() {
     0,
     ratio * z,
     -x * z * ratio + (Math.random() - 0.5) * kick,
-    -y * z * ratio + (Math.random() - 0.5) * kick,
+    -y * z * ratio + (Math.random() - 0.5) * kick
   );
   c.drawImage(terrain.img, 0, 0);
   c.lineWidth = 1.4 / z;
@@ -617,23 +938,8 @@ function draw() {
     lastFog = run.tickID;
   }
   let nearby = visible.filter((a) => near(a, 190));
-  for (let a of nearby)
-    if (a.s === 0 && sel.has(a.id)) {
-      let goal = a.rally || a.order;
-      if (goal) {
-        c.setLineDash([6 / z, 5 / z]);
-        c.strokeStyle = '#8fffd288';
-        c.beginPath();
-        c.moveTo(a.x, a.y / 2);
-        c.lineTo(goal.x, goal.y / 2);
-        c.stroke();
-        c.setLineDash([]);
-      }
-      if (D[a.k].b && D[a.k].range) {
-        const r = run.reach(a, a) - D[a.k].r;
-        circle(a.x, a.y / 2, r, '#cfffce0f', '#abffbd85', r / 2);
-      }
-    }
+  drawRanges(ctx);
+  drawOrders();
   let ships = nearby.filter((a) => D[a.k].water && !D[a.k].b);
   for (let a of ships) drawActor(a);
   if (ships.length)
@@ -648,7 +954,8 @@ function draw() {
     }
   const layers = nearby.filter((a) => !D[a.k].air && (!D[a.k].water || D[a.k].b));
   for (let a of run.trees)
-    if (near(a, 125) && !nearby.some((b) => D[b.k].b && inDiamond(a.x, a.y, b, D[b.k].size + 75))) layers.push(a);
+    if (near(a, 125) && !nearby.some((b) => D[b.k].b && inDiamond(a.x, a.y, b, D[b.k].size + 75)))
+      layers.push(a);
   layers.sort((a, b) => a.y - b.y);
   for (let a of layers)
     if (a.prop) {
@@ -674,10 +981,17 @@ function draw() {
     c.globalAlpha = 0.74;
     sprite(art[plan.k + '0'], x, y);
     c.globalAlpha = 1;
-    if (d.range) circle(x, y, d.range, color + '16', color, d.range / 2);
     label(x, y, bad || '点此建造', color, 14);
   }
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (!plan) {
+    const rally = rallyBuilding();
+    if (rally) {
+      const p = project(rally.rally);
+      rallyFlag(c, p.x, p.y);
+    }
+    drawUnitMarks(nearby);
+  } else unitMarks = [];
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';

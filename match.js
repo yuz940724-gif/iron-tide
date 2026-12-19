@@ -119,8 +119,15 @@ class Match {
   visible(a, s = 0) {
     if (a.s === s || a.k === 'oil' || a.k === 'hq' || a.k === 'mcv') return true;
     if (this.scans.some((b) => b.s === s && dist(a, b) < 790)) return true;
-    for (const u of this.a)
-      if (u.hp > 0 && u.s === s && between(u, a) < (this.sight(u) + D[a.k].r) ** 2) return true;
+    for (const u of this.a) {
+      if (u.hp <= 0 || u.s !== s) continue;
+      const d = D[u.k];
+      let range = this.sight(u);
+      if (D[a.k].air && d.aa && (!d.b || statPower(this.p[s]))) {
+        range = Math.max(range, weaponRange(this.p[s], u.k, true));
+      }
+      if (between(u, a) <= (range + D[a.k].r) ** 2) return true;
+    }
     return false;
   }
   sight(u) {
@@ -204,6 +211,7 @@ class Match {
       factory: [245, 168],
       turret: [310, -182],
       flak: [-228, -383],
+      sam: [20, -485],
       lab: [80, 360],
       radar: [-410, -136],
       airfield: [465, -90],
@@ -253,7 +261,8 @@ class Match {
     if (
       !err &&
       !d.b &&
-      this.a.filter((a) => a.s === s && !D[a.k].b).length + p.queues.slice(2).reduce((n, v) => n + v.length, 0) >=
+      this.a.filter((a) => a.s === s && !D[a.k].b).length +
+        p.queues.slice(2).reduce((n, v) => n + v.length, 0) >=
         110
     )
       err = '部队已达上限';
@@ -299,6 +308,60 @@ class Match {
     this.msg(s, d.name + '已就位' + (!statPower(p) ? ' · 电力不足' : ''), 'build');
     return true;
   }
+  setRally(from, point) {
+    if (
+      !from ||
+      from.s !== 0 ||
+      from.hp <= 0 ||
+      !this.a.includes(from) ||
+      !['barracks', 'factory', 'dock', 'airfield'].includes(from.k)
+    )
+      return false;
+    if (point === null) {
+      delete from.rally;
+      return true;
+    }
+    if (!point || !(point.x >= 0 && point.x < W && point.y >= 0 && point.y < H)) {
+      this.msg(0, '请选择地图内的集结点', 'error');
+      return false;
+    }
+    const t = from.k === 'dock' ? 1 : from.k === 'airfield' ? 2 : 0;
+    const { wet, bridge } = landInfo(this.world.map, point.x, point.y);
+    if ((t === 1 && !wet) || (t === 0 && wet && !bridge)) {
+      this.msg(0, t === 1 ? '舰船只能在水面集结' : '陆军请在陆地或桥面集结', 'error');
+      return false;
+    }
+    // A tap near the shoreline can fall on the other side of a pathfinding cell.
+    // Move markers on roofs or impassable cells to the nearest clear ground.
+    const flag = { x: clamp(point.x, 25, W - 25), y: clamp(point.y, 25, H - 25) };
+    const i = ix(flag.x, flag.y);
+    from.rally = this.world.free(t, i) ? flag : center(this.world.nearest(t, flag));
+    return true;
+  }
+  // Only reserve positions for units still at, or on their way to, this flag.
+  // A new wave reuses the original spaces when earlier reinforcements depart.
+  rallySlot(a, point, atDoor = false) {
+    // Ground Y is foreshortened in the camera. Give units more depth than
+    // lateral spacing and leave extra space at home for touch selection.
+    const t = plane(a.k),
+      gap = Math.max(atDoor ? 58 : 36, D[a.k].r * 2.5);
+    const taken = this.a.filter((u) => u !== a && u.s === a.s && u.hp > 0 && !D[u.k].b && plane(u.k) === t);
+    for (let i = 0; i < 128; i++) {
+      const r = Math.sqrt(i) * gap * 0.75;
+      const v = { x: point.x + Math.cos(i * 2.4) * r, y: point.y + Math.sin(i * 2.4) * r * 1.5 };
+      if (v.x < 25 || v.x > W - 25 || v.y < 25 || v.y > H - 25 || !this.world.free(t, ix(v.x, v.y))) continue;
+      if (
+        !taken.some((u) => {
+          const dest = u.order || u;
+          return (
+            (dest.x - v.x) ** 2 + ((dest.y - v.y) / 1.5) ** 2 < Math.max(gap, D[u.k].r + D[a.k].r + 8) ** 2
+          );
+        })
+      )
+        return v;
+    }
+    return point;
+  }
   spawn(s, k, from) {
     let t = plane(k),
       sign = eastward(s),
@@ -306,14 +369,20 @@ class Match {
       r = D[from.k].size;
     let dest = { x: from.x + sign * r * 0.58, y: from.y + vertical * r * 0.68 };
     if (t === 1) dest = { x: from.x + sign * r * 1.24, y: from.y - vertical * 46 };
+    const flag = k !== 'miner' && from.rally;
+    if (flag) {
+      // Exit the production building on the side facing the assigned destination.
+      const dx = flag.x - from.x,
+        dy = flag.y - from.y;
+      const f = (r + 50) / Math.max(1, Math.abs(dx) + Math.abs(dy));
+      const facing = { x: from.x + dx * f, y: from.y + dy * f };
+      if (this.world.free(t, ix(facing.x, facing.y))) dest = facing;
+    }
     const pos = center(this.world.nearest(t, dest));
     let a = this.add(k, s, pos.x, pos.y);
     if (k !== 'miner') {
-      const rally = from.rally || {
-        x: a.x + sign * (87 + Math.sin(a.id) * 75),
-        y: a.y + vertical * (64 + Math.cos(a.id) * 86),
-      };
-      this.command([a], rally, 'move');
+      const rally = this.rallySlot(a, flag || { x: a.x + sign * 116, y: a.y + vertical * 82 }, !flag);
+      this.command([a], rally, isArmy(a) ? 'march' : 'move');
     }
     return a;
   }
@@ -394,7 +463,8 @@ class Match {
         s,
         source: a.id,
       });
-      if (!s || this.a.some((u) => u.s === 0 && dist(u, v) < 550)) this.notify('warning', { x: v.x, y: v.y, s });
+      if (!s || this.a.some((u) => u.s === 0 && dist(u, v) < 550))
+        this.notify('warning', { x: v.x, y: v.y, s });
       return true;
     }
     return false;
@@ -408,41 +478,79 @@ class Match {
     this.msg(0, '回收建筑 · +' + fmt(n), 'money');
   }
 
-  command(units, p, mode = 'move', target = null) {
-    let n = 0;
-    const list = units.filter((a) => !D[a.k].b && a.hp > 0);
-    for (let a of list) {
-      let kind = mode,
-        goal = target;
-      if (mode === 'attack' && (!goal || !this.canFire(a, goal))) kind = 'march';
-      if (mode === 'capture' && a.k !== 'engineer') kind = 'march';
-      if (mode === 'mine' && a.k !== 'miner') kind = 'move';
-      if (a.k === 'miner' && mode === 'mine') {
-        a.ore = goal.id;
-        a.returning = a.cargo >= 480;
-        a.order = null;
-        a.route = [];
-        delete a.goal;
-        continue;
+  // Arrange each movement domain independently. Short-range combatants form
+  // the first ranks, and sorting each rank by lateral position limits crossing.
+  formation(list, p) {
+    const orders = new Map();
+    for (const t of [0, 1, 2]) {
+      const group = list.filter((a) => plane(a.k) === t);
+      if (group.length < 2) continue;
+      let dx = 0,
+        dy = 0,
+        gap = 44;
+      for (const a of group) {
+        dx += p.x - a.x;
+        dy += p.y - a.y;
+        gap = Math.max(gap, D[a.k].r * 2.6);
       }
-      let angle = 2.4 * n,
-        r = Math.sqrt(n) * 41;
-      let x = clamp(p.x + Math.cos(angle) * r, 25, W - 25),
-        y = clamp(p.y + Math.sin(angle) * r, 25, H - 25);
-      if (kind === 'move' || kind === 'march') n++;
-      a.order = { kind, x, y, id: goal?.id };
+      const angle = Math.atan2(dy, dx),
+        cx = Math.cos(angle),
+        cy = Math.sin(angle);
+      const cols = Math.ceil(Math.sqrt(group.length * 1.3));
+      const rows = Math.ceil(group.length / cols);
+      const rank = (a) =>
+        !isArmy(a) ? 3 : D[a.k].range >= 390 ? 2 : ['flakcar', 'rocket'].includes(a.k) ? 1 : 0;
+      const lateral = (a) => a.y * cx - a.x * cy;
+      group.sort((a, b) => rank(a) - rank(b) || lateral(a) - lateral(b));
+      for (let row = 0; row < rows; row++) {
+        const line = group.slice(row * cols, (row + 1) * cols).sort((a, b) => lateral(a) - lateral(b));
+        for (const [i, unit] of line.entries()) {
+          const side = (i - (line.length - 1) / 2) * gap;
+          const depth = ((rows - 1) / 2 - row) * gap;
+          const point = {
+            x: clamp(p.x + cx * depth - cy * side, 25, W - 25),
+            y: clamp(p.y + (cy * depth + cx * side) * 1.25, 25, H - 25),
+          };
+          orders.set(unit, point);
+        }
+      }
+    }
+    return orders;
+  }
+  command(units, p, mode = 'move', target = null) {
+    const list = units.filter((a) => !D[a.k].b && a.hp > 0);
+    const moving = mode === 'move' || mode === 'march';
+    const slots = moving && list.length > 1 ? this.formation(list, p) : null;
+    let count = 0;
+    for (const a of list) {
+      // Never charge harmlessly at an airborne target or drag a miner into a firefight.
+      if (mode === 'attack' && (!target || !this.canFire(a, target))) continue;
+      if (mode === 'capture' && a.k !== 'engineer') continue;
+      if (mode === 'mine' && a.k !== 'miner') continue;
+      if (mode === 'hold' && !isArmy(a)) continue;
+      count++;
+      a.hold = mode === 'hold';
+      a.guard = null;
+      a.regroupUntil = 0;
+      a.order = null;
       a.victim = 0;
       a.route = [];
       delete a.goal;
       a.capture = 0;
-      if (kind === 'stop') {
-        a.order = null;
-        if (a.k === 'miner') {
-          a.ore = null;
-          a.returning = !!a.cargo;
-        }
+      if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
+        a.ore = mode === 'mine' ? target.id : null;
+        a.returning = mode === 'mine' ? a.cargo >= 480 : !!a.cargo;
+      } else if (mode !== 'stop' && mode !== 'hold') {
+        const dest = slots?.get(a) || p;
+        a.order = {
+          kind: mode,
+          x: clamp(dest.x, 25, W - 25),
+          y: clamp(dest.y, 25, H - 25),
+          id: target?.id,
+        };
       }
     }
+    return count;
   }
   walk(a, to, dt, range = 9) {
     const type = plane(a.k),
@@ -458,13 +566,27 @@ class Match {
         return true;
       }
     }
+    // Shared path corners are waypoints, not parking spaces. A column can
+    // turn as soon as its next segment clears, even when the lead unit is
+    // still passing through the exact center of a bridge entrance.
+    while (a.route.length > 1 && between(a, a.route[0]) < (CELL * 2) ** 2 && w.line(type, a, a.route[1]))
+      a.route.shift();
     const v = a.route[0],
       len = dist(a, v),
       angle = Math.atan2(v.y - a.y, v.x - a.x);
     let step = Math.min(D[a.k].speed * dt, len);
+    const x = a.x + Math.cos(angle) * step,
+      y = a.y + Math.sin(angle) * step;
+    // Another unit can nudge us off a previously clear line at a bridge or
+    // building corner. Recompute from the new cell before crossing a wall.
+    if (type !== 2 && !w.free(type, ix(x, y)) && w.free(type, ix(a.x, a.y))) {
+      a.route = [];
+      delete a.goal;
+      return false;
+    }
     a.dir = angle;
-    a.x += Math.cos(angle) * step;
-    a.y += Math.sin(angle) * step;
+    a.x = x;
+    a.y = y;
     a.moving = true;
     if (len <= step + 0.01) {
       a.route.shift();
@@ -561,18 +683,16 @@ class Match {
   canFire(a, b) {
     let d = D[a.k];
     return (
-      b.hp > 0 && a.s !== b.s && b.s !== NEUTRAL && b.k !== 'oil' && d.damage && (D[b.k].air ? d.aa : d.aa !== 2)
+      b.hp > 0 &&
+      a.s !== b.s &&
+      b.s !== NEUTRAL &&
+      b.k !== 'oil' &&
+      d.damage &&
+      (D[b.k].air ? d.aa : d.aa !== 2)
     );
   }
   reach(a, b) {
-    const d = D[a.k],
-      p = this.p[a.s];
-    return (
-      d.range *
-        (a.k === 'flakcar' && D[b.k].air ? 1.32 : 1) *
-        (p.c === 3 && p.up[2] && (d.water || d.b) ? 1.24 : 1) +
-      D[b.k].r
-    );
+    return weaponRange(this.p[a.s], a.k, !!D[b.k].air) + D[b.k].r;
   }
   fire(a, b) {
     let d = D[a.k],
@@ -582,30 +702,34 @@ class Match {
     a.cool = d.rate * (a.kills >= 5 ? 0.86 : 1);
     a.fire = this.time;
     a.dir = Math.atan2(b.y - a.y, b.x - a.x);
-    let damage = d.damage * (p.up[0] ? 1.2 : 1) * (a.kills >= 2 ? 1.14 : 1);
+    let damage = (z.air ? d.airDamage ?? d.damage : d.damage) * (p.up[0] ? 1.2 : 1) * (a.kills >= 2 ? 1.14 : 1);
     if (k === 'rifle' && !z.inf) damage *= 0.5;
     if (k === 'scout' && z.inf) damage *= 1.45;
     if (k === 'rocket' && z.inf) damage *= 0.55;
-    if (k === 'flakcar' && z.air) damage *= 1.65;
     if (k === 'siege' && z.b) damage *= 1.32;
-    if (k === 'jet' && z.b) damage *= 1.24;
+    if (k === 'jet' && !z.inf) damage *= z.b ? 1.24 : 1.25;
     const r = (d.splash || 0) * (p.c === 0 && p.up[2] && ['rocket', 'volley', 'siege'].includes(k) ? 1.5 : 1);
-    let duration = clamp(
-      dist(a, b) / (damage < 35 ? 1800 : k === 'siege' || k === 'ship' ? 470 : 800),
-      0.09,
-      1.8,
-    );
+    const speed = z.air
+      ? k === 'sam'
+        ? 1650
+        : 1500
+      : damage < 35
+      ? 1800
+      : k === 'siege' || k === 'ship'
+      ? 470
+      : 800;
+    const duration = clamp(dist(a, b) / speed, 0.09, 1.8);
     const launch = {
-      sx: a.x,
-      sy: a.y,
+      sx: k === 'sam' ? a.x + Math.cos(a.dir) * 24 : a.x,
+      sy: k === 'sam' ? a.y + Math.sin(a.dir) * 24 : a.y,
       x: b.x,
       y: b.y,
-      z: d.air ? 68 : d.b ? 43 : d.inf ? 17 : 21,
+      z: k === 'sam' ? 65 : d.air ? 68 : d.b ? 43 : d.inf ? 17 : 21,
       endZ: z.air ? 66 : z.b ? 38 : z.inf ? 13 : 12,
       t: 0,
       duration,
       damage,
-      radius: r,
+      radius: z.air ? 0 : r,
       k,
       s: a.s,
       source: a.id,
@@ -624,6 +748,7 @@ class Match {
     if (p.c === 2 && p.up[2] && D[b.k].tab === 3) h *= 0.82;
     b.hp -= h;
     b.hit = this.time;
+    b.attacker = shot.source;
     if (b.s === 0 && D[b.k].b && this.time - this.lastHit > 9) {
       this.lastHit = this.time;
       this.msg(0, '基地遇袭 · ' + D[b.k].name, 'alert', b);
@@ -655,7 +780,7 @@ class Match {
       }
       this.notify('impact', shot);
       if (target && dist(target, shot) < 100 + D[target.k].r) this.hurt(target, shot.damage, shot);
-      if (!shot.radius) continue;
+      if (!shot.radius || D[target?.k]?.air) continue;
       for (let e of this.a) {
         if (
           e === target ||
@@ -671,6 +796,58 @@ class Match {
       }
     }
     this.bullets = keep;
+  }
+  // A guard may step forward for a clear shot, but it never detours across
+  // a bridge for an incidental target. Explicit focus orders can take detours.
+  intercept(a, e, range, distance) {
+    if (D[a.k].b || a.hold || !D[e.k].damage || this.time < a.regroupUntil) return null;
+    const leash = a.order ? 88 : 145;
+    if (distance > range + leash || (a.guard && between(a.guard, e) > (range + leash) ** 2)) return null;
+    if (distance > this.sight(a) + D[e.k].r) return null;
+    const fraction = (distance - range + 6) / distance;
+    const point = { x: a.x + (e.x - a.x) * fraction, y: a.y + (e.y - a.y) * fraction };
+    return this.world.line(plane(a.k), a, point) ? point : null;
+  }
+  acquire(a) {
+    let target = null,
+      best = -Infinity;
+    for (const e of this.a) {
+      if (!this.canFire(a, e)) continue;
+      const d = D[e.k],
+        range = this.reach(a, e),
+        sq = between(a, e);
+      if (sq > (range + 145) ** 2) continue;
+      const distance = Math.sqrt(sq);
+      const outside = distance > range;
+      if (outside && !this.intercept(a, e, range, distance)) continue;
+      // Rank immediate threats before economic targets. AA escorts must
+      // reconsider a ground target as soon as a bomber comes into range.
+      const armed = d.damage && (!d.b || statPower(this.p[e.s]));
+      let score = armed ? 100 : e.k === 'engineer' ? 50 : 0;
+      if (armed && this.canFire(e, a)) score += 25;
+      if (a.attacker === e.id && this.time - a.hit < 3) score += 36;
+      if (d.air) {
+        score += a.k === 'flakcar' ? 190 : 95;
+        // Guided shots follow their target. If a kill is already in flight,
+        // let the rest of the battery cover other incoming aircraft.
+        let incoming = 0;
+        for (const shot of this.bullets) if (shot.id === e.id) incoming += shot.damage;
+        if (incoming * (this.p[e.s].up[1] ? 0.85 : 1) >= e.hp) continue;
+      }
+      if (D[a.k].air && d.water) score += 80;
+      if (d.inf && (a.k === 'rifle' || a.k === 'scout')) score += 28;
+      if (!d.inf && !d.b && a.k === 'rocket') score += 24;
+      if (d.b && (a.k === 'siege' || a.k === 'jet')) score += 26;
+      if (a.victim === e.id) score += 10;
+      if (outside) score -= 64;
+      score -= (distance / range) * 42 + (14 * e.hp) / e.max;
+      if (score > best) {
+        target = e;
+        best = score;
+      }
+    }
+    a.victim = target?.id || 0;
+    return target;
   }
   behave(a, dt) {
     let d = D[a.k],
@@ -698,41 +875,43 @@ class Match {
         a.order = null;
         a.route = [];
         a.goal = null;
+        a.regroupUntil = this.time + 1.5;
       }
       return;
     }
-    let target = o && o.kind === 'attack' ? this.alive(o.id) : null;
+    let target = o?.kind === 'attack' ? this.alive(o.id) : null;
     if (!target && o?.kind === 'attack') o = a.order = null;
     if (d.damage) {
       if (!target) {
-        target = this.alive(a.victim);
-        if (!target || !this.canFire(a, target) || dist(a, target) > this.reach(a, target) + 12) target = null;
-        if (!target && (this.tickID + a.id) % 5 === 0) {
-          let best = Infinity;
-          for (let e of this.a) {
-            if (!this.canFire(a, e)) continue;
-            let range = this.reach(a, e),
-              r = between(a, e);
-            if (r > range * range) continue;
-            let score = r + (D[e.k].damage ? 0 : 30000);
-            if (score < best) {
-              best = score;
-              target = e;
-            }
-          }
-          a.victim = target?.id || 0;
-        }
+        if ((this.tickID + a.id) % 4 === 0 || (a.victim && a.cool <= 0 && a.cool > -dt))
+          target = this.acquire(a);
+        else if (a.victim) target = this.alive(a.victim);
       }
       if (target) {
-        if (dist(a, target) <= this.reach(a, target) + 12) {
+        const range = this.reach(a, target),
+          distance = dist(a, target);
+        if (distance <= range) {
           a.dir = Math.atan2(target.y - a.y, target.x - a.x);
           if (a.cool <= 0) this.fire(a, target);
           return;
         }
-        if (!d.b) {
+        if (o?.kind === 'attack') {
           this.walk(a, target, dt);
           return;
         }
+        const point = this.intercept(a, target, range, distance);
+        if (point) {
+          if (!a.guard) a.guard = { x: a.x, y: a.y };
+          this.walk(a, point, dt, 2);
+          return;
+        }
+        a.victim = 0;
+      }
+      if (a.guard) {
+        if (!o && !this.walk(a, a.guard, dt, 16)) return;
+        a.guard = null;
+        a.route = [];
+        a.goal = null;
       }
     }
     if (o && !d.b && this.walk(a, o, dt)) {
@@ -752,7 +931,7 @@ class Match {
           if (!line) continue;
           for (let b of line) {
             if (plane(b.k) !== t) continue;
-            let min = (D[a.k].r + D[b.k].r) * 0.96,
+            let min = (D[a.k].r + D[b.k].r) * (a.s === b.s && !a.moving && !b.moving ? 1.16 : 0.96),
               dx = a.x - b.x,
               dy = a.y - b.y;
             if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
@@ -768,6 +947,7 @@ class Match {
               [a, 1],
               [b, -1],
             ]) {
+              if (u.hold) continue;
               let x = clamp(u.x + dx * n * sg, 12, W - 12),
                 y = clamp(u.y + dy * n * sg, 16, H - 16);
               if (this.world.free(t, ix(x, y))) {
@@ -825,17 +1005,26 @@ class Match {
     if (next && !q[0].length) this.enqueue(s, next);
     if (!q[1].length && p.owned.barracks && p.money > 1600) {
       let k = !p.owned.turret ? 'turret' : !p.owned.flak ? 'flak' : null;
+      if (
+        !k &&
+        p.owned.radar &&
+        !p.owned.sam &&
+        p.money >= costs(c, 'sam') + 800 &&
+        p.out - p.use >= -D.sam.power &&
+        this.a.filter((u) => u.s !== s && u.hp > 0 && D[u.k].air).length >= 2
+      )
+        k = 'sam';
       if (k) this.enqueue(s, k);
     }
     if (p.owned.lab && !p.study && p.money > 3100) {
-      const tech = [2, 0, 1].find((i) => !p.up[i]);
+      const tech = (c === 1 ? [0, 1, 2] : [2, 0, 1]).find((i) => !p.up[i]);
       if (tech !== undefined) this.study(s, tech);
     }
     for (let b of this.a) if (b.s === s && D[b.k].b && b.hp < b.max * 0.78 && p.money > 400) b.repair = true;
     const enlist = (k) => {
       if (!this.prerequisite(s, k) && p.money >= costs(c, k)) return this.enqueue(s, k);
     };
-    if (p.owned.factory && !q[3].length && !(p.owned.miner >= 2)) {
+    if (p.owned.factory && !q[3].length && !(p.owned.miner >= 3)) {
       if (p.money < costs(c, 'miner') && !p.owned.miner)
         for (let tab = 1; tab < 5; tab++) if (q[tab].length) this.cancel(s, tab, q[tab][0].k);
       enlist('miner');
@@ -855,7 +1044,11 @@ class Match {
         if (D[k].tab !== 3 || !enlist(k)) enlist('tank');
       }
       if (!q[4].length && p.money > 1300 && (turn % 3 === 1 || c === 1 || c === 3)) {
-        if (!enlist(D[n.special].tab === 4 ? n.special : 'heli')) enlist('boat');
+        // Escort the first cruisers and use the early airfield before bombers unlock.
+        let support = D[n.special].tab === 4 ? n.special : 'heli';
+        if (c === 1 && !p.owned.lab) support = 'heli';
+        if (c === 3 && p.owned.ship >= 2 && !(p.owned.frigate >= 2)) support = 'frigate';
+        if (!enlist(support)) enlist('boat');
       }
     }
     for (let e of this.own(s, 'engineer')) {
@@ -870,7 +1063,8 @@ class Match {
     let threatened = this.a.find((a) => a.s !== s && isArmy(a) && dist(hq, a) < 795);
     if (threatened) {
       let units = army.filter((a) => dist(a, hq) < 920 && !D[a.k].water && this.canFire(a, threatened));
-      for (let a of units) if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
+      for (let a of units)
+        if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
     }
     if (this.time >= ai.wave && army.length >= 2) {
       ai.wave = this.time + [101, 77, 57][diff];

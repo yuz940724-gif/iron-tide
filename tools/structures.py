@@ -13,6 +13,7 @@ import subprocess as sp
 root = Path(__file__).resolve().parent
 out = root.parent / "art" / "structures"
 out.mkdir(parents=True, exist_ok=True)
+filename = "industrial3.webp"
 items = {}
 with TemporaryDirectory() as tmp:
     work = Path(tmp)
@@ -25,19 +26,37 @@ with TemporaryDirectory() as tmp:
             im=Image.frombytes("RGBA",(w,h),f.read()).resize((w//2,h//2),Image.Resampling.LANCZOS)
             items[p.stem] = im,ax//2,ay//2
 
-atlas=Image.new("RGBA",(2048,4096))
-x=y=r=0
+# Pack similarly tall sprites into shelves, placing the widest first.
+# Try a few height bands so the extra headings still fit a 2K texture.
+def shelves(band):
+    rows=[]
+    for name in sorted(items,key=lambda key:(-items[key][0].height//band,-items[key][0].width,key)):
+        w,h=items[name][0].size
+        row=next((r for r in rows if r["width"]+w<=2048),None)
+        if row is None:
+            row={"width":0,"height":0,"names":[]}
+            rows.append(row)
+        row["width"]+=w
+        row["height"]=max(row["height"],h)
+        row["names"].append(name)
+    return rows
+
+def height(rows):
+    return sum(row["height"] for row in rows)
+
+rows=min((shelves(b) for b in range(1,65)),key=height)
+assert height(rows)<=4096 and all(row["width"]<=2048 for row in rows)
+atlas=Image.new("RGBA",(2048,height(rows)))
 manifest={}
-for name,(im,ax,ay) in sorted(items.items(),key=lambda a:(-a[1][0].height,a[0])):
-    if x+im.width>2048:
-        y += r
-        x=r=0
-    atlas.paste(im,(x,y))
-    manifest[name]=dict(file="industrial.webp",x=x,y=y,w=im.width,h=im.height,ax=ax,ay=ay,scale=2)
-    x+=im.width
-    r=max(r,im.height)
-assert y+r<=4096
-atlas=atlas.crop((0,0,2048,y+r))
+y=0
+for row in rows:
+    x=0
+    for name in row["names"]:
+        im,ax,ay=items[name]
+        atlas.paste(im,(x,y))
+        manifest[name]=dict(file=filename,x=x,y=y,w=im.width,h=im.height,ax=ax,ay=ay,scale=2)
+        x+=im.width
+    y+=row["height"]
 # Leave transparent margin on every cell. This also guards against stray
 # triangles and interpolation bleeding when drawing neighbouring sprites.
 for name,(im,ax,ay) in items.items():
@@ -45,7 +64,7 @@ for name,(im,ax,ay) in items.items():
     assert 0<ax<im.width and 0<ay<im.height, name
     assert min(left,top,im.width-right,im.height-bottom)>=1, name
 with TemporaryDirectory() as tmp:
-    target=Path(tmp)/"industrial.webp"
+    target=Path(tmp)/filename
     encoder=shutil.which("cwebp")
     if encoder:
         src=Path(tmp)/"industrial.png"
@@ -58,18 +77,18 @@ with TemporaryDirectory() as tmp:
         assert decoded.size==atlas.size and decoded.mode=="RGBA"
         decoded.load()
     (out/target.name).write_bytes(target.read_bytes())
-for key,angle in (("turret",7),("flak",1)):
+for key,angle in (("turret",7),("flak",1),("sam",7)):
     for i in range(2):
         name=key+str(i)
         variant=f"{name}_{angle}"
         manifest[name]=manifest[variant]
         items[name]=items[variant]
 (out/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
-print(len(manifest),atlas.size, "bytes:",(out/"industrial.webp").stat().st_size)
+print(len(manifest),atlas.size, "bytes:",(out/filename).stat().st_size)
 
 # Review at native game size and 2x on a muted grass-like fill.
 if os.getenv("PREVIEW"):
-    order="hq power refinery barracks factory radar lab airfield dock turret flak missile oil".split()
+    order="hq power refinery barracks factory radar lab airfield dock turret flak sam missile oil".split()
     for k in (1,2):
         names=[key+str(i) for i in (0,1,2) for key in order if key+str(i) in items]
         cols=4 if k==2 else 6
@@ -84,9 +103,9 @@ if os.getenv("PREVIEW"):
             review.paste(im,(left,top),im)
         review.save(root/("structures-preview"+str(k)+".png"))
 
-    directions=Image.new("RGB",(8*190,4*176),"#716b59")
-    for k,key in enumerate(("turret0","flak0","turret1","flak1")):
+    directions=Image.new("RGB",(8*296,6*256),"#716b59")
+    for k,key in enumerate(("turret0","flak0","sam0","turret1","flak1","sam1")):
         for j in range(8):
             im,x,y=items[f"{key}_{j}"]
-            directions.paste(im,(j*190+94-x,k*176+129-y),im)
+            directions.paste(im,(j*296+118-x,k*256+178-y),im)
     directions.save(root/"structures-directions.png")

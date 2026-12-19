@@ -6,12 +6,14 @@ let held = null,
   pinch = null,
   pairTap = { when: 0 },
   holdTimer = 0,
+  fieldHold = 0,
   suppress = null;
 function quickReset() {
   points.clear();
   keys.clear();
   clearTimeout(holdTimer);
   suppress = null;
+  clearTimeout(fieldHold);
   held = null;
   pinch = null;
   pairTap = { when: 0 };
@@ -46,6 +48,8 @@ function onSprite(m, frame, dx, dy) {
   return pixels[4 * (y * w + x) + 3] >= 125;
 }
 function hitTest(x, y, isTouch = true) {
+  const tag = unitMarkAt(x, y);
+  if (tag && tag.hp > 0) return tag;
   let front = null,
     depth = -Infinity,
     closest = null,
@@ -58,15 +62,16 @@ function hitTest(x, y, isTouch = true) {
       dy = (y - p.y) / cam.z + (d.air ? 52 + Math.sin(run.time * 3 + u.id) * 2 : 0);
     if (Math.abs(dx) > 150 || Math.abs(dy) > 160) continue;
     const [m, f] = unitArt(u);
-    if (onSprite(m, f, dx, dy)) {
+    const boost = actorScale(u);
+    if (onSprite(m, f, dx / boost, dy / boost)) {
       const z = u.y + (d.air ? H : d.water && !d.b ? -H : 0);
       if (z >= depth) {
         front = u;
         depth = z;
       }
     }
-    const size = d.size * cam.z;
-    const r = Math.max(isTouch ? 21 : 10, size * (d.b ? 0.48 : 0.52));
+    const size = d.size * cam.z * boost;
+    const r = Math.max(isTouch ? 23 : 11, size * (d.b ? 0.47 : 0.53));
     const score = Math.hypot(dx, (dy + (d.b ? d.size * 0.16 : d.inf ? 11 : 9)) * (d.b ? 1.3 : 1.1)) * cam.z;
     if (score < r && score < cost) {
       cost = score;
@@ -77,6 +82,14 @@ function hitTest(x, y, isTouch = true) {
 }
 function marker(p, color = '#93ffad') {
   particles('order', { ...p, size: 29 / cam.z, life: 0.66, color });
+}
+function flagAt(from, loc) {
+  if (run.setRally(from, loc)) {
+    clearMode();
+    marker(from.rally, '#ffce53');
+    announce(D[from.k].name + ' · 集结点已设定', 'move', 1.5);
+  }
+  hud();
 }
 function usePoint(loc, u, force = false, onPreview = false) {
   const a = picked(),
@@ -102,22 +115,20 @@ function usePoint(loc, u, force = false, onPreview = false) {
     hud();
     return;
   }
-  if (mode === 'rally' && a[0]) {
-    if (u?.s === 0 && D[u.k].b) return openBuilding(u);
-    a[0].rally = { ...loc };
-    marker(loc, '#ffa94f');
+  if (mode === 'rally') {
+    if (producer(a[0])) return flagAt(a[0], loc);
     clearMode();
-    announce('已设置生产集结点');
     hud();
     return;
   }
+  if (!mode && producer(a[0]) && (force || !u)) return flagAt(a[0], loc);
   if (mode === 'box') {
     clearMode();
     hud();
     return;
   }
   let engineer = team.some((b) => b.k === 'engineer');
-  if (team.length && u && (u.k === 'oil' || (u.s === 0 && D[u.k].b && u.hp < u.max)) && engineer) {
+  if (!mode && team.length && u && (u.k === 'oil' || (u.s === 0 && D[u.k].b && u.hp < u.max)) && engineer) {
     run.command(team, u, 'capture', u);
     marker(u);
     clearMode();
@@ -125,27 +136,23 @@ function usePoint(loc, u, force = false, onPreview = false) {
     hud();
     return;
   }
-  if (u && u.s === 0 && !force && mode !== 'march') {
+  if (u && u.s === 0 && !force && !mode) {
     if (D[u.k].b) return openBuilding(u);
     let now = performance.now(),
       twice = now - pairTap.when < 370 && pairTap.id === u.id;
     pairTap = { id: u.id, when: now };
-    if (u.k === 'mcv' && sel.size === 1 && sel.has(u.id) && !keys.has('Shift')) {
+    const append = keys.has('Shift') || adding;
+    if (u.k === 'mcv' && sel.size === 1 && sel.has(u.id) && !append) {
       pairTap = { when: 0 };
       deploy();
       return;
     }
-    if (twice && !D[u.k].b) {
-      choose(run.a.filter((b) => b.k === u.k && b.s === 0 && dist(b, u) < 1050));
+    if (twice && !append && u.k !== 'mcv') {
+      selectTroops(run.own(0, u.k).filter((v) => v === u || onScreen(v)));
       return;
     }
-    if (keys.has('Shift')) {
-      if (sel.has(u.id)) sel.delete(u.id);
-      else if (!D[u.k].b) {
-        if (a[0] && D[a[0].k].b) sel.clear();
-        sel.add(u.id);
-      }
-      hud();
+    if (append) {
+      selectTroops([u], true);
       return;
     }
     choose([u]);
@@ -159,30 +166,31 @@ function usePoint(loc, u, force = false, onPreview = false) {
       if (u.k === 'oil') announce('派工程师占领，每秒收入增加 12');
       else if (u.s !== 0)
         announce(factions[run.p[u.s].c] + ' · ' + D[u.k].name + '  ' + Math.ceil(u.hp) + ' / ' + u.max);
-    } else if (force && a[0]?.s === 0 && ['factory', 'barracks', 'airfield', 'dock'].includes(a[0].k)) {
-      a[0].rally = loc;
-      marker(loc);
-      announce('已设置集结点');
     } else choose([]);
     return;
   }
-  if (u?.k === 'oil') {
+  if (!mode && u?.k === 'oil') {
     announce('选中工程师后点油井即可占领');
     return;
   }
-  let order = mode === 'march' ? 'march' : 'move',
+  let order = mode === 'move' || !team.some(isArmy) ? 'move' : 'march',
     goal = null;
-  if (u && u.s !== 0 && u.s !== NEUTRAL && mode !== 'march') {
+  if (u && u.s !== 0 && u.s !== NEUTRAL && !mode) {
     order = 'attack';
     goal = u;
-  } else if (team.some((a) => a.k === 'miner')) {
+  } else if (!mode && team.some((a) => a.k === 'miner')) {
     let ore = run.ores.find((a) => a.q > 0 && dist(loc, a) < 72 / cam.z);
     if (ore) {
       order = 'mine';
       goal = ore;
     }
   }
-  run.command(team, goal || loc, order, goal);
+  const accepted = run.command(team, goal || loc, order, goal);
+  if (!accepted) {
+    announce(D[u?.k]?.air ? '所选部队不能对空，试试防空车或火箭兵' : '所选单位无法攻击这个目标');
+    return;
+  }
+  adding = false;
   marker(goal || loc, order === 'attack' ? '#ff7758' : order === 'march' ? '#ffdd7a' : '#97ffba');
   sfx.play(order === 'attack' ? 'attack' : 'move');
   clearMode();
@@ -197,6 +205,36 @@ function twoPointers() {
   const [a, b] = [...points.values()];
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(5, dist(a, b)) };
 }
+// A touch may reveal buttons under the finger before its synthetic click arrives.
+// Block only the click belonging to this map gesture. A new press clears the guard.
+let mapRelease = null;
+document.addEventListener(
+  'pointerdown',
+  () => {
+    mapRelease = null;
+  },
+  true
+);
+stage.addEventListener(
+  'pointerup',
+  (e) => {
+    if (e.pointerType !== 'mouse') mapRelease = { x: e.clientX, y: e.clientY, at: performance.now() };
+  },
+  true
+);
+document.addEventListener(
+  'click',
+  (e) => {
+    if (!mapRelease || !e.detail) return;
+    const tap = mapRelease;
+    mapRelease = null;
+    if (performance.now() - tap.at < 700 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 18) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true
+);
 stage.oncontextmenu = (e) => e.preventDefault();
 stage.addEventListener('pointerdown', (e) => {
   if (paused || !run) return;
@@ -205,6 +243,7 @@ stage.addEventListener('pointerdown', (e) => {
   sfx.unlock();
   let p = local(e);
   points.set(e.pointerId, p);
+  clearTimeout(fieldHold);
   if (points.size >= 2) {
     pinch = { ...twoPointers(), zoom: cam.z };
     held = null;
@@ -219,7 +258,22 @@ stage.addEventListener('pointerdown', (e) => {
       Math.abs(project(plan).x - p.x) <= Math.max(24, D[plan.k].size * cam.z * 0.5) &&
       Math.abs(project(plan).y - p.y) <= Math.max(28, D[plan.k].size * cam.z * 0.44);
   let select = mode === 'box' || (mouse && e.button === 0 && !mode && !keys.has(' ') && !inTag(p));
-  held = { p, cam: { ...cam }, mouse, drag: false, select, placing, button: e.button };
+  // An aircraft can cross several tap targets before a finger lifts at 3×.
+  // Remember what was under the finger, but never act until a tap is confirmed.
+  const pressed = mode ? null : hitTest(p.x, p.y, !mouse);
+  held = { p, cam: { ...cam }, mouse, drag: false, select, placing, button: e.button, pressed };
+  if (!mouse && !mode && !inTag(p)) {
+    const press = held;
+    fieldHold = setTimeout(() => {
+      if (held !== press || held.drag || paused || mode || points.size !== 1) return;
+      held.select = true;
+      held.longPress = true;
+      box = { x: p.x - 13, y: p.y - 13, w: 26, h: 26 };
+      $('modeHint').textContent = '拖动框选，松开选中';
+      $('modeHint')._value = null;
+      $('modeHint').hidden = false;
+    }, 340);
+  }
 });
 stage.addEventListener('pointermove', (e) => {
   if (paused || !run) return;
@@ -255,6 +309,7 @@ stage.addEventListener('pointermove', (e) => {
   }
 });
 function release(e) {
+  clearTimeout(fieldHold);
   if (!points.has(e.pointerId)) return;
   points.delete(e.pointerId);
   if (points.size) return;
@@ -267,28 +322,34 @@ function release(e) {
   }
   let p = local(e);
   if (box) {
-    const x0 = Math.min(p.x, h.p.x),
-      x1 = Math.max(p.x, h.p.x),
-      y0 = Math.min(p.y, h.p.y),
-      y1 = Math.max(p.y, h.p.y);
+    const margin = h.longPress && !h.drag ? 32 : h.mouse ? 3 : 10;
+    const x0 = Math.min(p.x, h.p.x) - margin,
+      x1 = Math.max(p.x, h.p.x) + margin,
+      y0 = Math.min(p.y, h.p.y) - margin,
+      y1 = Math.max(p.y, h.p.y) + margin;
     let units = run.a.filter((a) => {
       if (a.s !== 0 || D[a.k].b) return false;
       let v = project(a);
-      v.y -= (D[a.k].air ? 65 : 10) * cam.z;
+      v.y -= (D[a.k].air ? 52 + 8 * actorScale(a) : 10 * actorScale(a)) * cam.z;
       return v.x >= x0 && v.y >= y0 && v.x <= x1 && v.y <= y1;
     });
     if (units.some(isArmy)) units = units.filter((a) => a.k !== 'miner' && a.k !== 'mcv');
-    choose(units);
+    if (units.length) selectTroops(units, keys.has('Shift') || adding);
+    else {
+      clearMode();
+      hud();
+    }
     return;
   }
   if (h.drag || h.button === 1) return;
-  if (h.button === 2 && mode && mode !== 'march') {
+  if (h.button === 2 && mode && !['march', 'move', 'rally'].includes(mode)) {
     clearMode();
     hud();
     return;
   }
-  if (!h.button && !mode && inTag(p)) return deploy();
-  const target = hitTest(p.x, p.y, !h.mouse);
+  if (!h.button && !mode && inTag(p) && inTag(h.p)) return deploy();
+  if (!mode && h.pressed && (!run.alive(h.pressed.id) || !run.visible(h.pressed))) return;
+  const target = mode ? hitTest(p.x, p.y, !h.mouse) : h.pressed;
   const preview = h.placing && plan && !run.checkSite(0, plan.k, plan);
   usePoint(locate(p.x, p.y), target, h.button === 2, preview);
 }
@@ -316,7 +377,7 @@ miniMap.oncontextmenu = (e) => e.preventDefault();
 miniMap.onpointerdown = (e) => {
   if (!run || paused) return;
   const a = radarAt(e);
-  if (['march', 'scan', 'nuke', 'rally'].includes(mode) || e.button === 2) {
+  if (['march', 'move', 'scan', 'nuke', 'rally'].includes(mode) || e.button === 2) {
     usePoint(a, null, true);
     return;
   }
@@ -342,6 +403,7 @@ function cardTip(card) {
     d.time +
     ' 秒</b>' +
     d.info +
+    (d.damage ? '<b>' + weaponText(p, k) + ' · 间隔 ' + d.rate + ' 秒</b>' : '') +
     (d.power ? ' 电力 ' + (d.power > 0 ? '+' : '') + d.power : '') +
     (z ? '<b>' + z + '</b>' : '');
   tip.hidden = false;
@@ -444,6 +506,10 @@ window.onkeydown = (e) => {
     q: 'all',
     x: 'stop',
     m: 'march',
+    f: 'move',
+    h: 'hold',
+    r: 'rally',
+    e: 'screen',
     p: 'pause',
     b: 'deploy',
     t: 'tree',

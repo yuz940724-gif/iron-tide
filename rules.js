@@ -21,7 +21,7 @@ const factions = ['中国', '美国', '德国', '英国'],
   diffNames = ['新兵', '标准', '精锐'],
   maps = ['松岭海峡', '赤岩峡湾', '雪线港口'];
 
-const tabs = ['建造', '防御', '步兵', '战车', '海空'];
+const tabs = ['建造', '防御', '步兵', '战车', '海空', '部队'];
 const D = {};
 function building(id, name, tab, size, hp, price, time, power, need, info, extra = {}) {
   D[id] = {
@@ -52,7 +52,7 @@ building(
   70,
   '',
   '核心建筑。失去所有指挥中心和基地车即战败。可在车厂生产新基地车。',
-  { sight: 720 },
+  { sight: 720 }
 );
 building(
   'power',
@@ -64,7 +64,7 @@ building(
   6,
   185,
   '',
-  '提供 185 电力。过载会降低生产速度，静态防御和特种支援停机。',
+  '提供 185 电力。过载会降低生产速度，静态防御和特种支援停机。'
 );
 building(
   'refinery',
@@ -76,7 +76,7 @@ building(
   11,
   -45,
   'power',
-  '每座附送一辆自动采矿车。矿车将货物送回最近的精炼厂。',
+  '每座附送一辆自动采矿车。矿车将货物送回最近的精炼厂。'
 );
 building('barracks', '野战兵营', 0, 126, 1050, 550, 7, -20, 'power', '训练步兵、火箭兵与可夺取油井的工程师。');
 building('factory', '战车工厂', 0, 172, 1850, 1450, 14, -55, 'refinery', '生产侦察车、主战坦克和机动防空车。');
@@ -94,7 +94,7 @@ building(
   -40,
   'factory',
   '在己方近岸的水面建造，解锁快艇与驱逐舰。舰船可从桥下通过。',
-  { water: true },
+  { water: true }
 );
 building(
   'airfield',
@@ -106,7 +106,7 @@ building(
   15,
   -60,
   'radar',
-  '生产武装直升机，研究后可派出重型轰炸机。',
+  '生产武装直升机，研究后可派出重型轰炸机。'
 );
 building(
   'lab',
@@ -118,20 +118,53 @@ building(
   18,
   -65,
   'radar',
-  '选中研究院可强化武器与装甲，或研发国家专属科技。',
+  '选中研究院可强化武器与装甲，或研发国家专属科技。'
 );
 building('turret', '岸防炮台', 1, 80, 1120, 620, 7, -25, 'barracks', '优先拦截地面与水面部队，缺电停止射击。', {
   damage: 61,
   rate: 1.15,
-  range: 343,
+  range: 395,
+  sight: 500,
   splash: 32,
 });
-building('flak', '防空阵列', 1, 80, 840, 760, 8, -25, 'factory', '只攻击飞行目标，守卫重要生产设施。', {
-  damage: 48,
-  rate: 0.68,
-  range: 440,
-  aa: 2,
-});
+building(
+  'flak',
+  '防空阵列',
+  1,
+  80,
+  840,
+  760,
+  8,
+  -25,
+  'factory',
+  '近防速射炮，持续拦截直升机和突入的轰炸机。缺电停机。',
+  {
+    damage: 54,
+    rate: 0.5,
+    range: 660,
+    sight: 500,
+    aa: 2,
+  }
+);
+building(
+  'sam',
+  '防空导弹阵地',
+  1,
+  108,
+  970,
+  1450,
+  16,
+  -65,
+  'radar',
+  '远程制导，单发威力高，装填较慢。与防空阵列交叉覆盖，缺电停机。',
+  {
+    damage: 184,
+    rate: 2.4,
+    range: 900,
+    sight: 560,
+    aa: 2,
+  }
+);
 building(
   'missile',
   '战略发射井',
@@ -142,7 +175,7 @@ building(
   24,
   -105,
   'lab',
-  '充能 100 秒后可发射一枚远程导弹，造成大范围爆炸。限建一座。',
+  '充能 100 秒后可发射一枚远程导弹，造成大范围爆炸。限建一座。'
 );
 building(
   'oil',
@@ -155,7 +188,7 @@ building(
   0,
   '',
   '派工程师前往占领，每秒额外收入 12。敌方油井也可再次夺取。',
-  { sight: 320 },
+  { sight: 320 }
 );
 function unit(id, name, tab, size, hp, price, time, from, need, speed, damage, rate, range, info, extra = {}) {
   D[id] = {
@@ -191,15 +224,33 @@ unit(
   106,
   13,
   0.53,
-  181,
+  190,
   '廉价且训练快，擅长对付轻步兵，能集群压制目标。',
-  { inf: true },
+  { inf: true }
 );
-unit('rocket', '火箭兵', 2, 26, 125, 240, 5, 'barracks', '', 88, 48, 1.6, 253, '步兵反装甲火力，可兼顾对空。', {
-  inf: true,
-  aa: 1,
-  splash: 26,
-});
+unit(
+  'rocket',
+  '火箭兵',
+  2,
+  26,
+  125,
+  240,
+  5,
+  'barracks',
+  '',
+  88,
+  48,
+  1.6,
+  265,
+  '反装甲步兵，肩射火箭能补上前线近距离防空。',
+  {
+    inf: true,
+    aa: 1,
+    airRange: 365,
+    airDamage: 55,
+    splash: 26,
+  }
+);
 unit(
   'engineer',
   '工程师',
@@ -215,7 +266,7 @@ unit(
   0,
   0,
   '点油井持续占领，点己方建筑维修。附近受损的建筑会自动修复。',
-  { inf: true },
+  { inf: true }
 );
 unit(
   'scout',
@@ -230,9 +281,9 @@ unit(
   198,
   18,
   0.47,
-  218,
+  220,
   '快速侦察和反步兵，视野远，适合迂回突击矿区。',
-  { sight: 720 },
+  { sight: 720 }
 );
 unit(
   'tank',
@@ -247,9 +298,9 @@ unit(
   130,
   82,
   1.69,
-  257,
+  295,
   '正面突击的主力，适合对付车辆和防御设施。',
-  { splash: 30 },
+  { splash: 30 }
 );
 unit(
   'flakcar',
@@ -262,11 +313,11 @@ unit(
   'factory',
   '',
   152,
-  23,
+  17,
   0.48,
-  296,
-  '可对地扫射，对空射程和伤害提高。',
-  { aa: 1 },
+  210,
+  '跟随装甲部队机动防空，优先拦截飞机，近距离可扫射地面。',
+  { aa: 1, airRange: 530, airDamage: 42 }
 );
 unit(
   'miner',
@@ -282,7 +333,7 @@ unit(
   0,
   0,
   0,
-  '自动寻找矿脉。选中后点亮金矿石或蓝晶矿可指定目标。',
+  '自动寻找矿脉。选中后点亮金矿石或蓝晶矿可指定目标。'
 );
 unit(
   'siege',
@@ -297,26 +348,26 @@ unit(
   84,
   131,
   3.45,
-  485,
+  555,
   '能在防御塔射程外轰击，炮弹有范围伤害，建议编队保护。',
-  { splash: 93 },
+  { splash: 93 }
 );
 unit(
   'heavy',
   '山岳重坦',
   3,
   70,
-  1050,
+  950,
   1420,
   15,
   'factory',
   'lab',
   96,
-  125,
+  112,
   1.89,
-  301,
+  340,
   '厚重前装甲与大口径主炮，适合突破敌军防线。',
-  { splash: 46 },
+  { splash: 46 }
 );
 unit(
   'mcv',
@@ -332,7 +383,7 @@ unit(
   0,
   0,
   0,
-  '在陆地上展开，建立第二处基地，扩展建造范围。',
+  '在陆地上展开，建立第二处基地，扩展建造范围。'
 );
 unit(
   'boat',
@@ -347,26 +398,26 @@ unit(
   196,
   29,
   0.66,
-  334,
+  330,
   '航行于水面，能打击沿岸单位和空中目标。',
-  { water: true, aa: 1, sight: 650 },
+  { water: true, aa: 1, airRange: 445, airDamage: 36, sight: 650 }
 );
 unit(
   'ship',
   '长弓巡洋舰',
   4,
   125,
-  1330,
+  1040,
   1620,
   16,
   'dock',
   'lab',
   114,
-  148,
+  100,
   3.1,
-  810,
-  '长距离舰炮覆盖岸上基地，配合雷达与空中侦察。',
-  { water: true, splash: 94, sight: 760 },
+  695,
+  '远程舰炮压制沿岸工事，无法对空，需护卫舰掩护。',
+  { water: true, splash: 65, sight: 760 }
 );
 unit(
   'heli',
@@ -379,11 +430,11 @@ unit(
   'airfield',
   '',
   193,
-  42,
+  52,
   0.85,
-  284,
-  '跨越河道攻击坦克与地面目标，留意敌方防空。',
-  { air: true, sight: 670, splash: 38 },
+  345,
+  '越过河道猎杀战车与落单舰艇，留意敌方防空。',
+  { air: true, sight: 670, splash: 38 }
 );
 unit(
   'jet',
@@ -396,11 +447,11 @@ unit(
   'airfield',
   'lab',
   268,
-  181,
-  3.5,
-  235,
-  '飞越目标投下重磅炸弹，对密集队伍和建筑特别有效。',
-  { air: true, sight: 740, splash: 120 },
+  245,
+  3.2,
+  275,
+  '重磅炸弹克制装甲、舰船与建筑，适合编队突防。',
+  { air: true, sight: 740, splash: 130 }
 );
 unit(
   'volley',
@@ -413,11 +464,11 @@ unit(
   'factory',
   'radar',
   124,
-  54,
+  59,
   3.65,
-  438,
+  500,
   '一次发射三枚火箭弹，擅长压制密集部队和工事。',
-  { splash: 76 },
+  { splash: 76 }
 );
 unit(
   'frigate',
@@ -430,12 +481,41 @@ unit(
   'dock',
   'radar',
   135,
-  91,
-  2.16,
-  627,
-  '中型军舰。利用舰炮封锁桥头，保护沿岸部队。',
-  { water: true, splash: 57, sight: 670 },
+  78,
+  2.4,
+  530,
+  '中型军舰。舰炮封锁桥头，舰载防空导弹掩护沿岸和船队。',
+  { water: true, aa: 1, airRange: 575, airDamage: 86, splash: 45, sight: 680 }
 );
+// Nominal ranges are measured to the target's hull in ground coordinates.
+// Pure AA uses its primary weapon. A dual-purpose unit has a separate AA profile.
+function weaponRange(p, k, air = false) {
+  const d = D[k];
+  if (!d.damage || (air ? !d.aa : d.aa === 2)) return 0;
+  const reach = air && d.airRange ? d.airRange : d.range;
+  return p?.c === 3 && p.up?.[2] && (d.water || d.b) ? Math.round(reach * 1.24) : reach;
+}
+const unitNames = {
+  rifle: '步兵',
+  rocket: '火箭兵',
+  engineer: '工程师',
+  scout: '侦察车',
+  tank: '坦克',
+  flakcar: '防空车',
+  miner: '矿车',
+  siege: '自行炮',
+  heavy: '重坦',
+  mcv: '基地车',
+  boat: '巡逻艇',
+  ship: '巡洋舰',
+  heli: '直升机',
+  jet: '轰炸机',
+  volley: '火箭车',
+  frigate: '护卫舰',
+};
+function shortUnitName(k) {
+  return unitNames[k] || D[k].name;
+}
 const nations = [
   {
     special: 'volley',
@@ -488,7 +568,7 @@ const branches = [
 function needs(c, k) {
   const d = D[k],
     n = nations[c],
-    dep = n.early === k ? n.requires : (branches[c][k] ?? d.need);
+    dep = n.early === k ? n.requires : branches[c][k] ?? d.need;
   return [d.from, dep].filter(Boolean);
 }
 function routeTo(c, k) {

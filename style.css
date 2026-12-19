@@ -1403,7 +1403,7 @@ header span {
     --foot: 53px;
     --edge: 0px;
     grid-template-columns: 1fr;
-    grid-template-rows: var(--head) minmax(0, 1fr) var(--foot) var(--strip) clamp(86px, 12vh, 125px);
+    grid-template-rows: var(--head) minmax(0, 1fr) var(--foot) var(--strip) clamp(106px, 13vh, 137px);
     padding-top: env(safe-area-inset-top);
   }
   #topbar {
@@ -1862,4 +1862,132 @@ header span {
   #popup:has([data-a=restart]) .actions { gap:5px; margin-top:6px; }
   #popup:has([data-a=restart]) .actions button { min-height:36px; padding:4px 10px; }
   #popup:has([data-a=restart]) .big { min-height:37px; margin-top:7px; }
+}
+
+/* In battle the sixth tab lists troops already on the field. */
+#tabs [data-a="tab5"] {color:#87daf8;border-color:#467994}
+#tabs [data-a="tab5"].on {color:#b9edff;border-color:#70c8eb;background:linear-gradient(#24556c,#163240);box-shadow:inset 0 0 0 1px #72c9f041}
+#forces {
+  grid-area: 4 / 2 / -2 / 3;
+  min-height:0;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(150deg,#172731,#0c171e);
+  border-left:1px solid #465461;
+}
+#formationBar {display:flex;gap:4px;align-items:stretch;padding:5px;border-bottom:1px solid #3c525e}
+#formationBar button {font-size:12px; padding:0 6px; min-height:38px;letter-spacing:0}
+#formationBar #formationInfo {
+  flex:1; display:grid;
+  grid-template-columns:auto 1fr;
+  gap:1px 5px;min-width:0;
+  line-height:1.2;justify-items:start;
+  border:0;background:transparent;box-shadow:none;
+  text-align:left;padding:1px;color:#b4e7ff;
+}
+#formationInfo svg {grid-row:span 2;width:16px;height:16px}
+#formationInfo small {font-size:10px;color:#bfd4de;font-weight:500;}
+#roster {
+  min-height:0;min-width:0;flex:1;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;align-content:start;
+  gap:4px;padding:5px;
+  overflow:auto;touch-action:pan-y;overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#58758b #111f28;
+}
+#roster button {
+  flex-direction:column;
+  position:relative;
+  padding:3px 0 7px;
+  font-size:13px;
+  letter-spacing:0;
+  background:radial-gradient(ellipse at center 30%,#415565,#1c313e 70%,#13232b);
+  min-width:0;
+  gap:0; line-height:1.25;
+  touch-action:inherit;
+}
+#roster button.on {
+  color:#d5f6ff;border-color:#8fe5ff;
+  box-shadow:inset 0 0 0 1px #68d5fa74;
+  background:radial-gradient(ellipse at center 30%,#407697,#17475d 70%,#112e40);
+}
+#roster img {pointer-events:none;width:100%;object-fit:contain;height:clamp(40px,5.1vw,65px)}
+#roster i {
+  color:#e5f4fa;position:absolute;top:2px;right:3px;background:#08141dec;
+  padding:1px 4px;border-radius:2px;font: bold 11px var(--mono);
+}
+#roster button.on i {background:#8ee5fc;color:#0e2631}
+#roster small {
+  color:#adbfca;font:600 11px/1.45 system-ui;display:flex;gap:5px;
+}
+.landRange {color:#ffcc7e}
+.airRange {color:#87e7ff}
+#roster em {
+  height:3px;position:absolute;bottom:3px;left:6px;right:6px;
+  background:linear-gradient(to right,var(--hpColor) var(--hp),#0d151c var(--hp));
+}
+.noUnits {grid-column:1/-1;color:#b5c9d2;align-self:center;padding:12px;font-size:12px}
+#buildingMenu .flagRow {display:flex;gap:4px;margin-top:3px}
+#buildingMenu .flagRow button {flex:auto; color:#ffdb86;font-size:12px;padding:0 8px;min-height:35px;background:#1b2e38;}
+#buildingMenu .flagRow button[data-a=clearRally] { color:#dfe9f0;flex:0 1 auto }
+.card .aaTag {
+  position:absolute;z-index:1;bottom:calc(2.7em + 4px);right:2px;
+  background:#0b1d26e6; color:#9cebff;
+  font:600 10px/1.3 system-ui; padding:0 3px;border-radius:2px;pointer-events:none;
+}
+.card.locked .aaTag {opacity:.75}
+.card > i {z-index:3}
+#orders button[data-a=hold].on {color:#aff5cc; background:#14442f; border-color:#66cf8c; box-shadow:none}
+@media (orientation:landscape) and (max-height:535px) {
+  #formationBar {flex-wrap:wrap;gap:3px;padding:3px}
+  #formationBar #formationInfo {flex-basis:100%;display:flex;align-items:center;justify-content:flex-start;min-height:25px}
+  #formationBar button {min-height:30px;flex:auto}
+  #roster {padding:3px;gap:3px}
+  #roster small {font-size:9px;gap:2px}
+  #roster button {font-size:11px}
+  #roster img{height:31px}
+  #buildingMenu .flagRow button {min-height:30px}
+}
+@media (orientation:portrait) {
+  #forces {grid-area:5 / 1 / 6 / 2; border:0}
+  #formationBar {padding:0 6px;border:0;gap:4px}
+  #formationBar button {min-height:31px;min-width:49px}
+  #formationBar #formationInfo {display:flex;justify-content:flex-start;gap:7px}
+  #formationInfo small {font-size:11px}
+  #roster {
+    grid-template-columns:none;grid-auto-rows:100%;grid-auto-flow:column;
+    grid-auto-columns:clamp(85px,24vw,124px);
+    padding:3px 6px 4px;touch-action:pan-x;scrollbar-width:none;
+  }
+  #roster button {font-size:12px;padding:1px 0 6px}
+  #roster img {height:calc(100% - 31px);min-height:0}
+  #roster small {font-size:10px}
+  #roster i {font-size:10px;right:2px}
+  #roster em {bottom:2px}
+
+  #orders button { min-width:42px; }
+  #tabs {gap:2px;}
+  #tabs button {gap:1px;letter-spacing:0;}
+}
+@media (orientation:portrait) and (max-width:365px){
+  #orders button { min-width:38px; }
+  #tabs button { font-size:11px; }
+  #tabs .icon {width:13px}
+}
+#tabs button {min-width:0}
+#tabs .icon {pointer-events:none;}
+#roster {scroll-snap-type:y proximity}
+#roster button {scroll-snap-align:start}
+@media (orientation:portrait) {
+  #roster {scroll-snap-type:x proximity}
+  #orders button { min-width: max(38px, calc((100% - 24px) / 9));padding-inline:3px }
+  #orders {scroll-snap-type:x proximity}
+  #orders button {scroll-snap-align:start}
+}
+@media (orientation: landscape) and (max-width:710px) {
+  #tabs {gap:1px; padding-inline:1px}
+  #tabs button {font-size:10px}
+  #formationBar #formationInfo {gap:3px;font-size:11px}
 }

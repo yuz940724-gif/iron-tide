@@ -126,7 +126,7 @@ function boot() {
   $('levels').innerHTML = diffNames.map((n, i) => btn('diff' + i, n)).join('');
   $('sizes').innerHTML = ['1 对 1', '三国混战', '四国混战'].map((n, i) => btn('size' + (i + 2), n)).join('');
   $('tabs').innerHTML = tabs
-    .map((n, i) => btn('tab' + i, n, ['build', 'shield', 'infantry', 'armor', 'sea'][i]))
+    .map((n, i) => btn('tab' + i, n, ['build', 'shield', 'infantry', 'armor', 'sea', 'troop'][i]))
     .join('');
   sounds();
   lobby();
@@ -171,13 +171,14 @@ function eventFX(type, a) {
   if (type === 'build') particles('dust', { ...a, size: D[a.k].size * 0.65 }, 18);
   if (type === 'fire') {
     let d = D[a.k];
-    sfx.play(d.damage < 40 ? 'light' : 'heavy', 0.76, pan, distance);
-    let reach = d.b ? 34 : d.size * 0.52;
+    const rapid = a.k === 'flak' || a.k === 'flakcar';
+    sfx.play(rapid || d.damage < 40 ? 'light' : 'heavy', rapid ? 0.49 : 0.76, pan, distance);
+    let reach = a.k === 'sam' ? 23 : d.b ? 34 : d.size * 0.52;
     particles('boom', {
       x: a.x + Math.cos(a.dir) * reach,
       y: a.y + Math.sin(a.dir) * reach,
-      z: d.air ? 71 : d.b ? 33 : 18,
-      size: d.damage < 40 ? 7 : 14,
+      z: a.k === 'sam' ? 66 : d.air ? 71 : d.b ? 33 : 18,
+      size: rapid || d.damage < 40 ? 7 : 14,
       life: 0.13,
     });
   }
@@ -238,7 +239,9 @@ async function start(saved = null, chosen = null) {
     shake = 0;
     pace = saved?.pace || 0;
     pending = null;
-    enemyCursor = buildingId = 0;
+    enemyCursor = buildingId = lastUnit = 0;
+    lastRoster = '';
+    adding = false;
     previous = '';
     quickReset();
     resize();
@@ -454,7 +457,16 @@ function help() {
   popup(
     'help',
     '作战手册',
-    '<p><b>胜利目标</b>　每国一辆基地车、10,000 资金。蓝色是你，从左下角出发。三国和四国混战中各国独立作战，失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p><p><b>建设</b>　开局直接点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览或合适的空地直接建成。长按或右键生产栏卡片可取消并退款。点兵营、车厂、机场或船坞，在建筑旁选择要生产的单位。点研究院直接选择科技。缺电会减慢生产，防御塔与支援停机。</p><p><b>经济</b>　精炼厂附带自动矿车。蓝晶矿采集更快。选工程师再点油井可获得额外收入，每秒 12。工程师会维修附近建筑。</p><p><b>手机</b>　单指拖地图，双指缩放。点选单位，再点地面移动或点敌军攻击。双击选同类，点框选后拖动多选。点「推进」再点目的地，沿途自动迎战。直接点敌方总部会集中攻击总部，可能遭遇侧击。可拖动小地图，点准星依次查看各国基地。</p><p><b>电脑</b>　左键框选，右键下令。滚轮缩放，中键拖动或 WASD 移动视角。空格回基地，Q 全军，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p><p><b>陆海空</b>　车辆经桥过河，船坞在己方近岸建造。舰艇可点射岸上目标。防空阵列只对空。建雷达后可定点侦察，建研究院后可升级国家科技。</p><p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
+    '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
+      '<p><b>建设</b>　点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览建成。长按或右键点生产栏卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p>' +
+      '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
+      '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
+      '<p><b>交战</b>　点空地自动沿路迎战，打完继续前进。点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
+      '<p><b>经济与科技</b>　精炼厂附带矿车，蓝晶矿采集更快。选工程师点油井，每秒获得 12 资金，也可维修受损建筑。雷达可定点侦察，点研究院升级科技。</p>' +
+      '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
+      '<p><b>快捷键</b>　左键框选，Shift 加选，右键下令。Q 全军，E 本屏，R 集结，M 推进，F 强移，H 驻守，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p>' +
+      '<p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
       btn('back', '了解', 'ok', 'big gold')
   );
 }
@@ -513,7 +525,8 @@ function giveOrder(k, cancel = false) {
   if (q[0]?.k === k && d.b) {
     if (q[0].left === 0) openPlan(k);
     else announce('还需 ' + Math.ceil(q[0].left) + ' 秒 · 长按可退款');
-  } else if (run.enqueue(0, k, buildingId) && d.b) announce(d.name + '开始建造');
+  } else if (run.enqueue(0, k, picked().find((a) => a.s === 0 && a.k === d.from)?.id) && d.b)
+    announce(d.name + '开始建造');
   hud();
 }
 function clearMode() {
@@ -525,6 +538,9 @@ function clearMode() {
 function choose(people, pan = false) {
   clearMode();
   buildingId = 0;
+  if (people.some((a) => ownUnit(a) && a.k !== 'mcv')) tab = ARMY_TAB;
+  else adding = false;
+  $('tip').hidden = true;
   sel = new Set(people.map((a) => a.id));
   if (pan && people.length) panTo(people[0]);
   hud();
@@ -608,8 +624,9 @@ function hud() {
     }
     badge.className = job.left ? '' : 'ready';
   }
+  forcePanel(u);
   const cards = entries.filter((o) => o.tab === tab && (o.exclusive === undefined || o.exclusive === p.c));
-  const tk = tab + '-' + p.c;
+  const tk = tab + '-' + p.c + '-' + !!p.up[2];
   if (trayKey !== tk) {
     $('tray').innerHTML = cards
       .map(
@@ -620,7 +637,9 @@ function hud() {
           o.name +
           '"><em hidden></em><img alt="" draggable="false" src="' +
           portrait(o.id) +
-          '"><b>' +
+          '">' +
+          (o.aa ? '<label class="aaTag">空 ' + weaponRange(p, o.id, true) + '</label>' : '') +
+          '<b>' +
           o.name +
           '</b><span></span><i hidden></i>' +
           icon('lock') +
@@ -682,23 +701,34 @@ function hud() {
       '</small></div>'
   );
   let hints = {
-    place: '点绿色预览建造 · 拖动可调整位置',
+    place:
+      plan && D[plan.k].damage
+        ? p.out < p.use - D[plan.k].power
+          ? '<span style="color:#ffa382">建造后将缺电，防御停机</span>'
+          : rangeCaption(p, plan.k) + ' · 拖动调整，点绿色预览建造'
+        : '点绿色预览建造 · 拖动可调整位置',
     box: '拖动框选部队',
-    march: '点目的地，沿途自动迎战',
+    march: '点战场或小地图推进，沿途迎战',
+    move: '点战场或小地图强制移动，途中不开火',
     scan: '点选区域进行侦察',
     nuke: '点选导弹落点',
-    rally: '点地图设定生产集结点',
+    rally: '点战场或小地图设置集结点',
     sell: '再点一次确认回收',
     attack: '请选择进攻目标',
   };
-  $('modeHint').hidden = !mode;
-  put('modeHint', hints[mode] || '');
-  let key = [mode, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(',');
+  $('modeHint').hidden = !mode && !held?.longPress;
+  put('modeHint', held?.longPress ? '拖动框选，松开选中' : hints[mode] || '');
+  const soldiers = u.filter((v) => v.s === 0 && isArmy(v));
+  const holding = soldiers.length && soldiers.every((v) => v.hold);
+  let key = [mode, holding, !!a?.rally, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(
+    ','
+  );
   if (key !== hudKey) {
     const orders = $('orders');
     let html = '';
     if (mode) {
       if (mode === 'place') html += btn('place', '确认建造', 'ok', 'confirm') + btn('refund', '退款', 'sell');
+      if (mode === 'rally' && a?.rally) html += btn('clearRally', '清除集结点', 'flag');
       if (mode === 'sell') html += btn('sellYes', '确认回收', 'sell', 'danger');
       html += btn('cancel', '取消', 'close');
     } else {
@@ -706,18 +736,22 @@ function hud() {
       if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
       if (a && d.b && a.s === 0) {
         if (a.k === 'lab') html += btn('research', '研究', 'tree', 'primary');
-        if (['barracks', 'factory', 'dock', 'airfield'].includes(a.k)) html += btn('rally', '集结点', 'flag');
+        if (producer(a)) html += btn('rally', a.rally ? '改集结点' : '集结点', 'flag', 'primary');
         if (d.price)
           html +=
             btn('repair', a.repair ? '停修' : '维修', 'repair', a.repair ? 'on' : '') +
             btn('sell', '回收', 'sell');
       }
-      if (a && !d.b && a.s === 0 && !u.some((m) => m.k === 'mcv'))
-        html += btn('march', '推进', 'target', 'primary') + btn('stop', '停止', 'stop');
+      if (soldiers.length)
+        html +=
+          btn('march', '推进', 'target', 'primary') +
+          btn('move', '强移', 'forward') +
+          btn('hold', '驻守', 'shield', holding ? 'on' : '');
+      if (ownUnit(a) && a.k !== 'mcv') html += btn('stop', '停止', 'stop');
       html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
+      if (a) html += btn('deselect', '取消', 'close');
       if (a && a.s === 0 && !d.b) html += btn('assign', '编队', 'rank');
       if (group.length) html += btn('recall', '选队', 'flag');
-      if (a) html += btn('deselect', '取消', 'close');
     }
     orders.innerHTML = html;
     orders.scrollLeft = 0;
@@ -861,6 +895,7 @@ function go(a) {
     u = units[0];
   if (a.startsWith('tab')) {
     tab = Number(a.at(-1));
+    if (tab !== ARMY_TAB) adding = false;
     buildingId = 0;
     clearMode();
     $('tip').hidden = true;
@@ -871,7 +906,7 @@ function go(a) {
         break;
       case 'home':
         panTo(base());
-        if (base()) choose([base()]);
+        if (base() && !units.some(ownUnit)) choose([base()]);
         break;
       case 'ping': {
         for (let i = 1; i < run.p.length; i++) {
@@ -895,7 +930,33 @@ function go(a) {
           break;
         }
         choose(soldiers);
-        announce('全军已选中 · 点推进后选择目的地');
+        announce('已选 ' + soldiers.length + ' · 点地面推进，点敌军集火', null, 1.5);
+        break;
+      }
+      case 'screen': {
+        const visibleArmy = run.a.filter((v) => ownUnit(v) && isArmy(v) && onScreen(v));
+        if (visibleArmy.length) selectTroops(visibleArmy, adding);
+        else announce('当前画面没有我方战斗部队');
+        break;
+      }
+      case 'multi':
+        adding = !adding;
+        if (adding) announce('点单位或兵种卡片加选，再点移出', null, 1.7);
+        break;
+      case 'locate':
+        locateSquad();
+        break;
+      case 'clearRally':
+        if (run.setRally(u, null)) announce('新部队将留在建筑附近');
+        clearMode();
+        break;
+      case 'hold': {
+        const combatants = units.filter((v) => ownUnit(v) && isArmy(v));
+        if (!combatants.length) break;
+        const active = combatants.every((v) => v.hold);
+        run.command(combatants, cam, active ? 'stop' : 'hold');
+        announce(active ? '解除驻守 · 恢复警戒' : '原地驻守 · 只打射程内的敌人', null, 1.6);
+        clearMode();
         break;
       }
       case 'select':
@@ -959,8 +1020,11 @@ function go(a) {
       case 'nuke':
       case 'sell':
       case 'march':
+      case 'move':
       case 'box':
       case 'rally':
+        if (a === 'rally' && !producer(u)) break;
+        if (['move', 'march'].includes(a) && !units.some(ownUnit)) break;
         ability(a);
         break;
     }
