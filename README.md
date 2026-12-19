@@ -24,6 +24,16 @@
 - 「全军」和「本屏」包含军医。混编时军医留在步兵后方，跟随步兵推进和集火。多名军医会分开照顾伤员，同一人每秒最多接受一次治疗。
 - 电脑在首波出兵后才会考虑训练军医，正常支付费用，占用兵营队列、部队名额和出兵名额。
 
+## 装甲维修车
+
+四国战车工厂的第四张卡片可生产装甲维修车。每辆 650 资金，正常供电时基础生产时间 9 秒。车顶的黄色吊臂和紫色扳手标记用于识别维修车。
+
+- 单选维修车再点己方车辆，车辆完好时也能指定跟随。维修车会跟着目标移动，优先修复指定车辆，目标完好时也会照顾身边其他车辆。点「停止」取消跟随，恢复就近维修。
+- 单独待命时自动寻找 400 范围内的受损车辆，维修后归位。紫圈为 210 的维修半径，每秒最多恢复 24 点耐久。多辆维修车会分头工作，同一目标的维修速度不会叠加。「驻守」只在原地维修，「强移」途中暂停维修。
+- 可维修坦克、重坦、防空车、侦察车、自行炮、火箭车、矿车、其他维修车和未展开的基地车。不能自修，不能修理建筑、步兵、舰船或飞机。
+- 「全军」包含维修车。和战车一起点地推进或点敌人集火时，维修车会随队支援，交火时在地形允许的情况下挪到坦克背敌的一侧。
+- 新兵难度的电脑不造维修车。标准和精锐的电脑在首波出兵后、有坦克且基地附近有至少三辆作战车辆时，才会考虑用正常资金和工厂队列生产一辆。维修车计入战斗部队和出兵名额。
+
 ## 选兵与防空
 
 点单位或头顶的名字即可选中。双击选中当前画面内的同类部队。「部队」页按兵种列出存活数量、生命条和射程。点卡片选全地图同类，再点定位。要把坦克和防空车编在一起，先选坦克，开启「加选」，再点防空车。再点一次该兵种可将其移出选区。
@@ -134,6 +144,7 @@ node tests/tactics.cjs
 node tests/capture.cjs
 node tests/formation.cjs
 node tests/medic.cjs
+node tests/repair.cjs
 node tests/crossing.cjs
 node tests/airdefense.cjs
 node tests/fighter.cjs
@@ -154,6 +165,8 @@ node tests/commands.cjs IronTide.html
 node tests/fieldorders.cjs IronTide.html
 node tests/medic-ui.cjs IronTide.html
 node tests/medicmarks.cjs IronTide.html
+node tests/repair-ui.cjs IronTide.html
+node tests/repairmarks.cjs IronTide.html
 node tests/overview.cjs IronTide.html
 node tests/capture.cjs IronTide.html
 node tests/income.cjs IronTide.html

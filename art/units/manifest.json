@@ -263,6 +263,28 @@
     "y": 98,
     "file": "fighter.webp"
   },
+  "repairvan0": {
+    "w": 198,
+    "h": 146,
+    "ax": 72,
+    "ay": 98,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 0,
+    "file": "repairvan.webp"
+  },
+  "repairvan1": {
+    "w": 198,
+    "h": 146,
+    "ax": 72,
+    "ay": 98,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 146,
+    "file": "repairvan.webp"
+  },
   "boat0": {
     "w": 170,
     "h": 108,

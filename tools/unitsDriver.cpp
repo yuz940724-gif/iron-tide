@@ -5,6 +5,7 @@ extern "C" void draw(const char* name,int teamId,int angle,int ss,int width,int 
  if(id=="scout")scout();
  if(id=="miner"||id=="minerfull")miner(id=="minerfull");
  if(id=="flakcar")flakcar();
+ if(id=="repairvan")repairvan();
  if(id=="mcv")mcv();
  if(id=="siege")siege();
  if(id=="volley")volley();

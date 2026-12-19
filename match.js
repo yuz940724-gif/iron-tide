@@ -669,7 +669,7 @@ class Match {
       const pace = Math.min(...group.map((a) => D[a.k].speed));
       const local = t === 0 && group.every((a) => Math.hypot(a.x - centerX, a.y - centerY) < 780);
       const bridge = local && this.formationBridge({ x: centerX, y: centerY }, p);
-      const roles = { armor: [], flank: [], cover: [], medical: [], guns: [], support: [] };
+      const roles = { armor: [], flank: [], cover: [], medical: [], recovery: [], guns: [], support: [] };
       for (const a of group) roles[formationRole(a)].push(a);
       const gap = t ? Math.max(...group.map((a) => D[a.k].r * 2.7)) : 66;
       const mixed = Object.values(roles).filter((row) => row.length).length > 1;
@@ -684,7 +684,7 @@ class Match {
           for (const [i, a] of line.entries()) {
             places.push({
               a,
-              role,
+              role: role || formationRole(a),
               side: (i - (line.length - 1) / 2) * spacing,
               depth: front - Math.floor(offset / cols) * gap,
             });
@@ -721,10 +721,11 @@ class Match {
         row(roles.cover, 'cover', rear - (rear ? 18 : 0));
         rear -= Math.ceil(roles.cover.length / width) * gap + 18;
       }
-      if (roles.medical.length) {
-        // March behind the infantry, within reach of both flanks.
-        row(roles.medical, 'medical', rear);
-        rear -= Math.ceil(roles.medical.length / width) * gap;
+      const crews = [...roles.recovery, ...roles.medical];
+      if (crews.length) {
+        // One shared rank keeps both support types close to the front.
+        row(crews, null, rear);
+        rear -= Math.ceil(crews.length / width) * gap;
       }
       if (roles.guns.length) {
         row(roles.guns, 'guns', rear - (rear ? 64 : 0));
@@ -827,8 +828,8 @@ class Match {
   }
   command(units, p, mode = 'move', target = null) {
     if (mode === 'escort') {
-      if (!target || !D[target.k]?.inf || this.alive(target.id) !== target) return 0;
-      units = units.filter((a) => a.k === 'medic' && a.s === target.s && a !== target);
+      if (!target || this.alive(target.id) !== target) return 0;
+      units = units.filter((a) => canAssist(a, target));
     }
     if (mode === 'capture') {
       if (!target || !D[target.k]?.b || this.alive(target.id) !== target) return 0;
@@ -847,7 +848,6 @@ class Match {
     const focus = mode === 'attack' && target;
     const eligible = focus ? regular.filter((a) => this.canFire(a, focus)) : regular;
     const ground = eligible.filter((a) => !plane(a.k) && D[a.k].damage);
-    const infantry = ground.filter((a) => D[a.k].inf);
     const slots = (moving || focus) && eligible.length > 1 ? this.formation(eligible, focus || p, focus) : null;
     let count = 0;
     for (const a of list) {
@@ -859,8 +859,9 @@ class Match {
       }
       if (mode === 'patrol' || mode === 'return' || mode === 'bomb' || a.flight === 'stranded') continue;
       // Never charge harmlessly at an airborne target or drag a miner into a firefight.
-      const medic = a.k === 'medic';
-      const cover = medic && focus && infantry.length;
+      const support = isFieldSupport(a);
+      const escorts = support && focus ? ground.filter((u) => canAssist(a, u)) : null;
+      const cover = escorts?.length;
       if (mode === 'attack' && !cover && (!target || !this.canFire(a, target))) continue;
       if (mode === 'mine' && a.k !== 'miner') continue;
       if (mode === 'hold' && !isArmy(a)) continue;
@@ -872,17 +873,19 @@ class Match {
       a.regroupUntil = 0;
       a.order = null;
       a.victim = 0;
-      if (medic) {
+      if (support) {
         a.patient = a.tending = 0;
         a.healing = false;
       }
       a.route = [];
       delete a.goal;
       if (cover || mode === 'escort') {
-        // A medic never receives the enemy as a movement or attack target.
-        const lead = cover ? infantry.reduce((b, c) => (between(a, b) <= between(a, c) ? b : c)) : target;
+        // A focus order attaches support to allies, never to an enemy.
+        const lead = cover
+          ? escorts.reduce((b, c) => (this.escortRank(a, b) <= this.escortRank(a, c) ? b : c))
+          : target;
         a.order = { kind: 'escort', id: lead.id, x: lead.x, y: lead.y };
-        if (cover) a.order.squad = infantry.map((u) => u.id);
+        if (cover) a.order.squad = escorts.map((u) => u.id);
       } else if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
         a.ore = mode === 'mine' ? target.id : null;
         a.returning = mode === 'mine' ? a.cargo >= 480 : !!a.cargo;
@@ -895,7 +898,7 @@ class Match {
           id: target?.id,
         };
         if (dest.slot && mode !== 'move') a.order.slot = dest.slot;
-        if (medic && mode === 'march' && ground.length) a.order.squad = ground.map((u) => u.id);
+        if (support && mode === 'march' && ground.length) a.order.squad = ground.map((u) => u.id);
       }
     }
     return count;
@@ -1294,19 +1297,22 @@ class Match {
       } else this.walk(a, b, dt);
     } else a.order = null;
   }
-  // Each medic has one dose per second. A separate patient cooldown prevents
-  // stacking doses by selecting many medics or rapidly changing orders.
+  // Both ends have a cooldown. Changing orders or rotating crews cannot
+  // combine several repairs on one vehicle in the same second.
   treat(a, leader, roaming, squad) {
-    const d = D.medic;
+    const d = D[a.k];
     const reach = roaming ? d.aidRange : d.healRange;
     let patient = null,
       best = -Infinity;
     for (const b of this.a) {
-      if (b === a || b.s !== a.s || !D[b.k].inf || b.hp <= 0 || b.hp >= b.max) continue;
+      if (b.hp >= b.max || !canAssist(a, b)) continue;
       const distance = between(a, b);
       if (distance > reach ** 2 || (a.guard && between(a.guard, b) > reach ** 2)) continue;
       if (squad && distance > d.healRange ** 2 && !squad.includes(b.id)) continue;
-      if (b.caregiver && b.caregiver !== a.id && this.alive(b.caregiver)?.tending === b.id) continue;
+      if (b.caregiver && b.caregiver !== a.id) {
+        const other = this.alive(b.caregiver);
+        if (other?.tending === b.id && (other.patient === b.id || distance > d.healRange ** 2)) continue;
+      }
       if (!this.world.line(0, a, b)) continue;
       const score =
         (b === leader ? 3 : 0) +
@@ -1332,13 +1338,48 @@ class Match {
     patient.hp += amount;
     a.cool = 1;
     patient.aidAfter = this.time + 1;
-    this.notify('heal', { s: a.s, x: patient.x, y: patient.y, id: patient.id, medicId: a.id, amount });
+    this.notify('heal', { k: a.k, s: a.s, x: patient.x, y: patient.y, id: patient.id, medicId: a.id, amount });
   }
-  fieldMedic(a, dt) {
+  escortRank(a, b) {
+    // Stay with the tanks instead of trailing a nearer rear battery.
+    const priority = !canAssist(a, b) ? 2 : a.k === 'repairvan' && formationRole(b) !== 'armor' ? 1 : 0;
+    return between(a, b) + priority * D[a.k].aidRange ** 2;
+  }
+  screenedRepair(a, vehicle, gap, dt) {
+    // Stay on the side opposite incoming fire, even if the tank turns back.
+    // Only shift across clear ground. At a bridge, normal routing takes over.
+    if (!isVehicle(vehicle) || between(a, vehicle) > D[a.k].aidRange ** 2) return false;
+    const targetId = vehicle.order?.kind === 'attack' ? vehicle.order.id : vehicle.victim;
+    const dangerId = targetId || (this.time - vehicle.hit < 2 && vehicle.attacker);
+    if (!dangerId) return false;
+    const threat = this.alive(dangerId);
+    if (!threat || isFlying(threat) || !this.visible(threat, a.s)) return false;
+    const length = dist(vehicle, threat);
+    if (length < 1 || length > this.sight(vehicle) + D[threat.k].r) return false;
+    const rear = {
+      x: vehicle.x + ((vehicle.x - threat.x) * gap) / length,
+      y: vehicle.y + ((vehicle.y - threat.y) * gap) / length,
+    };
+    if (
+      rear.x < 25 ||
+      rear.y < 25 ||
+      rear.x > W - 25 ||
+      rear.y > H - 25 ||
+      !this.world.line(0, a, rear) ||
+      !this.world.line(0, rear, vehicle)
+    )
+      return false;
+    if (dist(a, rear) > 22) this.walk(a, rear, dt, 15);
+    return true;
+  }
+  fieldSupport(a, dt) {
+    const d = D[a.k];
     let o = a.order;
     let leader = o?.kind === 'escort' ? this.alive(o.id) : null;
+    // A deployed construction vehicle retains its ID but is now a building.
+    if (leader && !canAssist(a, leader)) leader = null;
     if (o?.squad && !leader) {
-      // If the line has stopped to fight, keep the medic with it. A support
+      // If the line has stopped to fight, keep the crews with it. A support
       // slot on the far side of the contact must not send them past the guns.
       let nearest = Infinity;
       let survivors = false;
@@ -1347,8 +1388,8 @@ class Match {
         survivors = true;
         if (o.kind === 'march' && !b.victim && this.time - b.fire > 1.8) continue;
         const distance = between(a, b);
-        const rank = distance + (D[b.k].inf ? 0 : D.medic.aidRange ** 2);
-        if (rank < nearest && (o.kind === 'escort' || distance < D.medic.aidRange ** 2)) {
+        const rank = this.escortRank(a, b);
+        if (rank < nearest && (o.kind === 'escort' || distance < d.aidRange ** 2)) {
           nearest = rank;
           leader = b;
         }
@@ -1374,7 +1415,8 @@ class Match {
     if (leader) {
       // Keep a buffer behind the escort. Heal nearby teammates while moving.
       const toward = approach || leader;
-      const gap = supporting && D[toward.k].inf ? 90 : 130;
+      const gap = a.k === 'repairvan' ? 142 : supporting && D[toward.k].inf ? 90 : 130;
+      if (a.k === 'repairvan' && this.screenedRepair(a, toward, gap, dt)) return;
       if (dist(a, toward) > gap) this.walk(a, toward, dt, gap - 4);
       else if (!supporting && !this.world.line(0, a, leader)) this.walk(a, leader, dt, 28);
       return;
@@ -1389,7 +1431,7 @@ class Match {
     }
     if (approach) {
       a.guard ??= { x: a.x, y: a.y };
-      this.walk(a, approach, dt, D.medic.healRange - 4);
+      this.walk(a, approach, dt, d.healRange - 4);
     } else if (!a.healing && a.guard && this.walk(a, a.guard, dt, 14)) {
       a.guard = null;
       a.route = [];
@@ -1638,7 +1680,7 @@ class Match {
       }
       return;
     }
-    if (a.k === 'medic') return this.fieldMedic(a, dt);
+    if (d.healRange) return this.fieldSupport(a, dt);
     let target = o?.kind === 'attack' ? this.alive(o.id) : null;
     if (a.defending && target) {
       const home = this.own(a.s, 'hq')[0];
@@ -1893,6 +1935,17 @@ class Match {
       // and aircraft orders must not skip another country's specialty.
       const armor = [n.special, 'tank', 'flakcar', n.special, 'siege', 'tank'];
       const vehicle = armor[(ai.motor || 0) % armor.length];
+      // Use a regular factory slot, after the first wave, for an existing armored force.
+      // Reserve enough to replace a tank and don't divert the last factory
+      // order into a support vehicle once the mines have run dry.
+      // Beginner commanders keep their smaller combat budget for fighting units.
+      const recovery =
+        diff > 0 &&
+        ai.n > 0 &&
+        !p.owned.repairvan &&
+        (p.owned.tank || p.owned.heavy) &&
+        p.money >= costs(c, 'repairvan') + costs(c, 'tank') &&
+        army.filter((a) => isVehicle(a) && D[a.k].damage && dist(a, hq) < 1250).length >= 3;
       let support = D[n.special].tab === 4 ? n.special : 'heli';
       // Keep berths for bombers while the US research lab is under construction.
       if (c === 1 && !p.owned.lab) support = (p.owned.heli || 0) + (p.owned.fighter || 0) < 2 ? 'heli' : 'boat';
@@ -1910,7 +1963,7 @@ class Match {
         turn % 5 === 2 || (turn % 5 === 4 && (c === 1 || c === 3)) ? 4 : turn % 5 === 0 || engineer ? 2 : 3;
       const choices = {
         2: [infantry],
-        3: D[vehicle].tab === 3 ? [vehicle, 'tank'] : ['tank'],
+        3: recovery ? ['repairvan'] : D[vehicle].tab === 3 ? [vehicle, 'tank'] : ['tank'],
         4: support === 'boat' ? ['boat'] : [support, 'boat'],
       };
       for (const slot of new Set([priority, 3, 2, 4])) {
@@ -1919,7 +1972,7 @@ class Match {
           // A new paid engineer is needed after entry. Space these orders
           // apart even if the previous engineer just reached a well.
           if (slot === 2 && engineer) ai.engineerAfter = this.time + 90;
-          if (slot === 3) ai.motor = (ai.motor || 0) + 1;
+          if (slot === 3 && !recovery) ai.motor = (ai.motor || 0) + 1;
           break;
         }
       }
@@ -1971,7 +2024,7 @@ class Match {
     const available = army.filter(
       (a) => a.hp > 0 && a.flight !== 'stranded' && !a.defending && (!a.order || dist(a, hq) < 1250)
     );
-    const ground = available.filter((a) => !D[a.k].air && !D[a.k].water && a.k !== 'medic');
+    const ground = available.filter((a) => !D[a.k].air && !D[a.k].water && !isFieldSupport(a));
     const aircraft = available.filter((a) => a.k === 'jet' && a.flight === 'ready');
     const helicopters = available.filter((a) => a.k === 'heli');
     const ships = available.filter((a) => D[a.k].water);
@@ -1985,6 +2038,9 @@ class Match {
     const medic = available.find((a) => a.k === 'medic');
     if (stage && medic && group.some((a) => D[a.k].inf) && group.length + wing.length + fleet.length < limit)
       group.push(medic);
+    const van = available.find((a) => a.k === 'repairvan');
+    if (stage && van && group.some(isVehicle) && group.length + wing.length + fleet.length < limit)
+      group.push(van);
     const size = group.length + wing.length + fleet.length;
     if (!size) {
       ai.wave = this.time + 8;

@@ -11,6 +11,7 @@ function onScreen(a) {
   return pt.x >= 0 && pt.x < vw && pt.y >= 0 && pt.y < vh;
 }
 function weaponText(p, k, compact = false) {
+  if (k === 'repairvan') return '维修半径 ' + D[k].healRange + ' · 每秒 +' + D[k].healAmount;
   if (k === 'medic') return '治疗半径 ' + D.medic.healRange + ' · 每秒 +' + D.medic.healAmount;
   if (k === 'jet') return '爆炸半径 ' + D.jet.splash;
   const ground = weaponRange(p, k),
@@ -20,6 +21,7 @@ function weaponText(p, k, compact = false) {
     .join(' ');
 }
 function rangeCaption(p, k) {
+  if (k === 'repairvan') return '<span style="color:#e2b4ff">维修 +' + D[k].healAmount + '/秒</span>';
   if (k === 'medic') return '<span style="color:#84ffbc">治疗 +' + D.medic.healAmount + '/秒</span>';
   if (k === 'jet') return '定点轰炸';
   const g = weaponRange(p, k),
@@ -37,15 +39,16 @@ function flightStatus(a) {
 }
 function unitState(a) {
   if (isFixedWing(a) || a.flight === 'stranded') return flightLabels[a.flight];
-  if (a.k === 'medic') {
-    if (a.healing) return '救治中';
-    if (a.hold) return '驻守救护';
+  if (isFieldSupport(a)) {
+    const repair = a.k === 'repairvan';
+    if (a.healing) return repair ? '维修中' : '救治中';
+    if (a.hold) return repair ? '驻守维修' : '驻守救护';
     if (a.order?.kind === 'escort') {
       const lead = run.alive(a.order.id);
       if (lead) return '跟随' + shortUnitName(lead.k);
     }
-    if (a.tending) return '前往救治';
-    if (!a.order) return a.guard ? '归位' : '自动救护';
+    if (a.tending) return repair ? '前往维修' : '前往救治';
+    if (!a.order) return a.guard ? '归位' : repair ? '自动维修' : '自动救护';
   }
   if (a.hold) return '驻守';
   if (a.healing) return '维修';

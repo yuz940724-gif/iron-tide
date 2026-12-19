@@ -99,7 +99,18 @@ building(
   '每座附送一辆自动采矿车。矿车将货物送回最近的精炼厂。'
 );
 building('barracks', '野战兵营', 0, 126, 1050, 550, 7, -20, 'power', '训练步兵、火箭兵与可夺取油井的工程师。');
-building('factory', '战车工厂', 0, 172, 1850, 1450, 14, -55, 'refinery', '生产侦察车、主战坦克和机动防空车。');
+building(
+  'factory',
+  '战车工厂',
+  0,
+  172,
+  1850,
+  1450,
+  14,
+  -55,
+  'refinery',
+  '生产侦察车、主战坦克、机动防空车和装甲维修车。'
+);
 building('radar', '远程雷达', 0, 108, 970, 900, 11, -35, 'factory', '大幅扩大视野，解锁定点侦察和后续科技。', {
   sight: 1040,
 });
@@ -357,6 +368,23 @@ unit(
   { aa: 1, airRange: 530, airDamage: 42 }
 );
 unit(
+  'repairvan',
+  '装甲维修车',
+  3,
+  57,
+  420,
+  650,
+  9,
+  'factory',
+  '',
+  156,
+  0,
+  0,
+  0,
+  '跟随装甲部队，每秒为一辆己方地面车辆恢复最多 24 点耐久。点车辆可指定跟随，不能自修，同一目标的维修效果不叠加。',
+  { healRange: 210, aidRange: 400, healAmount: 24 }
+);
+unit(
   'miner',
   '重载采矿车',
   3,
@@ -557,6 +585,7 @@ const unitNames = {
   scout: '侦察车',
   tank: '坦克',
   flakcar: '防空车',
+  repairvan: '维修车',
   miner: '矿车',
   siege: '自行炮',
   heavy: '重坦',
@@ -640,17 +669,23 @@ const entries = Object.values(D);
 const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c === 3 && D[k].water) ? 0.8 : 1));
 // Support troops share selection, order and population rules with the army.
 // Weapon eligibility still depends on damage, never on membership alone.
-const isArmy = (a) => !D[a.k].b && (D[a.k].damage > 0 || a.k === 'medic');
+const isFieldSupport = (a) => !!D[a.k].healRange;
+const isVehicle = (a) => D[a.k].tab === 3 && !D[a.k].b;
+const canAssist = (a, b) =>
+  a !== b && a.s === b.s && b.hp > 0 && (a.k === 'medic' ? !!D[b.k].inf : a.k === 'repairvan' && isVehicle(b));
+const isArmy = (a) => !D[a.k].b && (D[a.k].damage > 0 || isFieldSupport(a));
 const FORMATION_ROLES = {
   armor: ['装甲前排', '#ffc468'],
   flank: ['两翼', '#9bf3ae'],
   cover: ['中排掩护', '#78dcff'],
   medical: ['战地救护', '#74ffaf'],
+  recovery: ['随队维修', '#e2b4ff'],
   guns: ['后排火力', '#d3acff'],
   support: ['后勤', '#cad4dc'],
 };
 function formationRole(a) {
   if (a.k === 'medic') return 'medical';
+  if (a.k === 'repairvan') return 'recovery';
   if (!isArmy(a)) return 'support';
   if (a.k === 'tank' || a.k === 'heavy') return 'armor';
   if (a.k === 'flakcar' || a.k === 'rocket') return 'cover';

@@ -21,6 +21,9 @@ const mask = document.createElement('canvas'),
   fog = mask.getContext('2d');
 const teamColors = ['#43caff', '#ff6855', '#ffb433', '#cd92ff', '#c7d2d9'];
 const healColor = '#68f7aa';
+const repairColor = FORMATION_ROLES.recovery[1];
+const repairTool = new Path2D(paths.repair);
+const aidColor = (k) => (k === 'repairvan' ? repairColor : healColor);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const bank = {},
   art = {},
@@ -42,7 +45,7 @@ const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
     : fetch(
-        p === 'art/units/manifest.json' ? p + '?v=8' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
+        p === 'art/units/manifest.json' ? p + '?v=9' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
       ).then((r) => {
         if (!r.ok) throw Error(p);
         return r.json();
@@ -623,7 +626,7 @@ function drawActor(a) {
       circle(x + Math.cos(a.dir) * 25 + p * 8, y + Math.sin(a.dir) * 12 - 9 - p * 13, 2 - p, '#ffdd68');
     }
   }
-  if ((a.healing && a.k !== 'medic') || a.repair)
+  if ((a.healing && !isFieldSupport(a)) || a.repair)
     label(x - 26 / cam.z, y - up - (m.ay * scale) / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
@@ -713,7 +716,31 @@ function showHealing(a) {
   const now = performance.now(),
     previous = healingPulses.get(patient);
   if (previous && now - previous.at < 420) previous.amount += a.amount;
-  else healingPulses.set(patient, { at: now, amount: a.amount });
+  else healingPulses.set(patient, { at: now, amount: a.amount, repair: a.k === 'repairvan' });
+}
+// A brief welding burst stays on the vehicle as it drives. Paint before
+// labels so the spark never covers a name or changes its touch target.
+function weldingBurst(x, y, age) {
+  if (reducedMotion.matches || age >= 0.4) return;
+  const p = age / 0.4;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = 1 - p;
+  circle(0, 0, 5, '#cbacff88');
+  circle(0, 0, 2.5, '#f4ffff');
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#ffdc86';
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const angle = -2.82 + i * 0.75;
+    const reach = 3 + (10 + 3 * (i % 2)) * p;
+    const dx = Math.cos(angle),
+      dy = Math.sin(angle);
+    ctx.moveTo(dx * reach, dy * reach + 9 * p * p);
+    ctx.lineTo(dx * (reach + 4), dy * (reach + 4) + 9 * p * p);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 function drawUnitMarks(nearby) {
   unitMarks = [];
@@ -736,8 +763,10 @@ function drawUnitMarks(nearby) {
     const gain = healingPulses.get(a);
     if (gain && a.hp > 0 && a.s === 0) {
       const age = (now - gain.at) / 900;
-      if (age < 1) gains.push({ x, y, rise, hw, age, text: '+' + Math.ceil(gain.amount) });
-      else healingPulses.delete(a);
+      if (age < 1) {
+        if (gain.repair) weldingBurst(x - hw * 0.54, y - rise * 0.32, age);
+        gains.push({ x, y, rise, hw, age, repair: gain.repair, text: '+' + Math.ceil(gain.amount) });
+      } else healingPulses.delete(a);
     }
     const active = sel.has(a.id),
       detail = hover === a.id || (active && sel.size === 1);
@@ -772,7 +801,7 @@ function drawUnitMarks(nearby) {
     const rank = role && FORMATION_ROLES[role];
     const name = flight
       ? shortUnitName(a.k) + '·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
-      : detail && a.s === 0 && D[a.k].inf && isArmy(a)
+      : detail && a.s === 0 && ((D[a.k].inf && isArmy(a)) || isFieldSupport(a))
       ? shortUnitName(a.k) + '·' + unitState(a)
       : detail && rank
       ? shortUnitName(a.k) + '·' + rank[0]
@@ -780,8 +809,8 @@ function drawUnitMarks(nearby) {
       ? D[a.k].name
       : shortUnitName(a.k);
     const shield = a.s === 0 && a.hold,
-      medic = a.k === 'medic';
-    const icons = (shield ? 12 : 0) + (medic ? 12 : 0);
+      support = isFieldSupport(a);
+    const icons = (shield ? 12 : 0) + (support ? 12 : 0);
     const w = size * name.length + 10 + icons,
       h = size + 7;
     let left = clamp(x - Math.floor(w / 2), 2, vw - w - 2);
@@ -827,8 +856,8 @@ function drawUnitMarks(nearby) {
       color =
         flight && ['return', 'resupply', 'stranded'].includes(a.flight)
           ? '#ffcd64'
-          : medic && a.s === 0
-          ? healColor
+          : support && a.s === 0
+          ? aidColor(a.k)
           : rank
           ? rank[1]
           : active && a.s === 0
@@ -870,13 +899,20 @@ function drawUnitMarks(nearby) {
       ctx.lineTo(left + 5, top + 11);
       ctx.fill();
     }
-    if (medic) {
+    if (support) {
       const cx = left + (shield ? 21 : 9),
         cy = top + Math.floor(h / 2);
       ctx.save();
-      ctx.fillStyle = highlight ? '#06452c' : healColor;
-      ctx.fillRect(cx - 5, cy - 2, 10, 4);
-      ctx.fillRect(cx - 2, cy - 5, 4, 10);
+      if (a.k === 'repairvan') {
+        ctx.translate(cx - 6, cy - 6);
+        ctx.scale(0.55, 0.55);
+        ctx.fillStyle = highlight ? '#2e113e' : repairColor;
+        ctx.fill(repairTool);
+      } else {
+        ctx.fillStyle = highlight ? '#06452c' : healColor;
+        ctx.fillRect(cx - 5, cy - 2, 10, 4);
+        ctx.fillRect(cx - 2, cy - 5, 4, 10);
+      }
       ctx.restore();
     }
     ctx.font = 'bold ' + size + 'px system-ui,sans-serif';
@@ -903,7 +939,7 @@ function drawHealing({ gains, bodies }) {
   ctx.textBaseline = 'middle';
   ctx.font = '800 13px system-ui,sans-serif';
   const travel = reducedMotion.matches ? 0 : 14;
-  for (const { x, y, rise, hw, age, text } of gains) {
+  for (const { x, y, rise, hw, age, text, repair } of gains) {
     const w = Math.ceil(ctx.measureText(text).width / 2) + 5;
     const bar = y - rise;
     const offset = Math.max(hw, 14) + w + 4;
@@ -925,11 +961,11 @@ function drawHealing({ gains, bodies }) {
       blocked.push({ x: left, y: top, w: w * 2, h: bottom - top });
       const py = cy - travel * (1 - (1 - age) ** 2);
       ctx.globalAlpha = Math.min(1, (1 - age) * 4);
-      ctx.fillStyle = '#06271deb';
+      ctx.fillStyle = repair ? '#221234eb' : '#06271deb';
       ctx.beginPath();
       ctx.roundRect(left, py - 10, 2 * w, 20, 6);
       ctx.fill();
-      ctx.fillStyle = healColor;
+      ctx.fillStyle = repair ? repairColor : healColor;
       ctx.fillText(text, cx, py);
       break;
     }
@@ -1089,7 +1125,7 @@ function drawRanges(g, small = false) {
     const heal = D[a.k].healRange;
     const reach = heal ? (air ? 0 : heal) : weaponRange(p, a.k, air);
     if (!reach) return;
-    const color = heal ? healColor : offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
+    const color = heal ? aidColor(a.k) : offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
     g.beginPath();
     g.ellipse(a.x * scaleX, a.y * scaleY, reach * scaleX, reach * scaleY, 0, 0, Math.PI * 2);
     g.setLineDash(air ? [7 * line, 5 * line] : []);
@@ -1143,17 +1179,18 @@ function drawOrders() {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
       if (a.k === 'jet' || (a.k === 'fighter' && (isParked(a) || a.flight === 'return'))) continue;
       const order = a.flight === 'ferry' && a.patrol ? { ...a.patrol, kind: 'move' } : a.order;
-      // A medic's current patient can differ from their standing escort order.
+      // Support crews may also serve nearby units while on escort duty.
       // Mixed groups retain their main attack/march line, never a red line to a friend.
-      if (a.k === 'medic' && (a.patient || a.tending || order?.kind === 'escort')) {
+      if (isFieldSupport(a) && (a.patient || a.tending || order?.kind === 'escort')) {
         const patient = run.alive(a.patient || a.tending || order?.id);
         if (patient?.s === 0 && (sel.size === 1 || hover === a.id || (sel.size <= 4 && !sel.has(patient.id)))) {
           const from = project(a),
             to = project(patient);
-          routeLine(ctx, from.x, from.y, to.x, to.y, healColor);
+          const color = aidColor(a.k);
+          routeLine(ctx, from.x, from.y, to.x, to.y, color);
           const radius = Math.max(14, D[patient.k].size * actorScale(patient) * cam.z * 0.74);
           ctx.lineWidth = 2;
-          circle(to.x, to.y, radius, null, healColor, radius * 0.5);
+          circle(to.x, to.y, radius, null, color, radius * 0.5);
         }
         continue;
       }

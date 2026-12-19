@@ -155,17 +155,36 @@ function usePoint(loc, u, force = false, onPreview = false) {
     return;
   }
   const engineer = team.some((b) => b.k === 'engineer');
-  const medics = team.length && team.every((b) => b.k === 'medic');
-  if (!mode && medics && u?.s === 0 && D[u.k].inf && u.k !== 'medic' && !adding && !keys.has('Shift')) {
+  const support = team.length && team.every(isFieldSupport);
+  if (
+    !mode &&
+    support &&
+    u &&
+    !isFieldSupport(u) &&
+    team.some((b) => canAssist(b, u)) &&
+    !adding &&
+    !keys.has('Shift')
+  ) {
     if (run.command(team, u, 'escort', u)) {
-      marker(u, '#74ffaf');
-      announce('跟随' + shortUnitName(u.k) + ' · 优先救治，点停止解除', null, 1.8);
+      const repair = isVehicle(u);
+      marker(u, repair ? FORMATION_ROLES.recovery[1] : FORMATION_ROLES.medical[1]);
+      announce(
+        '跟随' + shortUnitName(u.k) + (repair ? ' · 优先维修' : ' · 优先救治') + '，点停止解除',
+        null,
+        1.8
+      );
       hud();
     }
     return;
   }
-  if (!mode && medics && u && ((u.s !== 0 && u.s !== NEUTRAL) || (force && !D[u.k].inf))) {
-    announce('军医只救治己方步兵 · 点地面可前往待命');
+  if (!mode && support && u && ((u.s !== 0 && u.s !== NEUTRAL) || force)) {
+    announce(
+      team.every((b) => b.k === 'repairvan')
+        ? '维修车只维修己方地面车辆 · 点地面可前往待命'
+        : team.every((b) => b.k === 'medic')
+        ? '军医只救治己方步兵 · 点地面可前往待命'
+        : '点己方步兵或地面车辆指定跟随'
+    );
     return;
   }
   if (!mode && engineer && u && (u.k === 'oil' ? u.s !== 0 : u.s === 0 && D[u.k].b && u.hp < u.max)) {
@@ -201,6 +220,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
     choose([u]);
     if (u.k === 'miner') announce('自动采矿中 · 可点矿脉指定目标');
     else if (u.k === 'medic') announce('自动救治附近伤员 · 点己方步兵跟随');
+    else if (u.k === 'repairvan') announce('自动维修附近车辆 · 点己方车辆跟随');
     else if (u.k === 'engineer') announce('点油井进驻，或点受损建筑维修');
     return;
   }

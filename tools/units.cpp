@@ -481,6 +481,67 @@ template<class F>void tilt(double x,double z,double rad,F body){
   auto& tri=tris[k];tri.a=tr(tri.a);tri.b=tr(tri.b);tri.c=tr(tri.c);
  }
 }
+// Six-wheel armored recovery truck. A short telescopic crane projects
+// over the towing winch, leaving the crew cab and tool chests exposed.
+void repairvan(){
+ const C yellow=rgb(0xffc024),amber=rgb(0xff780c);
+ slab(0,0,4.35,51.4,18.1,6.1,iron,.96,1.72);
+ wheels({-18.1,-5.6,17.5},25.3,5.88,5.56);
+ slab(0,0,10.45,52.1,25.3,3.4,blue,.84,1.65);
+ cab(16.1,0,11.61,18.3,22,12.1,blue);
+ headlights(25.61,8.78,14.3);
+ slab(25.62,0,8.2,2.24,22.4,2.74,steel,.41,1.2);
+ slab(26.6,0,9.04,.8,9.13,1.28,charcoal,.11);
+ hatch(13.5,0,23.69,3.71,dark);
+ slab(18.3,0,23.64,2.36,14.7,.82,rubber,.28);
+ for(double i:{-1.,1.}){
+  // Amber rotating beacons and recessed tool drawers.
+  cyl(18.3,i*6,24.4,1.67,2.23,amber*1.26);
+  cyl(18.3,i*6,26.6,1.33,.55,pale*1.3);
+  slab(5.17,i*10.18,6.82,7.98,3.44,2.37,steel,.39);
+  slab(-8.42,i*9.32,13.63,29.22,6.1,6.67,dark,.62);
+  for(int j=0;j<3;j++){
+   double x=1.16-9.52*j;
+   slab(x,i*9.78,14,9,5.94,6.41,j==1?iron:blue,.45);
+   slab(x,i*9.78,20.22,9.04,5.63,.44,j==1?silver:light,.17);
+   slab(x,i*12.82,17.47,4.6,.32,1.14,silver,.1);
+  }
+  // Rear drop legs, lamps and lifting rams.
+  cyl(-24.01,i*9.66,5.5,1.66,12.1,steel);
+  cyl(-24.01,i*9.66,10.31,2.07,5.55,yellow);
+  slab(-24.01,i*9.66,5.43,4.74,5.31,1.5,iron,.28);
+  slab(-26.02,i*7.02,11.01,.92,3.1,2.1,hot);
+  rod({-14.5,i*3.9,14.02},{-14.4,i*3.9,22.91},1.22,iron);
+  rod({-14.4,i*3.9,22.91},{-14.2,i*2.38,27.1},.83,silver);
+ }
+ slab(-26.1,0,6.84,2.47,21.1,2.46,yellow,.37);
+ for(int j=-2;j<=2;j++)rod({-27.42,4.*j-.7,7.13},{-27.42,4.*j+.7,8.91},.91,charcoal,5);
+ rod({-21,-5,16.1},{-21,5,16.1},2.88,rubber,12);
+ for(int j=-3;j<=3;j++)rod({-21,1.23*j,16.1},{-21,1.23*j+.9,16.1},3.13,steel,12);
+ cyl(-2,0,13.65,7.5,2.12,charcoal);
+ cyl(-2,0,15.74,6.57,1.23,steel);
+ slab(-2,0,16.82,12.66,11.22,8.34,yellow,1.13,1.2);
+ // Tilt around the trunnions, keeping the hoist cable vertical.
+ tilt(-2,23.7,-.37,[&](){
+  slab(-7,0,-3.18,20.27,7.36,6.36,yellow,.85);
+  slab(-17,0,-3.45,2.04,7.91,6.94,charcoal,.58);
+  slab(-23.72,0,-2.32,13.09,5.7,4.64,yellow,.36);
+  slab(-23.72,0,2.26,12.05,2.8,.53,pale,.13);
+  for(double i:{-1.,1.}){
+   rod({-9.98,i*3.84,-1.82},{-7.58,i*3.84,2.01},1.09,iron,5);
+   rod({-14.13,i*3.84,-1.82},{-11.73,i*3.84,2.01},1.09,iron,5);
+  }
+  rod({-30,-3.17,0},{-30,3.17,0},2.87,iron,12);
+  rod({-30,-3.47,0},{-30,3.47,0},1.54,yellow,10);
+ });
+ rod({-2,-6.02,23.7},{-2,6.02,23.7},2.82,iron,12);
+ rod({-2,-6.19,23.7},{-2,6.19,23.7},1.43,silver,10);
+ cyl(-32.4,0,25,.54,9.51,charcoal);
+ slab(-32.4,0,22.73,3.85,3.91,4.76,yellow,.71);
+ rod({-32.4,0,23.16},{-32.4,0,20.1},.89,iron);
+ rod({-32.4,0,20.1},{-30,0,19.38},.91,steel);
+ rod({-30,0,19.38},{-29.1,0,21.75},.91,steel,8,.42);
+}
 void volley(){
  slab(0,0,4.23,63.2,20,7.28,iron,.87);
  wheels({-24.5,-11.8,8.,21.91},28.,6.22,6.);
