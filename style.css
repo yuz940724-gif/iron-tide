@@ -1991,3 +1991,26 @@ header span {
   #tabs button {font-size:10px}
   #formationBar #formationInfo {gap:3px;font-size:11px}
 }
+
+/* Optional economy readout in pause and results. */
+.economy {
+  border-block: 1px solid #4e636c;
+  margin: 8px 0;
+  color: #d0e3ea;
+  font-size: 13px;
+}
+.economy summary { cursor:pointer; padding:10px 0; font-weight:650; color:#d7ecf4 }
+.economy summary small { float:right; color:#ffd583; font-size:12px }
+.economy table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.economy td, .economy th { text-align:right; padding:6px 2px; border-top:1px solid #40535e; white-space:nowrap }
+.economy th:first-child { text-align:left }
+.economy thead th { color:#9ebac7; font-weight:500 }
+#popup .economy p { font-size:12px; color:#b0c5ce; line-height:1.55; margin:6px 0 10px }
+@media (max-width:360px), (max-height:440px) {
+  .economy { font-size:11px; margin:4px 0 }
+  .economy summary { padding:7px 0 }
+  .economy summary small { font-size:11px }
+}
+@media (orientation:portrait) and (max-width:340px) {
+  #orders button { min-width:36px; }
+}

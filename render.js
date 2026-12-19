@@ -40,10 +40,12 @@ let terrain = null,
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
-    : fetch(p === 'art/structures/manifest.json' ? p + '?v=3' : p).then((r) => {
-        if (!r.ok) throw Error(p);
-        return r.json();
-      });
+    : fetch(['art/structures/manifest.json', 'art/units/manifest.json'].includes(p) ? p + '?v=4' : p).then(
+        (r) => {
+          if (!r.ok) throw Error(p);
+          return r.json();
+        }
+      );
 function bitmap(p) {
   if (!cache[p])
     cache[p] = new Promise((res, rej) => {
@@ -118,9 +120,29 @@ function unitArt(a) {
 function actorScale(a) {
   const d = D[a.k];
   if (d.inf) return clamp(1.08 / cam.z, 1, 1.55);
+  if (a.k === 'fighter') return clamp(0.64 / cam.z, 1, 1.25);
   if (!d.b && !d.air && !d.water && d.size <= 70) return clamp(0.8 / cam.z, 1, 1.23);
   return 1;
 }
+// Use the same elevation for artwork, labels, targeting and box selection.
+function flightHeight(a) {
+  if (!D[a.k].air) return 0;
+  const cruise = 52 + Math.sin(run.time * 3 + a.id) * 2;
+  if (a.k !== 'fighter') return cruise;
+  if (isParked(a)) return 3;
+  const climb = a.liftOff == null ? 1 : clamp((run.time - a.liftOff) / 0.6, 0, 1);
+  const phase = a.flight === 'return' ? Math.min(a.landing ?? 1, climb) : climb;
+  return 3 + (cruise - 3) * phase * phase * (3 - 2 * phase);
+}
+const flightLabels = {
+  patrol: '巡逻',
+  intercept: '拦截',
+  return: '返航',
+  resupply: '补给',
+  ready: '待命',
+  ferry: '转场',
+  stranded: '待建机场',
+};
 // Cache one directional strip on first use, rather than cloning both full
 // atlases. Comparing both original paint jobs preserves lights and metalwork.
 function paintStrip(m) {
@@ -304,6 +326,24 @@ function minimapMark(a, command) {
   const x = Math.round(a.x / 12),
     y = Math.round(a.y / 24),
     r = command ? 7 : D[a.k].b ? 5 : 3;
+  if (a.k === 'fighter' && a.s === 0 && sel.has(a.id) && !isParked(a)) {
+    mini.save();
+    mini.translate(x, y);
+    mini.rotate(Math.atan2(Math.sin(a.dir) / 2, Math.cos(a.dir)));
+    mini.beginPath();
+    mini.moveTo(12, 0);
+    mini.lineTo(-8, -7);
+    mini.lineTo(-4, 0);
+    mini.lineTo(-8, 7);
+    mini.closePath();
+    mini.fillStyle = a.flight === 'return' ? '#ffcd64' : '#b2fff4';
+    mini.strokeStyle = '#0a2032';
+    mini.lineWidth = 2.5;
+    mini.stroke();
+    mini.fill();
+    mini.restore();
+    return;
+  }
   mini.fillStyle = '#121719';
   mini.fillRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
   mini.fillStyle = teamColors[a.s];
@@ -417,10 +457,10 @@ function drawActor(a) {
     d = D[a.k],
     scale = actorScale(a),
     [m, f] = unitArt(a);
-  const up = d.air ? 52 + Math.sin(t * 3 + a.id) * 2 : 0;
+  const up = flightHeight(a);
   const focus = sel.has(a.id),
     selected = focus || hover === a.id;
-  if (d.air) circle(x + 7, y + 3, 32, '#11191c5b', null, 10);
+  if (d.air) circle(x + 1 + up * 0.115, y + 3, a.k === 'fighter' ? 24 * scale : 32, '#11191c5b', null, 10);
   if (d.water && a.moving) {
     ctx.strokeStyle = '#defaff88';
     ctx.lineWidth = 1.3;
@@ -442,12 +482,33 @@ function drawActor(a) {
     ctx.lineWidth = 2 / cam.z;
     if (d.b) diamond(x, y, d.size * 1.12, color + '32', color);
     else {
-      const r = Math.max(d.size * scale * 0.65, (sel.size > 4 ? 10 : 14) / cam.z);
+      const r = isParked(a) ? 35 : Math.max(d.size * scale * 0.65, (sel.size > 4 ? 10 : 14) / cam.z);
       ctx.lineWidth = 4 / cam.z;
       circle(x, y, r, color + '39', '#07181bd1', r * 0.52);
       ctx.lineWidth = (focus ? 2 : 1.5) / cam.z;
       circle(x, y, r, null, color, r * 0.52);
     }
+  }
+  if (a.k === 'fighter' && a.moving && !isParked(a) && !reducedMotion.matches) {
+    // Attach the exhaust to the nozzle of the actual quantized sprite frame.
+    const angle = (f / m.n) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(x, y - up - 6.5 * scale);
+    ctx.scale(scale, 0.5 * scale);
+    ctx.rotate(angle);
+    const length = ((a.flight === 'intercept' ? 48 : 26) + 3 * Math.sin(25 * t)) * clamp(up / 50, 0.1, 1);
+    const trail = ctx.createLinearGradient(-31, 0, -31 - length, 0);
+    trail.addColorStop(0, '#fff8bf');
+    trail.addColorStop(0.23, '#a1eaffad');
+    trail.addColorStop(1, '#72ceff00');
+    ctx.fillStyle = trail;
+    ctx.beginPath();
+    ctx.moveTo(-31, -3);
+    ctx.lineTo(-31 - length, -1);
+    ctx.lineTo(-31 - length, 1);
+    ctx.lineTo(-31, 3);
+    ctx.fill();
+    ctx.restore();
   }
   if (d.b && a.k !== 'oil' && t - a.birth < 0.75) {
     let p = clamp((t - a.birth) * 1.5, 0, 1);
@@ -507,10 +568,11 @@ function drawActor(a) {
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
   if (a.capture) label(x, y - 36 * scale, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
   if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
-    const ww = clamp(d.size * 0.68 * cam.z, 22, 89) / cam.z,
+    const ordnance = selected && a.k === 'fighter' && a.s === 0;
+    const ww = clamp(d.size * 0.68 * cam.z, ordnance ? 30 : 22, 89) / cam.z,
       h = 4 / cam.z,
       xx = x - ww / 2,
-      yy = y - up - (m.ay * scale) / m.scale - 5 / cam.z;
+      yy = y - up - (m.ay * scale) / m.scale - (ordnance ? 11 : 5) / cam.z;
     ctx.fillStyle = '#091218d9';
     ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
     ctx.fillStyle =
@@ -530,6 +592,22 @@ function drawActor(a) {
       ctx.globalAlpha = 1;
     }
     if (a.kills >= 2) label(xx - 7, yy + 4, a.kills >= 5 ? '★★' : '★', '#ffd253', 10);
+    if (ordnance) {
+      const bottom = yy + 6 / cam.z;
+      ctx.fillStyle = '#051821';
+      ctx.fillRect(xx - 1 / cam.z, bottom - 1 / cam.z, ww + 2 / cam.z, 5 / cam.z);
+      if (a.flight === 'resupply') {
+        ctx.fillStyle = '#ffcd64';
+        ctx.fillRect(xx, bottom, ww * clamp(1 - a.refill / FIGHTER_REFILL, 0, 1), 3 / cam.z);
+      } else {
+        const gap = 2 / cam.z,
+          width = (ww + gap) / FIGHTER_AMMO;
+        for (let i = 0; i < FIGHTER_AMMO; i++) {
+          ctx.fillStyle = i < a.ammo ? '#8aeaff' : '#4e6069';
+          ctx.fillRect(xx + width * i, bottom, width - gap, 3 / cam.z);
+        }
+      }
+    }
   }
 }
 function drawMapLabels(nearby) {
@@ -571,9 +649,10 @@ function drawUnitMarks(nearby) {
       p = project(a),
       scale = cam.z * actorScale(a);
     const x = Math.round(p.x),
-      y = Math.round(p.y - (d.air ? cam.z * 52 : 0));
+      y = Math.round(p.y - cam.z * flightHeight(a));
     const m = art[a.k + a.s];
-    const rise = (m.ay * scale) / m.scale;
+    const ordnance = a.k === 'fighter' && a.s === 0 && (sel.has(a.id) || hover === a.id);
+    const rise = (m.ay * scale) / m.scale + (ordnance ? 6 : 0);
     const hw = d.size * scale * 0.43;
     bodies.push({ x: x - hw, y: y - rise * 0.9, w: hw * 2, h: rise * 0.9 + hw / 2 });
     if (d.b || a.capture || (a.k === 'mcv' && a.s !== 0) || x < 0 || x > vw || y < 0 || y - rise > vh) continue;
@@ -605,7 +684,12 @@ function drawUnitMarks(nearby) {
   ctx.textBaseline = 'middle';
   for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
     const size = detail ? 12 : 11;
-    const name = detail ? D[a.k].name : shortUnitName(a.k);
+    const flight = a.k === 'fighter' && a.s === 0 && (active || detail) && flightLabels[a.flight];
+    const name = flight
+      ? '战斗机·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
+      : detail
+      ? D[a.k].name
+      : shortUnitName(a.k);
     const shield = a.s === 0 && a.hold;
     const w = size * name.length + 10 + (shield ? 12 : 0),
       h = size + 7;
@@ -649,7 +733,12 @@ function drawUnitMarks(nearby) {
         continue;
     }
     const team = teamColors[a.s],
-      color = active && a.s === 0 ? '#73ffe3' : team;
+      color =
+        flight && ['return', 'resupply', 'stranded'].includes(a.flight)
+          ? '#ffcd64'
+          : active && a.s === 0
+          ? '#73ffe3'
+          : team;
     const highlight = active || detail;
     const aboveUnit = top < y,
       startY = aboveUnit ? top + h : top,
@@ -693,16 +782,101 @@ function drawUnitMarks(nearby) {
   ctx.restore();
 }
 
+// A patrol belongs to the ground location, even when every fighter in the
+// squadron is away rearming. Draw it once per shared location on each map.
+function drawPatrols(g, small, fighters) {
+  const preview = mode === 'patrol' && patrolPreview;
+  const sx = small ? g.canvas.width / W : cam.z;
+  const sy = small ? g.canvas.height / H : cam.z / 2;
+  const point = small ? (a) => ({ x: a.x * sx, y: a.y * sy }) : project;
+  const centers = [],
+    returns = new Set();
+  g.save();
+  if (!small) g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (preview) centers.push(preview);
+  else
+    for (const a of fighters) {
+      if (a.patrol && centers.length < 4 && !centers.some((p) => between(p, a.patrol) < 25))
+        centers.push(a.patrol);
+      if (a.flight !== 'return' || returns.size >= 3 || returns.has(a.homeId)) continue;
+      const home = run.alive(a.homeId);
+      if (home?.k !== 'airfield' || home.s !== a.s) continue;
+      const p = point(a),
+        q = point(a.pad || home);
+      routeLine(g, p.x, p.y - (small ? 0 : flightHeight(a) * cam.z), q.x, q.y, '#ffcd64');
+      returns.add(a.homeId);
+    }
+  const rx = PATROL_RADIUS * sx,
+    ry = PATROL_RADIUS * sy;
+  for (const center of centers) {
+    const { x, y } = point(center);
+    g.save();
+    g.translate(x, y);
+    g.strokeStyle = '#09272bcc';
+    g.fillStyle = preview ? '#7fffa51d' : '#7fffa50c';
+    g.lineWidth = small ? 5 : 3.5;
+    g.beginPath();
+    g.ellipse(0, 0, rx, ry, 0, 0, 2 * Math.PI);
+    g.fill();
+    g.stroke();
+    g.strokeStyle = '#8affb5';
+    g.lineWidth = small ? 3 : 1.65;
+    g.stroke();
+    g.beginPath();
+    for (let i = 0; i < 4; i++) {
+      g.save();
+      g.rotate((i * Math.PI) / 2);
+      const r = i % 2 ? rx : ry;
+      g.moveTo(-5, -r - 4);
+      g.lineTo(6, -r);
+      g.lineTo(-5, -r + 4);
+      g.closePath();
+      g.restore();
+    }
+    g.strokeStyle = '#0c2520';
+    g.lineWidth = 1;
+    g.stroke();
+    g.fillStyle = '#8affb5';
+    g.fill();
+    // The center stays visible on phones when the perimeter is offscreen.
+    g.beginPath();
+    g.arc(0, 0, small ? 5 : 8, 0, 2 * Math.PI);
+    g.fillStyle = '#102a2bcc';
+    g.fill();
+    g.lineWidth = small ? 3 : 1.5;
+    g.strokeStyle = '#8affb5';
+    g.stroke();
+    if (!small) {
+      g.fillStyle = '#8affb5';
+      g.fillRect(-4, -1, 8, 2);
+      g.fillRect(-1, -4, 2, 8);
+      g.font = 'bold 11px system-ui,sans-serif';
+      g.lineJoin = 'round';
+      g.lineWidth = 3;
+      g.strokeStyle = '#061f25';
+      g.textAlign = 'center';
+      g.strokeText('巡逻区', 0, 23);
+      g.fillText('巡逻区', 0, 23);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
 // Range is measured on the ground, before the top-down projection halves y.
 // Never paint another commander's technology or hidden orders.
 function drawRanges(g, small = false) {
   if (!plan && !sel.size) return;
   const units = plan ? [] : visible.filter((a) => a.s === 0 && sel.has(a.id) && D[a.k].damage);
+  const fighters = units.filter((a) => a.k === 'fighter');
+  if (fighters.length) drawPatrols(g, small, fighters);
+  if (mode === 'patrol') return;
   const focus =
     plan ||
     units.find((a) => a.id === hover) ||
     (units.length <= 4 && units.every((a) => a.k === units[0].k) && units[0]);
   if (!focus || !D[focus.k].damage) return;
+  if (focus.k === 'fighter' && (isParked(focus) || !focus.ammo || focus.flight === 'return')) return;
   const p = run.p[0],
     d = D[focus.k];
   const offline = d.b && p.out < p.use - (plan ? d.power : 0);
@@ -740,6 +914,7 @@ function drawRanges(g, small = false) {
   g.restore();
 }
 function drawOrders() {
+  if (mode === 'patrol') return;
   const rally = rallyBuilding();
   ctx.save();
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -751,15 +926,16 @@ function drawOrders() {
     let lines = 0;
     for (const a of visible) {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
-      const order = a.order;
+      if (a.k === 'fighter' && (isParked(a) || a.flight === 'return')) continue;
+      const order = a.flight === 'ferry' && a.patrol ? { ...a.patrol, kind: 'move' } : a.order;
       const attack = order?.kind === 'attack',
-        auto = sel.size === 1 && a.victim && order?.kind !== 'move';
+        auto = (sel.size === 1 || a.flight === 'intercept') && a.victim && order?.kind !== 'move';
       const target = (attack || auto) && visible.find((b) => b.id === (attack ? order.id : a.victim));
-      if (!order && !target) continue;
+      if ((!order || order.kind === 'patrol') && !target) continue;
       const p = project(a),
         q = project(target || order);
-      p.y -= D[a.k].air ? 52 * cam.z : 0;
-      if (target && D[target.k].air) q.y -= 52 * cam.z;
+      p.y -= flightHeight(a) * cam.z;
+      if (target) q.y -= flightHeight(target) * cam.z;
       const color = attack || target ? '#ff8163' : order.kind === 'move' ? '#b5e4ff' : '#93ffbb';
       // Keep one representative line instead of a fan of crossing paths.
       if (!lines || (sel.size <= 3 && !attack)) {
@@ -801,7 +977,7 @@ function drawEffects() {
       label(b.x, b.y * 0.5, '导弹落点  ' + Math.ceil(b.duration - b.t), '#ffbea4', 16);
     }
     if (b.endZ > 60) {
-      const interceptor = b.k === 'sam';
+      const interceptor = b.k === 'sam' || b.k === 'fighter';
       const dx = b.x - b.sx,
         dy = (b.y - b.sy) * 0.5 + b.z - b.endZ;
       const tail = Math.min(p, (interceptor ? 82 : 36) / Math.max(1, Math.hypot(dx, dy)));

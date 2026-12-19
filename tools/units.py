@@ -18,6 +18,7 @@ art=base.parent/'art'/'units'
 kinds={'tank':(105,72,42,46),'heavy':(116,78,49,50)}
 kinds.update({'scout':(73,56,32,38),'miner':(110,78,47,53),'minerfull':(110,78,47,53),'siege':(124,94,48,64),'flakcar':(90,79,40,56),'mcv':(130,108,54,76)})
 kinds.update({'volley':(116,85,50,59),'jet':(108,77,54,48),'heli':(106,80,53,54)})
+kinds['fighter']=(90,72,45,44)
 kinds.update({'boat':(90,59,45,34),'frigate':(108,81,54,50),'ship':(128,94,64,58)})
 for prefix in ['rifle','rocket','engineer']:
     for step in ['','walkA','walkB']:kinds[prefix+step]=(66,49,23,35)
@@ -76,6 +77,9 @@ with tempfile.TemporaryDirectory() as tmp:
         pages=[]
         x=y=rh=0
         for key,tile in sorted(sheets.items(),key=lambda kv:-kv[1].width):
+            # Keep legacy unit pages byte-identical. The fighter has its
+            # own compact strip so cached atlases stay usable on phones.
+            if key.startswith('fighter'): continue
             if x+tile.width>4096:
                 y+=rh;x=rh=0
             if not pages or y+tile.height>2816:
@@ -85,8 +89,14 @@ with tempfile.TemporaryDirectory() as tmp:
             info[key].update({'x':x,'y':y,'file':f'u{len(pages)}.webp'})
             x+=tile.width
             rh=max(rh,tile.height)
-        for idx,pg in enumerate(pages):
-            name=f'u{idx+1}.webp'
+        textures={f'u{i+1}.webp':pg for i,pg in enumerate(pages)}
+        pair=[sheets['fighter'+str(i)] for i in (0,1)]
+        w,h=pair[0].size
+        layer=textures['fighter.webp']=Image.new('RGBA',(w,h*2))
+        for i,strip in enumerate(pair):
+            layer.paste(strip,(0,i*h))
+            info['fighter'+str(i)].update({'x':0,'y':i*h,'file':'fighter.webp'})
+        for name,pg in textures.items():
             pieces=[m for m in info.values() if m['file']==name]
             width=max(m['x']+16*m['w'] for m in pieces)
             height=max(m['y']+m['h'] for m in pieces)

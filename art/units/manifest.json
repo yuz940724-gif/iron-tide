@@ -241,6 +241,28 @@
     "y": 1660,
     "file": "u1.webp"
   },
+  "fighter0": {
+    "w": 152,
+    "h": 98,
+    "ax": 76,
+    "ay": 70,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 0,
+    "file": "fighter.webp"
+  },
+  "fighter1": {
+    "w": 152,
+    "h": 98,
+    "ax": 76,
+    "ay": 70,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 98,
+    "file": "fighter.webp"
+  },
   "boat0": {
     "w": 170,
     "h": 108,

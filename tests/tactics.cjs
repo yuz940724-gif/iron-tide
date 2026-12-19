@@ -165,6 +165,9 @@ for (const k of ['sam', 'flak', 'flakcar', 'rocket', 'boat', 'frigate']) {
   assert.equal(m.p[1].queues[1].length, 0);
   for (let i = 0; i < 2; i++) m.add('jet', 0, 1500 + 200 * i, 4000);
   step(m, 2);
+  assert.equal(m.p[1].queues[1].length, 0, 'AI must not react to aircraft in fog');
+  m.scans.push({ s: 1, x: 1600, y: 4000, until: m.time + 8 });
+  step(m, 2);
   assert.equal(m.p[1].queues[1][0].k, 'sam');
   step(m, 40);
   assert.equal(m.p[1].owned.sam, 1);

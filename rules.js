@@ -22,7 +22,14 @@ const factions = ['中国', '美国', '德国', '英国'],
   maps = ['松岭海峡', '赤岩峡湾', '雪线港口'];
 
 const tabs = ['建造', '防御', '步兵', '战车', '海空', '部队'];
+const AI_CAP = [12, 24, 36],
+  UNIT_CAP = 110;
+const PATROL_RADIUS = 760,
+  FIGHTER_AMMO = 4,
+  FIGHTER_REFILL = 6;
+const isParked = (a) => a.k === 'fighter' && (a.flight === 'ready' || a.flight === 'resupply');
 const D = {};
+const isFlying = (a) => !!D[a.k].air && !isParked(a);
 function building(id, name, tab, size, hp, price, time, power, need, info, extra = {}) {
   D[id] = {
     id,
@@ -106,7 +113,7 @@ building(
   15,
   -60,
   'radar',
-  '生产武装直升机，研究后可派出重型轰炸机。'
+  '生产直升机和巡逻战斗机，为战斗机补给。美国研究院解锁轰炸机。'
 );
 building(
   'lab',
@@ -437,6 +444,23 @@ unit(
   { air: true, sight: 670, splash: 38 }
 );
 unit(
+  'fighter',
+  '游隼战斗机',
+  4,
+  66,
+  345,
+  1240,
+  13,
+  'airfield',
+  '',
+  378,
+  132,
+  0.94,
+  455,
+  '专职制空。点巡逻再点战场，拦截圈内敌机。携带 4 枚导弹，交战结束自动回机场补给后复飞。',
+  { air: true, aa: 2, sight: 810 }
+);
+unit(
   'jet',
   '雨燕轰炸机',
   4,
@@ -509,6 +533,7 @@ const unitNames = {
   boat: '巡逻艇',
   ship: '巡洋舰',
   heli: '直升机',
+  fighter: '战斗机',
   jet: '轰炸机',
   volley: '火箭车',
   frigate: '护卫舰',

@@ -14,6 +14,7 @@ function player(c) {
     nuke: 100,
     kills: 0,
     earned: 0,
+    oilIncome: 0,
     loss: 0,
   };
 }
@@ -60,6 +61,7 @@ class Match {
       for (let s = 0; s < this.p.length; s++) this.add('mcv', s, SX[s], SY[s]);
       for (const b of field.oils) this.add('oil', NEUTRAL, b.x, b.y);
     }
+    for (const p of this.p) p.oilIncome ??= 0;
     this.opt = { ...opt, enemies, enemy: enemies[0] };
     this.recount();
     this.world.refresh(this.a);
@@ -90,6 +92,8 @@ class Match {
       hit: -10,
       fire: -10,
     };
+    if (k === 'fighter')
+      Object.assign(a, { ammo: FIGHTER_AMMO, flight: 'patrol', patrol: { x, y }, refill: 0 });
     this.a.push(a);
     return a;
   }
@@ -123,7 +127,7 @@ class Match {
       if (u.hp <= 0 || u.s !== s) continue;
       const d = D[u.k];
       let range = this.sight(u);
-      if (D[a.k].air && d.aa && (!d.b || statPower(this.p[s]))) {
+      if (isFlying(a) && d.aa && (!d.b || statPower(this.p[s]))) {
         range = Math.max(range, weaponRange(this.p[s], u.k, true));
       }
       if (between(u, a) <= (range + D[a.k].r) ** 2) return true;
@@ -131,6 +135,7 @@ class Match {
     return false;
   }
   sight(u) {
+    if (isParked(u)) return 90;
     return u.k === 'radar' && !statPower(this.p[u.s]) ? 270 : D[u.k].sight;
   }
   moveAway(a) {
@@ -250,6 +255,24 @@ class Match {
     let req = needs(p.c, k).find((n) => !p.owned[n]);
     return req ? '需要' + D[req].name : '';
   }
+  forceCounts(s) {
+    let units = 0,
+      army = 0,
+      training = 0,
+      reserved = 0;
+    for (const a of this.a) {
+      if (a.s !== s || a.hp <= 0 || D[a.k].b) continue;
+      units++;
+      if (isArmy(a)) army++;
+    }
+    for (const queue of this.p[s].queues) {
+      for (const job of queue) {
+        if (!D[job.k].b || job.k === 'refinery') reserved++;
+        if (isArmy(job)) training++;
+      }
+    }
+    return { units, army, training, reserved };
+  }
   enqueue(s, k, sourceId) {
     let d = D[k],
       p = this.p[s],
@@ -258,14 +281,12 @@ class Match {
     let err = this.prerequisite(s, k);
     if (!err && p.money < cost) err = '资金不足，还需 ' + fmt(cost - p.money);
     if (!err && q.length >= (d.b ? 1 : 12)) err = d.b ? '该栏正在建造' + D[q[0].k].name : '生产队列已满';
-    if (
-      !err &&
-      !d.b &&
-      this.a.filter((a) => a.s === s && !D[a.k].b).length +
-        p.queues.slice(2).reduce((n, v) => n + v.length, 0) >=
-        110
-    )
-      err = '部队已达上限';
+    if (!err && (!d.b || k === 'refinery')) {
+      const counts = this.forceCounts(s);
+      if (counts.units + counts.reserved >= UNIT_CAP) err = '部队已达上限';
+      if (s !== 0 && !d.b && d.damage && counts.army + counts.training >= AI_CAP[this.opt.diff])
+        err = '战斗部队已满';
+    }
     if (err) {
       this.msg(s, err, 'error');
       return false;
@@ -380,6 +401,13 @@ class Match {
     }
     const pos = center(this.world.nearest(t, dest));
     let a = this.add(k, s, pos.x, pos.y);
+    if (k === 'fighter') {
+      a.homeId = from.id;
+      a.liftOff = this.time;
+      this.command([a], flag || from, 'patrol');
+      this.msg(s, '战斗机已起飞 · 点「巡逻」可指定空域', null, a);
+      return a;
+    }
     if (k !== 'miner') {
       const rally = this.rallySlot(a, flag || { x: a.x + sign * 116, y: a.y + vertical * 82 }, !flag);
       this.command([a], rally, isArmy(a) ? 'march' : 'move');
@@ -402,10 +430,12 @@ class Match {
     let p = this.p[s],
       ok = statPower(p),
       step = dt * (ok ? 1 : 0.36);
-    if (s !== 0) step *= [0.78, 1, 1.16][this.opt.diff];
+    if (s !== 0 && this.opt.diff === 0) step *= 0.78;
     if (p.owned.radar && ok) p.scan = Math.max(0, p.scan - dt);
     if (p.owned.missile && ok) p.nuke = Math.max(0, p.nuke - dt);
-    p.money += dt * (p.owned.oil || 0) * 12;
+    const oil = dt * (p.owned.oil || 0) * 12;
+    p.money += oil;
+    p.oilIncome += oil;
     if (p.study && p.owned.lab && (p.study.left -= step) <= 0) {
       p.up[p.study.i] = true;
       p.study = null;
@@ -520,9 +550,17 @@ class Match {
   command(units, p, mode = 'move', target = null) {
     const list = units.filter((a) => !D[a.k].b && a.hp > 0);
     const moving = mode === 'move' || mode === 'march';
-    const slots = moving && list.length > 1 ? this.formation(list, p) : null;
+    const regular = list.filter((a) => a.k !== 'fighter');
+    const slots = moving && regular.length > 1 ? this.formation(regular, p) : null;
     let count = 0;
     for (const a of list) {
+      if (a.k === 'fighter') {
+        // A group advance must not pull assigned air cover off station.
+        if (regular.length && (mode === 'march' || mode === 'hold')) continue;
+        if (this.flightOrder(a, p, mode, target)) count++;
+        continue;
+      }
+      if (mode === 'patrol' || mode === 'return') continue;
       // Never charge harmlessly at an airborne target or drag a miner into a firefight.
       if (mode === 'attack' && (!target || !this.canFire(a, target))) continue;
       if (mode === 'capture' && a.k !== 'engineer') continue;
@@ -551,6 +589,210 @@ class Match {
       }
     }
     return count;
+  }
+  // The patrol zone is a standing assignment. Attack targets and the trip
+  // home are temporary, so saving halfway through either preserves the zone.
+  flightOrder(a, p, mode, target) {
+    if (mode === 'return' || mode === 'stop') {
+      a.patrol = null;
+      a.order = null;
+      a.victim = 0;
+      if (!isParked(a)) a.flight = 'return';
+      return true;
+    }
+    if (mode === 'attack') {
+      if (!target || !this.canFire(a, target) || !a.ammo || a.flight === 'resupply') return false;
+      this.takeoff(a);
+      a.order = { kind: 'attack', id: target.id, x: target.x, y: target.y };
+      a.victim = target.id;
+      a.flight = 'intercept';
+      return true;
+    }
+    if (!['patrol', 'march', 'move', 'hold'].includes(mode)) return false;
+    const point = mode === 'hold' ? a : p;
+    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
+    a.patrol = { x: clamp(point.x, 25, W - 25), y: clamp(point.y, 25, H - 25) };
+    a.order = null;
+    a.victim = 0;
+    // A new zone during resupply takes effect at takeoff, never refilling in midair.
+    if (a.flight === 'resupply' || !a.ammo || (a.flight === 'return' && a.ammo < FIGHTER_AMMO)) return true;
+    this.takeoff(a);
+    a.flight = mode === 'move' ? 'ferry' : 'patrol';
+    return true;
+  }
+  takeoff(a) {
+    if (isParked(a)) a.liftOff = this.time;
+    delete a.pad;
+    delete a.landing;
+  }
+  homeAirfield(a) {
+    let home = this.alive(a.homeId);
+    if (home && home.s === a.s && home.k === 'airfield') return home;
+    home = this.own(a.s, 'airfield').sort((u, v) => between(a, u) - between(a, v))[0];
+    a.homeId = home?.id || 0;
+    this.takeoff(a);
+    if (isParked(a)) {
+      a.refill = 0;
+      a.flight = 'return';
+    }
+    return home;
+  }
+  // Move continuously in the air without ground pathfinding or bridge waypoints.
+  flyTo(a, dest, dt, speed = D.fighter.speed) {
+    const distance = dist(a, dest);
+    if (distance < 1) return true;
+    const amount = Math.min(speed * dt, distance);
+    a.dir = Math.atan2(dest.y - a.y, dest.x - a.x);
+    a.x = clamp(a.x + ((dest.x - a.x) * amount) / distance, 12, W - 12);
+    a.y = clamp(a.y + ((dest.y - a.y) * amount) / distance, 16, H - 16);
+    a.moving = true;
+    return amount === distance;
+  }
+  orbit(a, center, dt) {
+    const radius = 222 + (a.id % 3) * 26;
+    const x = clamp(center.x, radius + 16, W - radius - 16);
+    const y = clamp(center.y, radius + 16, H - radius - 16);
+    const distance = Math.hypot(a.x - x, a.y - y);
+    const angle = distance < 10 ? a.id * 2.4 : Math.atan2(a.y - y, a.x - x);
+    const lead = angle + (a.id % 2 ? 1 : -1) * 0.34;
+    const point = { x: x + radius * Math.cos(lead), y: y + radius * Math.sin(lead) };
+    this.flyTo(a, point, dt, distance > radius + 110 ? D.fighter.speed : 214);
+  }
+  landFighter(a, home, dt) {
+    // Multiple aircraft park on separate apron positions, leaving the
+    // center of the airfield available for production taps on a phone.
+    if (!a.pad) {
+      const busy = this.a.filter((u) => u !== a && u.hp > 0 && u.k === 'fighter' && u.pad);
+      // Reserve a slot, including aircraft on final approach. A loss in the
+      // squadron should never shift a parked wingman into the next slot.
+      for (let i = 0; i < UNIT_CAP * 6; i++) {
+        const pad =
+          i < 3
+            ? { x: home.x + [0, 76, -76][i], y: home.y + 98 }
+            : {
+                x: home.x + Math.cos(i * 2.4) * Math.sqrt(i) * 82,
+                y: home.y + Math.sin(i * 2.4) * Math.sqrt(i) * 96,
+              };
+        if (pad.x < 32 || pad.y < 36 || pad.x > W - 32 || pad.y > H - 36) continue;
+        if (!busy.some((u) => between(u.pad, pad) < 68 ** 2)) {
+          a.pad = pad;
+          break;
+        }
+      }
+      if (!a.pad) return;
+    }
+    a.landing = clamp(dist(a, a.pad) / 220, 0, 1);
+    if (!this.flyTo(a, a.pad, dt)) return;
+    a.dir = -Math.PI / 4;
+    a.moving = false;
+    a.refill = a.ammo < FIGHTER_AMMO ? FIGHTER_REFILL : 0;
+    a.flight = a.refill ? 'resupply' : 'ready';
+    if (!a.refill && a.patrol) {
+      this.takeoff(a);
+      a.flight = 'patrol';
+    }
+  }
+  coveredByShots(e) {
+    let incoming = 0;
+    for (const shot of this.bullets) if (shot.id === e.id) incoming += shot.damage;
+    return incoming * (this.p[e.s].up[1] ? 0.85 : 1) >= e.hp;
+  }
+  airContact(a) {
+    const zone = a.patrol;
+    if (!zone || between(a, zone) > (PATROL_RADIUS + 150) ** 2) return null;
+    let best = null,
+      high = -Infinity;
+    for (const e of this.a) {
+      if (e.s === a.s || e.hp <= 0 || !isFlying(e) || between(e, zone) > PATROL_RADIUS ** 2) continue;
+      const distance = dist(a, e);
+      if (distance > this.sight(a) + D[e.k].r && !this.visible(e, a.s)) continue;
+      if (this.coveredByShots(e)) continue;
+      // Finish a current intercept, favor incoming bombers, and spread
+      // wingmen over additional planes while one is already assigned.
+      const assigned = this.a.some((u) => u.s === a.s && u !== a && u.k === 'fighter' && u.victim === e.id);
+      const score =
+        (e.k === 'jet' ? 330 : e.k === 'fighter' ? 180 : 0) +
+        (a.victim === e.id ? 500 : 0) -
+        distance -
+        (assigned ? 650 : 0);
+      if (score > high) {
+        best = e;
+        high = score;
+      }
+    }
+    return best;
+  }
+  flyFighter(a, dt) {
+    a.cool -= dt;
+    const home = this.homeAirfield(a);
+    if (a.flight === 'ready') return;
+    if (a.flight === 'resupply') {
+      if (!statPower(this.p[a.s])) return;
+      a.refill = Math.max(0, a.refill - dt);
+      if (a.refill < 1e-6) {
+        a.refill = 0;
+        a.ammo = FIGHTER_AMMO;
+        if (a.patrol) this.takeoff(a);
+        a.flight = a.patrol ? 'patrol' : 'ready';
+      }
+      return;
+    }
+    if (!a.ammo || a.flight === 'return' || a.flight === 'stranded') {
+      a.victim = 0;
+      a.order = null;
+      if (!home) {
+        if (a.flight !== 'stranded') this.msg(a.s, '没有可用机场 · 重建后战斗机将自动返航', 'alert');
+        a.flight = 'stranded';
+        const refuge = this.own(a.s, 'hq')[0] || this.own(a.s, 'mcv')[0];
+        if (refuge) this.orbit(a, refuge, dt);
+        return;
+      }
+      a.flight = 'return';
+      this.landFighter(a, home, dt);
+      return;
+    }
+    if (a.flight === 'ferry' && a.patrol) {
+      if (this.flyTo(a, a.patrol, dt)) a.flight = 'patrol';
+      return;
+    }
+    let enemy;
+    if (a.order?.kind === 'attack') {
+      enemy = this.alive(a.order.id);
+      if (!enemy || !this.canFire(a, enemy) || !this.visible(enemy, a.s) || this.coveredByShots(enemy)) {
+        a.order = null;
+        enemy = null;
+      }
+    }
+    if (!enemy) enemy = this.airContact(a);
+    if (enemy) {
+      a.flight = 'intercept';
+      a.victim = enemy.id;
+      const range = this.reach(a, enemy);
+      if (dist(a, enemy) > range * 0.6) this.flyTo(a, enemy, dt);
+      else {
+        // Bank through a firing pass rather than hovering over the target.
+        const bearing = Math.atan2(a.y - enemy.y, a.x - enemy.x) + (a.id % 2 ? 0.3 : -0.3);
+        this.flyTo(a, { x: enemy.x + Math.cos(bearing) * 210, y: enemy.y + Math.sin(bearing) * 210 }, dt, 230);
+      }
+      if (a.cool <= 0 && dist(a, enemy) <= range) {
+        const course = a.dir;
+        this.fire(a, enemy);
+        a.dir = course;
+        if (!a.ammo) {
+          a.flight = 'return';
+          a.order = null;
+          a.victim = 0;
+        }
+      }
+      return;
+    }
+    a.victim = 0;
+    if (!a.patrol || (a.flight === 'intercept' && a.ammo < FIGHTER_AMMO)) {
+      a.flight = 'return';
+      return;
+    }
+    a.flight = 'patrol';
+    this.orbit(a, a.patrol, dt);
   }
   walk(a, to, dt, range = 9) {
     const type = plane(a.k),
@@ -618,7 +860,7 @@ class Match {
     if (!o || o.q <= 0) {
       let cost = Infinity;
       for (let z of this.ores) {
-        if (z.q < 80) continue;
+        if (z.q <= 0) continue;
         let score = between(a, z);
         if (score < cost) {
           o = z;
@@ -688,28 +930,34 @@ class Match {
       b.s !== NEUTRAL &&
       b.k !== 'oil' &&
       d.damage &&
-      (D[b.k].air ? d.aa : d.aa !== 2)
+      (isFlying(b) ? d.aa : d.aa !== 2)
     );
   }
   reach(a, b) {
-    return weaponRange(this.p[a.s], a.k, !!D[b.k].air) + D[b.k].r;
+    return weaponRange(this.p[a.s], a.k, isFlying(b)) + D[b.k].r;
   }
   fire(a, b) {
     let d = D[a.k],
       z = D[b.k],
       p = this.p[a.s],
       k = a.k;
+    if (k === 'fighter') {
+      if (!a.ammo || isParked(a) || !isFlying(b)) return;
+      a.ammo--;
+    }
+    const airborne = isFlying(b);
     a.cool = d.rate * (a.kills >= 5 ? 0.86 : 1);
     a.fire = this.time;
     a.dir = Math.atan2(b.y - a.y, b.x - a.x);
-    let damage = (z.air ? d.airDamage ?? d.damage : d.damage) * (p.up[0] ? 1.2 : 1) * (a.kills >= 2 ? 1.14 : 1);
+    let damage =
+      (airborne ? d.airDamage ?? d.damage : d.damage) * (p.up[0] ? 1.2 : 1) * (a.kills >= 2 ? 1.14 : 1);
     if (k === 'rifle' && !z.inf) damage *= 0.5;
     if (k === 'scout' && z.inf) damage *= 1.45;
     if (k === 'rocket' && z.inf) damage *= 0.55;
     if (k === 'siege' && z.b) damage *= 1.32;
     if (k === 'jet' && !z.inf) damage *= z.b ? 1.24 : 1.25;
     const r = (d.splash || 0) * (p.c === 0 && p.up[2] && ['rocket', 'volley', 'siege'].includes(k) ? 1.5 : 1);
-    const speed = z.air
+    const speed = airborne
       ? k === 'sam'
         ? 1650
         : 1500
@@ -725,11 +973,11 @@ class Match {
       x: b.x,
       y: b.y,
       z: k === 'sam' ? 65 : d.air ? 68 : d.b ? 43 : d.inf ? 17 : 21,
-      endZ: z.air ? 66 : z.b ? 38 : z.inf ? 13 : 12,
+      endZ: airborne ? 66 : z.b ? 38 : z.inf ? 13 : 12,
       t: 0,
       duration,
       damage,
-      radius: z.air ? 0 : r,
+      radius: airborne ? 0 : r,
       k,
       s: a.s,
       source: a.id,
@@ -780,7 +1028,7 @@ class Match {
       }
       this.notify('impact', shot);
       if (target && dist(target, shot) < 100 + D[target.k].r) this.hurt(target, shot.damage, shot);
-      if (!shot.radius || D[target?.k]?.air) continue;
+      if (!shot.radius || (target && isFlying(target))) continue;
       for (let e of this.a) {
         if (
           e === target ||
@@ -788,7 +1036,7 @@ class Match {
           e.s === shot.s ||
           e.s === NEUTRAL ||
           e.k === 'oil' ||
-          (D[e.k].air && shot.k !== 'missile')
+          (isFlying(e) && shot.k !== 'missile')
         )
           continue;
         let n = Math.max(0, dist(e, shot) - D[e.k].r) / shot.radius;
@@ -826,13 +1074,11 @@ class Match {
       let score = armed ? 100 : e.k === 'engineer' ? 50 : 0;
       if (armed && this.canFire(e, a)) score += 25;
       if (a.attacker === e.id && this.time - a.hit < 3) score += 36;
-      if (d.air) {
+      if (isFlying(e)) {
         score += a.k === 'flakcar' ? 190 : 95;
         // Guided shots follow their target. If a kill is already in flight,
         // let the rest of the battery cover other incoming aircraft.
-        let incoming = 0;
-        for (const shot of this.bullets) if (shot.id === e.id) incoming += shot.damage;
-        if (incoming * (this.p[e.s].up[1] ? 0.85 : 1) >= e.hp) continue;
+        if (this.coveredByShots(e)) continue;
       }
       if (D[a.k].air && d.water) score += 80;
       if (d.inf && (a.k === 'rifle' || a.k === 'scout')) score += 28;
@@ -860,6 +1106,7 @@ class Match {
     }
     if (a.hp >= a.max) a.repair = false;
     if (p.c === 1 && p.up[2] && d.air && this.time - a.hit > 4) a.hp = Math.min(a.hp + dt * 15, a.max);
+    if (a.k === 'fighter') return this.flyFighter(a, dt);
     if (d.b && (!d.damage || !statPower(p))) return;
     if (a.k === 'miner' && !o) {
       this.harvest(a, dt);
@@ -880,12 +1127,16 @@ class Match {
       return;
     }
     let target = o?.kind === 'attack' ? this.alive(o.id) : null;
+    if (target && !this.canFire(a, target)) target = null;
     if (!target && o?.kind === 'attack') o = a.order = null;
     if (d.damage) {
       if (!target) {
         if ((this.tickID + a.id) % 4 === 0 || (a.victim && a.cool <= 0 && a.cool > -dt))
           target = this.acquire(a);
-        else if (a.victim) target = this.alive(a.victim);
+        else if (a.victim) {
+          const previous = this.alive(a.victim);
+          if (previous && this.canFire(a, previous)) target = previous;
+        }
       }
       if (target) {
         const range = this.reach(a, target),
@@ -922,7 +1173,7 @@ class Match {
   separate() {
     const cells = new Map();
     for (let a of this.a) {
-      if (D[a.k].b || a.hp <= 0) continue;
+      if (D[a.k].b || a.hp <= 0 || isParked(a)) continue;
       const t = plane(a.k);
       let key = Math.floor(a.x / 96) + Math.floor(a.y / 96) * 64;
       for (let j = -1; j <= 1; j++)
@@ -990,10 +1241,13 @@ class Match {
       const v = this.suggest(s, j.k);
       if (v) this.place(s, j.k, v);
       else this.cancel(s, D[j.k].tab, j.k);
+      if (q === p.queues[0]) ai.buildAfter = this.time + [4.5, 2.6, 0.8][diff];
     }
     const q = p.queues;
+    const spotted = this.a.filter((u) => u.s !== s && u.hp > 0 && isFlying(u) && this.visible(u, s));
+    if (spotted.length) ai.airAlert = this.time + 85;
     const opening = [
-      ['power', 'refinery', 'barracks', 'radar', 'factory'],
+      ['power', 'refinery', 'barracks', 'factory', 'radar'],
       ['power', 'refinery', 'airfield', 'barracks', 'factory', 'lab'],
       ['power', 'factory', 'refinery', 'barracks', 'radar'],
       ['power', 'refinery', 'dock', 'barracks', 'radar', 'factory'],
@@ -1002,7 +1256,7 @@ class Match {
     let next = order.find((k) => !p.owned[k] && !this.prerequisite(s, k));
     if (next === 'missile' && this.time < (c === 0 ? 220 : 290)) next = null;
     if (!q[0].length && (!statPower(p) || (next && p.out - p.use < -D[next].power + 15))) next = 'power';
-    if (next && !q[0].length) this.enqueue(s, next);
+    if (next && !q[0].length && this.time >= (ai.buildAfter || 0)) this.enqueue(s, next);
     if (!q[1].length && p.owned.barracks && p.money > 1600) {
       let k = !p.owned.turret ? 'turret' : !p.owned.flak ? 'flak' : null;
       if (
@@ -1011,7 +1265,7 @@ class Match {
         !p.owned.sam &&
         p.money >= costs(c, 'sam') + 800 &&
         p.out - p.use >= -D.sam.power &&
-        this.a.filter((u) => u.s !== s && u.hp > 0 && D[u.k].air).length >= 2
+        spotted.length >= 2
       )
         k = 'sam';
       if (k) this.enqueue(s, k);
@@ -1024,31 +1278,41 @@ class Match {
     const enlist = (k) => {
       if (!this.prerequisite(s, k) && p.money >= costs(c, k)) return this.enqueue(s, k);
     };
-    if (p.owned.factory && !q[3].length && !(p.owned.miner >= 3)) {
+    if (p.owned.factory && p.owned.refinery && !q[3].length && !(p.owned.miner >= [1, 2, 3][diff])) {
       if (p.money < costs(c, 'miner') && !p.owned.miner)
         for (let tab = 1; tab < 5; tab++) if (q[tab].length) this.cancel(s, tab, q[tab][0].k);
-      enlist('miner');
+      if (enlist('miner')) ai.wait = Math.max(ai.wait, this.time + 2);
     }
     const army = this.a.filter((a) => a.s === s && isArmy(a));
-    let cap = [14, 32, 55][diff];
-    if (army.length < cap && this.time > ai.wait && p.money > (p.owned.factory ? 500 : 2600)) {
-      ai.wait = this.time + [12.5, 6, 3.6][diff];
+    if (army.length < AI_CAP[diff] && this.time > ai.wait && p.money > (p.owned.factory ? 500 : 2600)) {
+      // Issue one purchase per recruitment decision. A queue reserves capacity
+      // immediately, even when another factory finishes on the same tick.
+      ai.wait = this.time + [9, 5, 3.4][diff];
       const turn = ai.turn++;
-      if (!q[2].length && p.owned.barracks) {
-        if (!p.owned.engineer && turn % 4 === 1 && this.a.some((a) => a.k === 'oil' && a.s !== s))
-          enlist('engineer');
-        else enlist(turn % 2 === 1 ? 'rocket' : 'rifle');
-      }
-      if (!q[3].length && p.owned.factory && p.owned.miner && p.money > 700) {
-        let k = [n.special, 'tank', 'flakcar', 'siege', 'tank', 'tank', 'scout'][turn % 7];
-        if (D[k].tab !== 3 || !enlist(k)) enlist('tank');
-      }
-      if (!q[4].length && p.money > 1300 && (turn % 3 === 1 || c === 1 || c === 3)) {
-        // Escort the first cruisers and use the early airfield before bombers unlock.
-        let support = D[n.special].tab === 4 ? n.special : 'heli';
-        if (c === 1 && !p.owned.lab) support = 'heli';
-        if (c === 3 && p.owned.ship >= 2 && !(p.owned.frigate >= 2)) support = 'frigate';
-        if (!enlist(support)) enlist('boat');
+      const engineer = !p.owned.engineer && turn % 4 === 1 && this.a.some((a) => a.k === 'oil' && a.s !== s);
+      const infantry = engineer ? 'engineer' : turn % 2 === 1 ? 'rocket' : 'rifle';
+      // Advance the armor mix only on successful vehicle purchases. Infantry
+      // and aircraft orders must not skip another country's specialty.
+      const armor = [n.special, 'tank', 'flakcar', n.special, 'siege', 'tank'];
+      const vehicle = armor[(ai.motor || 0) % armor.length];
+      let support = D[n.special].tab === 4 ? n.special : 'heli';
+      if (c === 1 && !p.owned.lab) support = 'heli';
+      if (c === 3 && p.owned.ship >= 2 && !(p.owned.frigate >= 2)) support = 'frigate';
+      if (p.owned.airfield && !(p.owned.fighter >= (diff === 2 ? 2 : 1)) && ai.airAlert > this.time)
+        support = 'fighter';
+      const priority =
+        turn % 5 === 2 || (turn % 5 === 4 && (c === 1 || c === 3)) ? 4 : turn % 5 === 0 || engineer ? 2 : 3;
+      const choices = {
+        2: [infantry],
+        3: D[vehicle].tab === 3 ? [vehicle, 'tank'] : ['tank'],
+        4: [support, 'boat'],
+      };
+      for (const slot of new Set([priority, 3, 2, 4])) {
+        if (q[slot].length || (slot === 3 && !p.owned.miner)) continue;
+        if (choices[slot].some(enlist)) {
+          if (slot === 3) ai.motor = (ai.motor || 0) + 1;
+          break;
+        }
       }
     }
     for (let e of this.own(s, 'engineer')) {
@@ -1062,7 +1326,9 @@ class Match {
     if (p.owned.missile && p.nuke <= 0) this.action(s, 'nuke', enemy);
     let threatened = this.a.find((a) => a.s !== s && isArmy(a) && dist(hq, a) < 795);
     if (threatened) {
-      let units = army.filter((a) => dist(a, hq) < 920 && !D[a.k].water && this.canFire(a, threatened));
+      let units = army.filter(
+        (a) => dist(a, hq) < 920 && a.k !== 'fighter' && !D[a.k].water && this.canFire(a, threatened)
+      );
       for (let a of units)
         if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
     }
@@ -1070,7 +1336,7 @@ class Match {
       ai.wave = this.time + [101, 77, 57][diff];
       ai.n++;
       const raid = diff === 2 && ai.n % 3 === 1 ? this.own(target, 'refinery')[0] || enemy : enemy;
-      const troops = army.filter((a) => !D[a.k].water && (!a.order || dist(a, hq) < 1250));
+      const troops = army.filter((a) => a.k !== 'fighter' && !D[a.k].water && (!a.order || dist(a, hq) < 1250));
       let group = troops.slice(0, Math.max(3, Math.floor(troops.length * (diff === 0 ? 0.68 : 0.9))));
       if (group.length) this.command(group, raid, 'march');
       for (let a of army.filter((u) => D[u.k].water)) {
@@ -1120,8 +1386,5 @@ class Match {
       }
     }
     if (this.tickID % 12 === 0) this.recount();
-    if (this.tickID % 100 === 0) {
-      for (let o of this.ores) o.q = Math.min(850, o.q + 2.4);
-    }
   }
 }

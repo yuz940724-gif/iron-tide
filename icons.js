@@ -1,5 +1,7 @@
 'use strict';
 const paths = {
+  patrol: 'M18 5A9 9 0 1 0 21 14M18 2v5h-5M8 13l8-5-3 9-1-4z',
+  return: 'M3 20h18M4 10l5 1 5-7 2 1-2 7 6 2-1 2-12-2z',
   aim: 'M12 2v5m0 10v5M2 12h5m10 0h5M12 4a8 8 0 1 0 .1 0ZM12 11v2',
   book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   sound: 'M3 9v6h4l6 5V4L7 9ZM16 8q4 4 0 8m3-11q6 7 0 14',

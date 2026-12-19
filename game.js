@@ -22,6 +22,7 @@ const volume = {
   effects: storage.get('effectsVolume', storage.get('sound', true) ? 30 : 0),
   music: storage.get('musicVolume', 0),
 };
+let patrolPreview = null;
 let enemyCursor = 0,
   buildingId = 0,
   modal = '',
@@ -234,6 +235,7 @@ async function start(saved = null, chosen = null) {
     sel = new Set(saved?.selected || [base().id]);
     tab = saved?.tab || 0;
     mode = '';
+    patrolPreview = null;
     box = hover = plan = null;
     fx = [];
     shake = 0;
@@ -311,6 +313,47 @@ function hideModal() {
   hudKey = '';
   sounds();
 }
+function economyReport() {
+  const cap = AI_CAP[run.opt.diff];
+  const rows = run.p
+    .map((p, s) => {
+      const { army, training } = run.forceCounts(s);
+      const label = factions[p.c] + (s ? '' : '·我');
+      return (
+        '<tr><th style="color:' +
+        teamColors[s] +
+        '">' +
+        label +
+        '</th>' +
+        (p.eliminated
+          ? '<td colspan="5">已出局</td>'
+          : '<td>' +
+            fmt(p.money) +
+            '</td><td>' +
+            army +
+            '</td><td>' +
+            training +
+            '</td><td>' +
+            (p.owned.miner || 0) +
+            '</td><td>' +
+            (p.owned.oil || 0) +
+            '</td>') +
+        '</tr>'
+      );
+    })
+    .join('');
+  return (
+    '<details class="economy"><summary>各国资金与兵力 <small>每名电脑上限 ' +
+    cap +
+    '</small></summary>' +
+    '<table><thead><tr><th>国家</th><th>资金</th><th>在场</th><th>在训</th><th>矿车</th><th>油井</th></tr></thead><tbody>' +
+    rows +
+    '</tbody></table>' +
+    '<p>在场和在训的战斗单位合计占用名额。每国开局 10,000 资金，矿石有限，油井每座每秒收入 12。' +
+    (run.opt.diff === 0 ? '新兵的生产速度为你的 78%。' : '相同条件下，电脑和你的生产速度相同。') +
+    '</p></details>'
+  );
+}
 function pauseMenu() {
   if (!run || run.result !== -1 || loading) return;
   keys.clear();
@@ -329,6 +372,7 @@ function pauseMenu() {
       clock(run.time) +
       '</b></div>' +
       roster() +
+      economyReport() +
       '<div class="actions">' +
       btn('tree', '科技树', 'tree') +
       btn('help', '作战手册', 'book') +
@@ -359,12 +403,14 @@ function finish() {
       maps[run.opt.map] +
       '</p>' +
       roster() +
+      economyReport() +
       '<p>' +
       (won ? '敌方指挥中心和基地车已全部摧毁。' : '我方已失去全部指挥中心和基地车。') +
       '</p>' +
       [
         ['作战时长', clock(run.time)],
         ['采矿收入', fmt(p.earned)],
+        ['油井收入', fmt(p.oilIncome)],
         ['摧毁目标', p.kills],
         ['我方损失', p.loss],
       ]
@@ -462,8 +508,9 @@ function help() {
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
       '<p><b>交战</b>　点空地自动沿路迎战，打完继续前进。点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>空中巡逻</b>　四国机场均可生产游隼战斗机。默认守卫机场或机场集结点。选战斗机点「巡逻」再点战场或小地图，绿色圈内发现敌机就会出击。每架携带 4 枚空空导弹，交战结束或打空后自动返航，供电正常时补给 6 秒，再回原区。手动「返航」会取消巡逻。G 巡逻，L 返航。</p>' +
       '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
-      '<p><b>经济与科技</b>　精炼厂附带矿车，蓝晶矿采集更快。选工程师点油井，每秒获得 12 资金，也可维修受损建筑。雷达可定点侦察，点研究院升级科技。</p>' +
+      '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每秒获得 12 资金，也可维修受损建筑。雷达可定点侦察，点研究院升级科技。</p>' +
       '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
       '<p><b>快捷键</b>　左键框选，Shift 加选，右键下令。Q 全军，E 本屏，R 集结，M 推进，F 强移，H 驻守，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p>' +
       '<p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
@@ -530,6 +577,7 @@ function giveOrder(k, cancel = false) {
   hud();
 }
 function clearMode() {
+  patrolPreview = null;
   mode = '';
   box = null;
   plan = null;
@@ -713,13 +761,16 @@ function hud() {
     scan: '点选区域进行侦察',
     nuke: '点选导弹落点',
     rally: '点战场或小地图设置集结点',
+    patrol: '点战场或小地图划定巡逻区 · 可拖动预览',
     sell: '再点一次确认回收',
     attack: '请选择进攻目标',
   };
   $('modeHint').hidden = !mode && !held?.longPress;
   put('modeHint', held?.longPress ? '拖动框选，松开选中' : hints[mode] || '');
   const soldiers = u.filter((v) => v.s === 0 && isArmy(v));
-  const holding = soldiers.length && soldiers.every((v) => v.hold);
+  const fighters = soldiers.filter((v) => v.k === 'fighter');
+  const other = soldiers.filter((v) => v.k !== 'fighter');
+  const holding = other.length && other.every((v) => v.hold);
   let key = [mode, holding, !!a?.rally, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(
     ','
   );
@@ -742,12 +793,15 @@ function hud() {
             btn('repair', a.repair ? '停修' : '维修', 'repair', a.repair ? 'on' : '') +
             btn('sell', '回收', 'sell');
       }
-      if (soldiers.length)
+      if (fighters.length) html += btn('patrol', '巡逻', 'patrol', 'primary') + btn('return', '返航', 'return');
+      if (other.length)
         html +=
           btn('march', '推进', 'target', 'primary') +
           btn('move', '强移', 'forward') +
           btn('hold', '驻守', 'shield', holding ? 'on' : '');
-      if (ownUnit(a) && a.k !== 'mcv') html += btn('stop', '停止', 'stop');
+      if (fighters.length && !other.length) html += btn('move', '强移', 'forward');
+      if (ownUnit(a) && a.k !== 'mcv' && (a.k !== 'fighter' || other.length))
+        html += btn('stop', '停止', 'stop');
       html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
       if (a) html += btn('deselect', '取消', 'close');
       if (a && a.s === 0 && !d.b) html += btn('assign', '编队', 'rank');
@@ -946,12 +1000,29 @@ function go(a) {
       case 'locate':
         locateSquad();
         break;
+      case 'patrol':
+        if (units.some((v) => v.s === 0 && v.k === 'fighter')) {
+          ability('patrol');
+          if (mode === 'patrol') patrolPreview = { x: cam.x, y: cam.y };
+        }
+        break;
+      case 'return': {
+        const n = run.command(units.filter(ownUnit), cam, 'return');
+        if (!n) break;
+        clearMode();
+        announce(
+          run.own(0, 'airfield').length ? '已取消巡逻 · 返航后在机场待命' : '需要重建机场才能返航',
+          null,
+          1.7
+        );
+        break;
+      }
       case 'clearRally':
         if (run.setRally(u, null)) announce('新部队将留在建筑附近');
         clearMode();
         break;
       case 'hold': {
-        const combatants = units.filter((v) => ownUnit(v) && isArmy(v));
+        const combatants = units.filter((v) => ownUnit(v) && isArmy(v) && v.k !== 'fighter');
         if (!combatants.length) break;
         const active = combatants.every((v) => v.hold);
         run.command(combatants, cam, active ? 'stop' : 'hold');

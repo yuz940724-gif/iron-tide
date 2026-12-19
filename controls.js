@@ -59,7 +59,7 @@ function hitTest(x, y, isTouch = true) {
     const p = project(u),
       d = D[u.k],
       dx = (x - p.x) / cam.z,
-      dy = (y - p.y) / cam.z + (d.air ? 52 + Math.sin(run.time * 3 + u.id) * 2 : 0);
+      dy = (y - p.y) / cam.z + flightHeight(u);
     if (Math.abs(dx) > 150 || Math.abs(dy) > 160) continue;
     const [m, f] = unitArt(u);
     const boost = actorScale(u);
@@ -94,6 +94,17 @@ function flagAt(from, loc) {
 function usePoint(loc, u, force = false, onPreview = false) {
   const a = picked(),
     team = a.filter((z) => z.s === 0 && !D[z.k].b);
+  if (mode === 'patrol') {
+    const count = run.command(team, loc, 'patrol');
+    clearMode();
+    if (count) {
+      adding = false;
+      marker(loc, '#78ffcc');
+      announce(count + ' 架战斗机 · 已指定巡逻区', 'move', 1.5);
+    }
+    hud();
+    return;
+  }
   if (mode === 'place') {
     if (!plan) return;
     if (u?.s === 0 && D[u.k].b && !onPreview) return openBuilding(u);
@@ -187,9 +198,13 @@ function usePoint(loc, u, force = false, onPreview = false) {
   }
   const accepted = run.command(team, goal || loc, order, goal);
   if (!accepted) {
-    announce(D[u?.k]?.air ? '所选部队不能对空，试试防空车或火箭兵' : '所选单位无法攻击这个目标');
+    if (team.every((a) => a.k === 'fighter'))
+      announce(u && isFlying(u) ? '战斗机需要先返航补给' : '战斗机只拦截空中目标');
+    else announce(D[u?.k]?.air ? '所选部队不能对空，试试防空车或火箭兵' : '所选单位无法攻击这个目标');
     return;
   }
+  if (order === 'march' && team.every((a) => a.k === 'fighter'))
+    announce('已指定巡逻区 · 补给后自动复飞', null, 1.6);
   adding = false;
   marker(goal || loc, order === 'attack' ? '#ff7758' : order === 'march' ? '#ffdd7a' : '#97ffba');
   sfx.play(order === 'attack' ? 'attack' : 'move');
@@ -281,6 +296,7 @@ stage.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse' && !held) {
     hover = hitTest(p.x, p.y, false)?.id;
     stage.style.cursor = mode ? 'crosshair' : hover || inTag(p) ? 'pointer' : 'crosshair';
+    if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
     if (mode === 'place' && plan) Object.assign(plan, locate(p.x, p.y));
   }
   if (!points.has(e.pointerId)) return;
@@ -300,7 +316,8 @@ stage.addEventListener('pointermove', (e) => {
   if (!held.drag) return;
   let dx = p.x - held.p.x,
     dy = p.y - held.p.y;
-  if (held.select) box = { ...held.p, w: dx, h: dy };
+  if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
+  else if (held.select) box = { ...held.p, w: dx, h: dy };
   else if (held.placing && plan) Object.assign(plan, locate(p.x, p.y));
   else {
     cam.x = held.cam.x - dx / cam.z;
@@ -330,7 +347,7 @@ function release(e) {
     let units = run.a.filter((a) => {
       if (a.s !== 0 || D[a.k].b) return false;
       let v = project(a);
-      v.y -= (D[a.k].air ? 52 + 8 * actorScale(a) : 10 * actorScale(a)) * cam.z;
+      v.y -= (D[a.k].air ? flightHeight(a) + 8 * actorScale(a) : 10 * actorScale(a)) * cam.z;
       return v.x >= x0 && v.y >= y0 && v.x <= x1 && v.y <= y1;
     });
     if (units.some(isArmy)) units = units.filter((a) => a.k !== 'miner' && a.k !== 'mcv');
@@ -341,8 +358,8 @@ function release(e) {
     }
     return;
   }
-  if (h.drag || h.button === 1) return;
-  if (h.button === 2 && mode && !['march', 'move', 'rally'].includes(mode)) {
+  if ((h.drag && mode !== 'patrol') || h.button === 1) return;
+  if (h.button === 2 && mode && !['march', 'move', 'rally', 'patrol'].includes(mode)) {
     clearMode();
     hud();
     return;
@@ -377,7 +394,7 @@ miniMap.oncontextmenu = (e) => e.preventDefault();
 miniMap.onpointerdown = (e) => {
   if (!run || paused) return;
   const a = radarAt(e);
-  if (['march', 'move', 'scan', 'nuke', 'rally'].includes(mode) || e.button === 2) {
+  if (['march', 'move', 'scan', 'nuke', 'rally', 'patrol'].includes(mode) || e.button === 2) {
     usePoint(a, null, true);
     return;
   }
@@ -509,6 +526,8 @@ window.onkeydown = (e) => {
     f: 'move',
     h: 'hold',
     r: 'rally',
+    g: 'patrol',
+    l: 'return',
     e: 'screen',
     p: 'pause',
     b: 'deploy',

@@ -7,7 +7,7 @@ const producer = (a) => a?.s === 0 && ['barracks', 'factory', 'airfield', 'dock'
 const ownUnit = (a) => a?.s === 0 && a.hp > 0 && !D[a.k].b;
 function onScreen(a) {
   const pt = project(a);
-  pt.y -= (D[a.k].air ? 52 : 6) * cam.z;
+  pt.y -= (D[a.k].air ? flightHeight(a) : 6) * cam.z;
   return pt.x >= 0 && pt.x < vw && pt.y >= 0 && pt.y < vh;
 }
 function weaponText(p, k, compact = false) {
@@ -25,7 +25,14 @@ function rangeCaption(p, k) {
     (a ? '<span class="airRange">空 ' + a + '</span>' : '')
   );
 }
+function flightStatus(a) {
+  if (a.flight === 'resupply')
+    return statPower(run.p[a.s]) ? '补给 ' + Math.ceil(a.refill) + ' 秒' : '缺电 · 补给暂停';
+  if (a.flight === 'stranded') return '待建机场';
+  return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + FIGHTER_AMMO;
+}
 function unitState(a) {
+  if (a.k === 'fighter') return flightLabels[a.flight];
   if (a.hold) return '驻守';
   if (a.healing) return '维修';
   if (a.mining) return '采矿';
@@ -60,7 +67,7 @@ function locateSquad(list = picked().filter(ownUnit)) {
     center.y += a.y / list.length;
   }
   const lead = list.reduce((a, b) => (between(a, center) <= between(b, center) ? a : b));
-  panTo({ ...lead, y: lead.y - (D[lead.k].air ? 104 : 26) });
+  panTo({ ...lead, y: lead.y - (D[lead.k].air ? 2 * flightHeight(lead) : 26) });
 }
 function forcePanel(units) {
   const active = tab === ARMY_TAB;
@@ -132,7 +139,14 @@ function forcePanel(units) {
   const status = !first
     ? ''
     : chosen.length === 1
-    ? unitState(first) + ' · ' + Math.ceil(first.hp) + '/' + first.max
+    ? first.k === 'fighter'
+      ? flightStatus(first)
+      : unitState(first) + ' · ' + Math.ceil(first.hp) + '/' + first.max
+    : oneType && first.k === 'fighter'
+    ? chosen.filter((a) => ['patrol', 'intercept', 'ferry'].includes(a.flight)).length +
+      ' 在空 · ' +
+      chosen.reduce((n, a) => n + a.ammo, 0) +
+      ' 弹'
     : chosen.every((a) => unitState(a) === unitState(first))
     ? unitState(first)
     : new Set(chosen.map((a) => a.k)).size + ' 种';

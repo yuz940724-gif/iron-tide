@@ -10,9 +10,10 @@ extern "C" void draw(const char* name,int teamId,int angle,int ss,int width,int 
  if(id=="volley")volley();
  if(id=="heli")heli();
  if(id=="jet")jet();
+ if(id=="fighter")fighter();
  if(id=="boat")boat();
  if(id=="ship"||id=="frigate")warship(id=="ship");
  for(int k=0;k<3;k++)if(id.find(k==0?"rifle":k==1?"rocket":"engineer")==0)
     soldier(k,id.back()=='A'?1:id.back()=='B'?-1:0);
- render(dst,width,height,ax,ay,angle,ss,id!="heli"&&id!="jet"&&id!="frigate"&&id!="ship"&&id!="boat");
+ render(dst,width,height,ax,ay,angle,ss,id!="heli"&&id!="jet"&&id!="fighter"&&id!="frigate"&&id!="ship"&&id!="boat");
 }
