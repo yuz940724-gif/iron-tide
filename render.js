@@ -287,7 +287,6 @@ function particles(type, a, n = 1) {
       angle: Math.random() * 6.28,
       life: a.life || 0.7,
       color: a.color,
-      text: a.text,
       size: a.size || 18,
     });
 }
@@ -400,6 +399,59 @@ function rallyFlag(g, x, y) {
   g.fill();
   g.stroke();
   g.restore();
+}
+// The overview uses the same ground coordinates as radar and leaves all orders untouched.
+function mapPin(point, kind, color, label = '') {
+  return (
+    '<span class="mapPin ' +
+    kind +
+    '" style="left:' +
+    (100 * point.x) / W +
+    '%;top:' +
+    (100 * point.y) / H +
+    '%;--team:' +
+    color +
+    '">' +
+    label +
+    '</span>'
+  );
+}
+function startPins(size) {
+  return SX.slice(0, size)
+    .map((x, s) => mapPin({ x, y: SY[s] }, 'basePin', teamColors[s], s ? String(s) : '我'))
+    .join('');
+}
+function updateCameraFrame() {
+  const frame = $('cameraFrame');
+  if (!frame) return;
+  const width = vw / cam.z,
+    height = (2 * vh) / cam.z;
+  frame.style.left = (100 * (cam.x - width / 2)) / W + '%';
+  frame.style.top = (100 * (cam.y - height / 2)) / H + '%';
+  frame.style.width = (100 * width) / W + '%';
+  frame.style.height = (100 * height) / H + '%';
+}
+function overviewPins() {
+  const markers = [];
+  const scouts = run.a.filter((u) => u.s === 0 && u.hp > 0);
+  for (const node of run.ores) {
+    if (node.q <= 1) continue;
+    if (
+      scouts.some((a) => between(node, a) <= run.sight(a) ** 2) ||
+      run.scans.some((a) => a.s === 0 && between(node, a) < 790 ** 2)
+    )
+      markers.push(mapPin(node, 'orePin', node.gem ? '#81faff' : '#ffdc71'));
+  }
+  for (const a of run.a) {
+    if (a.hp <= 0 || !run.visible(a)) continue;
+    const color = teamColors[a.s];
+    if (a.k === 'mcv' || a.k === 'hq')
+      markers.push(mapPin(a, 'basePin', color, '<b>' + (a.s ? factions[run.p[a.s].c] : '我') + '</b>'));
+    else if (a.k === 'oil') markers.push(mapPin(a, 'oilPin', color));
+    else markers.push(mapPin(a, D[a.k].b ? 'structurePin' : 'unitPin', color));
+  }
+  markers.push('<span id="cameraFrame"></span>');
+  return markers.join('');
 }
 function minimap() {
   if (!run || !terrain) return;
@@ -574,7 +626,6 @@ function drawActor(a) {
     label(x - 26 / cam.z, y - up - (m.ay * scale) / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
-  if (a.capture) label(x, y - 36 * scale, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
   if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
     const capacity = selected && a.s === 0 && a.k === 'airfield',
       gauge = capacity || (selected && isFixedWing(a) && a.s === 0);
@@ -667,7 +718,7 @@ function drawUnitMarks(nearby) {
     const rise = (m.ay * scale) / m.scale + (ordnance ? 6 : 0);
     const hw = d.size * scale * 0.43;
     bodies.push({ x: x - hw, y: y - rise * 0.9, w: hw * 2, h: rise * 0.9 + hw / 2 });
-    if (d.b || a.capture || (a.k === 'mcv' && a.s !== 0) || x < 0 || x > vw || y < 0 || y - rise > vh) continue;
+    if (d.b || (a.k === 'mcv' && a.s !== 0) || x < 0 || x > vw || y < 0 || y - rise > vh) continue;
     const active = sel.has(a.id),
       detail = hover === a.id || (active && sel.size === 1);
     candidates.push({
@@ -697,8 +748,14 @@ function drawUnitMarks(nearby) {
   for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
     const size = detail ? 12 : 11;
     const flight = isFixedWing(a) && a.s === 0 && (active || detail) && flightLabels[a.flight];
+    const role = active && a.s === 0 && plane(a.k) === 0 && a.order?.slot?.role;
+    const rank = role && FORMATION_ROLES[role];
     const name = flight
       ? shortUnitName(a.k) + '·' + (a.flight === 'resupply' && !statPower(run.p[0]) ? '缺电' : flight)
+      : detail && a.s === 0 && D[a.k].inf && isArmy(a)
+      ? shortUnitName(a.k) + '·' + unitState(a)
+      : detail && rank
+      ? shortUnitName(a.k) + '·' + rank[0]
       : detail
       ? D[a.k].name
       : shortUnitName(a.k);
@@ -748,6 +805,8 @@ function drawUnitMarks(nearby) {
       color =
         flight && ['return', 'resupply', 'stranded'].includes(a.flight)
           ? '#ffcd64'
+          : rank
+          ? rank[1]
           : active && a.s === 0
           ? '#73ffe3'
           : team;
@@ -979,6 +1038,19 @@ function drawOrders() {
       q = project(rally.rally);
     routeLine(ctx, p.x, p.y, q.x, q.y, '#ffce53');
   } else if (sel.size) {
+    // The selected squad and its reserved positions share role colors.
+    for (const id of sel) {
+      const a = run.alive(id),
+        order = a?.order;
+      if (!order?.slot || a.s !== 0 || plane(a.k) !== 0 || dist(a, order) < 24) continue;
+      if (order.kind === 'attack' && !visible.some((b) => b.id === order.id)) continue;
+      const q = project(order);
+      if (q.x < 0 || q.y < 0 || q.x > vw || q.y > vh) continue;
+      const color = FORMATION_ROLES[order.slot.role][1];
+      ctx.lineWidth = 1.6;
+      circle(q.x, q.y, 8, '#091a22ac', color, 5);
+      circle(q.x, q.y, 2.4, color, null, 1.6);
+    }
     let lines = 0;
     for (const a of visible) {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
@@ -1002,6 +1074,7 @@ function drawOrders() {
         circle(q.x, q.y, r, null, color, r * 0.52);
       }
       if (target || attack) break;
+      if (order.slot && plane(a.k) === 0) continue;
       if (q.x < 0 || q.y < 0 || q.x > vw || q.y > vh) continue;
       ctx.lineWidth = 1;
       circle(q.x, q.y, 2.7, color, '#10291e');
@@ -1125,8 +1198,7 @@ function drawEffects() {
       let n = e.r * 6 + 5;
       ctx.globalAlpha = 0.35 * (1 - q);
       circle(x + r * Math.cos(e.angle) * q, y + r * 0.4 * Math.sin(e.angle) * q - q * 8, n + q * 10, '#dac9aa');
-    } else if (e.type === 'text') label(x, y - 22 * q, e.text, e.color, 15);
-    else if (e.type === 'order') {
+    } else if (e.type === 'order') {
       let rad = r * (1.2 - q);
       ctx.lineWidth = 2.4 / cam.z;
       circle(x, y, rad, null, e.color, rad * 0.57);
@@ -1139,6 +1211,41 @@ function drawEffects() {
       const r = (790 * ((s.until - run.time) % 2)) / 2;
       circle(s.x, s.y / 2, r, '#68deff0e', '#7cd7dcaa', r * 0.5);
     }
+}
+// Screen-space labels retain their size and travel distance at every zoom.
+// Leave the well's permanent ownership and production label readable.
+function drawIncome() {
+  if (!incomePulses.size) return;
+  const now = performance.now();
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const [key, pulse] of incomePulses) {
+    const age = (now - pulse.at) / (pulse.oil ? 1050 : 1550);
+    if (age >= 1) {
+      incomePulses.delete(key);
+      continue;
+    }
+    if (key === 'hud') continue;
+    const p = project(pulse);
+    if (p.x < 0 || p.x > vw || p.y < 0 || p.y > vh) continue;
+    const sprite = art[pulse.oil ? 'oil0' : 'refinery0'];
+    const roof = p.y - (sprite.ay / sprite.scale) * cam.z;
+    const start = roof - (pulse.oil ? 41 : 22);
+    const rise = reducedMotion.matches ? 0 : 32 * (1 - (1 - age) ** 2);
+    const y = start > 50 ? start - rise : p.y + ((sprite.h - sprite.ay) / sprite.scale) * cam.z + 48 - rise;
+    ctx.font = '800 ' + (pulse.oil ? 14 : 16) + 'px system-ui, sans-serif';
+    const w = Math.ceil(ctx.measureText(pulse.text).width / 2) + 6;
+    const x = clamp(Math.round(p.x), w + 2, vw - w - 2);
+    ctx.globalAlpha = Math.min(1, (1 - age) * 3.5);
+    ctx.fillStyle = '#07171fe8';
+    ctx.beginPath();
+    ctx.roundRect(x - w, y - 11, 2 * w, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = pulse.oil ? '#88ffd1' : '#ffdc72';
+    ctx.fillText(pulse.text, x, y);
+  }
+  ctx.restore();
 }
 // Sample only the visible part of the original terrain. Use this same
 // projection to repaint bridge decks above passing ships.
@@ -1268,6 +1375,7 @@ function draw() {
     }
     drawUnitMarks(nearby);
   } else unitMarks = [];
+  drawIncome();
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';

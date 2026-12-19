@@ -194,7 +194,11 @@ class Match {
     this.reconcileAirfields();
     this.recount();
     this.world.refresh(this.a);
-    for (let a of this.a) this.moveAway(a);
+    for (let a of this.a) {
+      // Construction elsewhere cannot eject an engineer already entering a well.
+      if (a.k === 'engineer' && a.order?.kind === 'capture' && this.atWell(a, this.alive(a.order.id))) continue;
+      this.moveAway(a);
+    }
   }
   deploy(a) {
     if (!a || !this.a.includes(a) || a.k !== 'mcv' || a.hp <= 0) return false;
@@ -557,6 +561,21 @@ class Match {
     const oil = dt * (p.owned.oil || 0) * 12;
     p.money += oil;
     p.oilIncome += oil;
+    // The ledger accrues continuously. Show one full payout per producing
+    // well, never a global timer tick immediately after ownership changes.
+    if (oil)
+      for (const well of this.own(s, 'oil')) {
+        if (well.paidSide !== s) {
+          well.paidSide = s;
+          well.payout = 0;
+        }
+        well.payout += dt;
+        if (well.payout + 1e-8 >= 1) {
+          const seconds = Math.floor(well.payout + 1e-8);
+          well.payout = Math.max(0, well.payout - seconds);
+          this.notify('income', { s, x: well.x, y: well.y, amount: 12 * seconds, kind: 'oil' });
+        }
+      }
     if (p.study && p.owned.lab && (p.study.left -= step) <= 0) {
       p.up[p.study.i] = true;
       p.study = null;
@@ -633,50 +652,192 @@ class Match {
     this.msg(0, '回收建筑 · +' + fmt(n), 'money');
   }
 
-  // Arrange each movement domain independently. Short-range combatants form
-  // the first ranks, and sorting each rank by lateral position limits crossing.
-  formation(list, p) {
+  // Use the bearing of the order, not screen up. The middle of each
+  // rank stays open for a different role, even with a very small squad.
+  formation(list, p, focus = null) {
     const orders = new Map();
     for (const t of [0, 1, 2]) {
       const group = list.filter((a) => plane(a.k) === t);
       if (group.length < 2) continue;
-      let dx = 0,
-        dy = 0,
-        gap = 44;
-      for (const a of group) {
-        dx += p.x - a.x;
-        dy += p.y - a.y;
-        gap = Math.max(gap, D[a.k].r * 2.6);
-      }
-      const angle = Math.atan2(dy, dx),
-        cx = Math.cos(angle),
-        cy = Math.sin(angle);
-      const cols = Math.ceil(Math.sqrt(group.length * 1.3));
-      const rows = Math.ceil(group.length / cols);
-      const rank = (a) =>
-        !isArmy(a) ? 3 : D[a.k].range >= 390 ? 2 : ['flakcar', 'rocket'].includes(a.k) ? 1 : 0;
-      const lateral = (a) => a.y * cx - a.x * cy;
-      group.sort((a, b) => rank(a) - rank(b) || lateral(a) - lateral(b));
-      for (let row = 0; row < rows; row++) {
-        const line = group.slice(row * cols, (row + 1) * cols).sort((a, b) => lateral(a) - lateral(b));
-        for (const [i, unit] of line.entries()) {
-          const side = (i - (line.length - 1) / 2) * gap;
-          const depth = ((rows - 1) / 2 - row) * gap;
-          const point = {
-            x: clamp(p.x + cx * depth - cy * side, 25, W - 25),
-            y: clamp(p.y + (cy * depth + cx * side) * 1.25, 25, H - 25),
-          };
-          orders.set(unit, point);
+      const centerX = group.reduce((n, a) => n + a.x, 0) / group.length;
+      const centerY = group.reduce((n, a) => n + a.y, 0) / group.length;
+      const angle = Math.atan2(p.y - centerY, p.x - centerX);
+      const ux = Math.cos(angle),
+        uy = Math.sin(angle);
+      const lateral = (a) => (a.y - centerY) * ux - (a.x - centerX) * uy;
+      const range = Math.hypot(p.x - centerX, p.y - centerY);
+      const pace = Math.min(...group.map((a) => D[a.k].speed));
+      const local = t === 0 && group.every((a) => Math.hypot(a.x - centerX, a.y - centerY) < 780);
+      const bridge = local && this.formationBridge({ x: centerX, y: centerY }, p);
+      const roles = { armor: [], flank: [], cover: [], guns: [], support: [] };
+      for (const a of group) roles[formationRole(a)].push(a);
+      const gap = t ? Math.max(...group.map((a) => D[a.k].r * 2.7)) : 66;
+      const mixed = Object.values(roles).filter((row) => row.length).length > 1;
+      const frontRange = Math.min(245, ...group.filter(isArmy).map((a) => D[a.k].range - 56));
+      const width = Math.min(6, Math.ceil(Math.sqrt(group.length * 1.55)));
+      const armorWidth = Math.min(roles.armor.length, width);
+      const places = [];
+      function row(units, role, front, spacing = gap) {
+        const cols = Math.min(width, units.length);
+        for (let offset = 0; offset < units.length; offset += cols) {
+          const line = units.slice(offset, offset + cols).sort((a, b) => lateral(a) - lateral(b));
+          for (const [i, a] of line.entries()) {
+            places.push({
+              a,
+              role,
+              side: (i - (line.length - 1) / 2) * spacing,
+              depth: front - Math.floor(offset / cols) * gap,
+            });
+          }
         }
+      }
+      // Keep the guns behind escorts. Infantry fill the two shoulders,
+      // rather than occupying the same lane as the advancing armor.
+      let rear = 0;
+      if (roles.armor.length) {
+        row(roles.armor, 'armor', 0);
+        rear = -Math.ceil(roles.armor.length / width) * gap;
+      }
+      if (armorWidth && roles.flank.length) {
+        const wings = roles.flank.sort((a, b) => lateral(a) - lateral(b));
+        const spread = ((armorWidth + 1) * gap) / 2;
+        const lanes = Math.min(3, Math.ceil(wings.length / 6));
+        for (const [i, a] of wings.entries()) {
+          const j = Math.min(i, wings.length - 1 - i),
+            col = j % lanes;
+          const direction = i < wings.length / 2 ? -1 : 1;
+          places.push({
+            a,
+            role: 'flank',
+            side: direction * (spread + col * 52),
+            depth: -30 - Math.floor(j / lanes) * 56,
+          });
+        }
+      } else if (roles.flank.length) {
+        row(roles.flank, 'flank', 0, t ? gap : 54);
+        rear = -Math.ceil(roles.flank.length / width) * gap;
+      }
+      if (roles.cover.length) {
+        row(roles.cover, 'cover', rear - (rear ? 18 : 0));
+        rear -= Math.ceil(roles.cover.length / width) * gap + 18;
+      }
+      if (roles.guns.length) {
+        row(roles.guns, 'guns', rear - (rear ? 64 : 0));
+        rear -= Math.ceil(roles.guns.length / width) * gap + 64;
+      }
+      row(roles.support, 'support', rear);
+      const mid = (Math.min(...places.map((v) => v.depth)) + Math.max(...places.map((v) => v.depth))) / 2;
+      const delay = Math.min(
+        2,
+        Math.max(
+          0,
+          ...places.map(
+            ({ a, depth }) => (depth - mid - (a.x - centerX) * ux - (a.y - centerY) * uy) / D[a.k].speed
+          )
+        )
+      );
+      const taken = [];
+      for (const { a, role, side, depth } of places) {
+        const forward = depth - mid;
+        let dx = ux * forward - uy * side,
+          dy = uy * forward + ux * side;
+        const lane = { ux, uy, side, role, frontRange: mixed && !t ? frontRange : 0 };
+        if (focus) ({ dx, dy } = this.firingOffset(a, focus, lane));
+        const spot = this.openSlot(a, { x: p.x + dx, y: p.y + dy }, taken, focus);
+        taken.push({ ...spot, r: D[a.k].r });
+        const slot = { role, dx: spot.x - p.x, dy: spot.y - p.y };
+        if (bridge) {
+          const margin = bridge.w / 2 - CELL;
+          slot.via = {
+            x: bridge.x + clamp(-bridge.direction * side, -margin, margin),
+            y: bridge.y,
+            direction: bridge.direction,
+          };
+        }
+        if (!focus && !t && mixed && isArmy(a)) slot.lane = lane;
+        if (local && mixed && range > 380) {
+          // First spread into lanes on open ground. At bridges the pathfinder
+          // can still funnel a column and restore its ranks on the far bank.
+          const lead = Math.min(range * 0.4, 320);
+          const entry = {
+            x: centerX + ux * (lead + forward) - uy * side,
+            y: centerY + uy * (lead + forward) + ux * side,
+          };
+          if (
+            entry.x > 24 &&
+            entry.y > 24 &&
+            entry.x < W - 24 &&
+            entry.y < H - 24 &&
+            this.world.line(t, a, entry) &&
+            (!focus || dist(entry, p) > this.reach(a, focus))
+          )
+            slot.entry = entry;
+          slot.pace = pace;
+          slot.start = this.time + delay;
+          slot.distance = range + (focus ? slot.dx * ux + slot.dy * uy - forward : 0);
+        }
+        orders.set(a, { ...spot, slot });
       }
     }
     return orders;
   }
+  // Both a deliberate attack and contact on the march use the same arc.
+  // Armor screens the shortest-ranged weapon. Keep AA and guns further back.
+  firingOffset(a, target, { role, side, ux, uy, frontRange }) {
+    const reach = this.reach(a, target);
+    const radius =
+      role === 'armor' && frontRange
+        ? Math.min(reach - 14, frontRange + D[target.k].r)
+        : reach - Math.max(14, reach * 0.055);
+    const angle = Math.atan2(side, radius * 0.92);
+    const back = radius * Math.cos(angle),
+      lateral = radius * Math.sin(angle);
+    return { dx: -ux * back - uy * lateral, dy: -uy * back + ux * lateral };
+  }
+  firingPost(a, target) {
+    const lane = a.order?.slot?.lane;
+    if (!lane || isFlying(target) || (target.x - a.x) * lane.ux + (target.y - a.y) * lane.uy < 0) return null;
+    const { dx, dy } = this.firingOffset(a, target, lane);
+    const post = { x: target.x + dx, y: target.y + dy };
+    if (post.x < 25 || post.y < 25 || post.x > W - 25 || post.y > H - 25 || !this.world.line(0, a, post))
+      return null;
+    return post;
+  }
+  openSlot(a, desired, taken, focus) {
+    const domain = plane(a.k),
+      r = D[a.k].r;
+    // Resolve overlapping ranks, shorelines, buildings and map edges once,
+    // without performing an additional long route search per soldier.
+    for (let i = 0; i < 90; i++) {
+      const radius = Math.sqrt(i) * 31;
+      const point = {
+        x: clamp(desired.x + Math.cos(i * 2.4) * radius, 25, W - 25),
+        y: clamp(desired.y + Math.sin(i * 2.4) * radius, 25, H - 25),
+      };
+      if (!this.world.free(domain, ix(point.x, point.y))) continue;
+      if (focus && dist(point, focus) > this.reach(a, focus) - 10) continue;
+      if (!taken.some((b) => between(b, point) < (r + b.r + 10) ** 2)) return point;
+    }
+    return center(this.world.nearest(domain, desired));
+  }
   command(units, p, mode = 'move', target = null) {
+    if (mode === 'capture') {
+      if (!target || !D[target.k]?.b || this.alive(target.id) !== target) return 0;
+      units = units.filter((a) => a.k === 'engineer' && a.hp > 0 && this.alive(a.id) === a);
+      if (target.k === 'oil') {
+        const team = units[0]?.s;
+        if (!units.length || target.s === team || this.assignedEngineer(team, target)) return 0;
+        const free = units.filter((a) => a.order?.kind !== 'capture');
+        const pool = free.length ? free : units;
+        units = [pool.reduce((a, b) => (between(a, target) <= between(b, target) ? a : b))];
+      } else units = units.filter((a) => a.s === target.s && target.hp < target.max);
+    }
     const list = units.filter((a) => !D[a.k].b && a.hp > 0);
     const moving = mode === 'move' || mode === 'march';
     const regular = list.filter((a) => !isFixedWing(a));
-    const slots = moving && regular.length > 1 ? this.formation(regular, p) : null;
+    const focus = mode === 'attack' && target;
+    const eligible = focus ? regular.filter((a) => this.canFire(a, focus)) : regular;
+    const slots = (moving || focus) && eligible.length > 1 ? this.formation(eligible, focus || p, focus) : null;
     let count = 0;
     for (const a of list) {
       if (isFixedWing(a)) {
@@ -688,11 +849,11 @@ class Match {
       if (mode === 'patrol' || mode === 'return' || mode === 'bomb' || a.flight === 'stranded') continue;
       // Never charge harmlessly at an airborne target or drag a miner into a firefight.
       if (mode === 'attack' && (!target || !this.canFire(a, target))) continue;
-      if (mode === 'capture' && a.k !== 'engineer') continue;
       if (mode === 'mine' && a.k !== 'miner') continue;
       if (mode === 'hold' && !isArmy(a)) continue;
       count++;
       delete a.defending;
+      if (a.k === 'engineer' && a.order?.kind === 'capture') this.moveAway(a);
       a.hold = mode === 'hold';
       a.guard = null;
       a.regroupUntil = 0;
@@ -700,7 +861,6 @@ class Match {
       a.victim = 0;
       a.route = [];
       delete a.goal;
-      a.capture = 0;
       if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
         a.ore = mode === 'mine' ? target.id : null;
         a.returning = mode === 'mine' ? a.cargo >= 480 : !!a.cargo;
@@ -712,6 +872,7 @@ class Match {
           y: clamp(dest.y, 25, H - 25),
           id: target?.id,
         };
+        if (dest.slot && mode !== 'move') a.order.slot = dest.slot;
       }
     }
     return count;
@@ -973,7 +1134,16 @@ class Match {
     const v = a.route[0],
       len = dist(a, v),
       angle = Math.atan2(v.y - a.y, v.x - a.x);
-    let step = Math.min(D[a.k].speed * dt, len);
+    let speed = D[a.k].speed;
+    const slot = a.order?.slot;
+    if (slot?.pace && !a.guard) {
+      // Slower units never receive a speed bonus. Let a scout or AA escort
+      // catch up at full speed after a detour, but prevent it racing ahead.
+      const expected = slot.distance - (this.time - slot.start) * slot.pace;
+      const lag = dist(a, a.order) - expected;
+      if (expected > 0) speed = Math.min(speed, Math.max(slot.pace * 0.44, slot.pace + lag * 0.9));
+    }
+    let step = Math.min(speed * dt, len);
     const x = a.x + Math.cos(angle) * step,
       y = a.y + Math.sin(angle) * step;
     // Another unit can nudge us off a previously clear line at a bridge or
@@ -1006,7 +1176,7 @@ class Match {
           amount = Math.round(a.cargo);
         p.money += amount;
         p.earned += amount;
-        this.notify('income', { s: a.s, x: ref.x, y: ref.y, amount });
+        this.notify('income', { s: a.s, x: ref.x, y: ref.y, amount, kind: 'ore' });
         a.returning = false;
         a.cargo = 0;
         a.goal = null;
@@ -1044,29 +1214,51 @@ class Match {
       a.goal = null;
     }
   }
+  // One oil order commits one engineer, even when an entire squad is selected.
+  assignedEngineer(s, well) {
+    return this.a.some(
+      (a) =>
+        a.s === s && a.hp > 0 && a.k === 'engineer' && a.order?.kind === 'capture' && a.order.id === well.id
+    );
+  }
+  atWell(a, b) {
+    return b?.k === 'oil' && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= D.oil.size + 2 * CELL;
+  }
   service(a, dt) {
     let order = a.order,
       b = this.alive(order?.id);
-    if (order && order.kind === 'capture') {
-      if (!b || (b.s === a.s && b.k === 'oil')) {
+    if (order?.kind === 'capture') {
+      if (!b || !D[b.k].b || (b.k === 'oil' ? b.s === a.s : b.s !== a.s || b.hp === b.max)) {
         a.order = null;
-        return;
-      }
-      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > D[b.k].size + 88) {
-        this.walk(a, b, dt);
+        this.moveAway(a);
         return;
       }
       if (b.k === 'oil') {
-        a.capture = (a.capture || 0) + dt / 3;
-        if (a.capture >= 1) {
-          const previous = b.s;
-          b.s = a.s;
-          a.order = null;
-          a.capture = 0;
-          this.recount();
-          if (b.s === 0) this.msg(0, '油井占领成功 · 每秒收入 +12', 'ready', b);
-          else if (previous === 0) this.msg(0, factions[this.p[b.s].c] + '夺取了我方油井', 'alert', b);
+        // Ordinary pathfinding stops outside blocked buildings. Cross the
+        // well's footprint at walking speed and transfer ownership on entry.
+        if (!this.atWell(a, b)) {
+          this.walk(a, b, dt);
+          return;
         }
+        const distance = dist(a, b);
+        const step = D.engineer.speed * dt;
+        if (distance > D.oil.r * 0.5 + step) {
+          a.dir = Math.atan2(b.y - a.y, b.x - a.x);
+          a.x += Math.cos(a.dir) * step;
+          a.y += Math.sin(a.dir) * step;
+          a.moving = true;
+          return;
+        }
+        const previous = b.s;
+        b.s = a.s;
+        a.order = null;
+        // Defer removal to normal tick cleanup, bypassing combat death,
+        // explosions and kill/loss credit. The next actor still gets its turn.
+        a.hp = 0;
+        this.recount();
+        this.notify('capture', { s: b.s, x: b.x, y: b.y, id: b.id, engineerId: a.id, previous });
+        if (b.s === 0) this.msg(0, '工程师已进驻油井 · 每秒收入 +12', 'ready', b);
+        else if (previous === 0) this.msg(0, factions[this.p[b.s].c] + '夺取了我方油井', 'alert', b);
         return;
       }
     }
@@ -1218,13 +1410,32 @@ class Match {
   // A guard may step forward for a clear shot, but it never detours across
   // a bridge for an incidental target. Explicit focus orders can take detours.
   intercept(a, e, range, distance) {
-    if (D[a.k].b || a.hold || !D[e.k].damage || this.time < a.regroupUntil) return null;
-    const leash = a.order ? 88 : 145;
-    if (distance > range + leash || (a.guard && between(a.guard, e) > (range + leash) ** 2)) return null;
-    if (distance > this.sight(a) + D[e.k].r) return null;
+    const infantry = D[a.k].inf && D[a.k].damage;
+    if (D[a.k].b || a.hold || (!infantry && !D[e.k].damage) || this.time < a.regroupUntil) return null;
+    const limit = infantry
+      ? this.sight(a) + D[e.k].r
+      : Math.min(range + (a.order ? 88 : 145), this.sight(a) + D[e.k].r);
+    if (distance > limit || (a.guard && between(a.guard, e) > limit ** 2)) return null;
     const fraction = (distance - range + 6) / distance;
     const point = { x: a.x + (e.x - a.x) * fraction, y: a.y + (e.y - a.y) * fraction };
-    return this.world.line(plane(a.k), a, point) ? point : null;
+    if (this.world.line(plane(a.k), a, point)) return point;
+    if (!infantry) return null;
+    // A friendly structure may block the direct approach. Check a few nearby
+    // firing positions, never a long path around a bay or over another bridge.
+    const start = a.guard || a,
+      length = dist(start, e);
+    if (length < range) return null;
+    const ux = (e.x - start.x) / length,
+      uy = (e.y - start.y) / length;
+    for (const side of [80, -80, 120, -120, 160, -160, 200, -200]) {
+      const alt = { x: start.x + ux * length * 0.42 - uy * side, y: start.y + uy * length * 0.42 + ux * side };
+      if (alt.x < 16 || alt.y < 16 || alt.x > W - 16 || alt.y > H - 16 || !this.world.line(0, a, alt)) continue;
+      const remain = dist(alt, e),
+        scale = Math.min(1, (range - 6) / remain);
+      const shot = { x: e.x + (alt.x - e.x) * scale, y: e.y + (alt.y - e.y) * scale };
+      if (this.world.line(0, alt, shot)) return alt;
+    }
+    return null;
   }
   acquire(a) {
     let target = null,
@@ -1234,7 +1445,8 @@ class Match {
       const d = D[e.k],
         range = this.reach(a, e),
         sq = between(a, e);
-      if (sq > (range + 145) ** 2) continue;
+      const radius = D[a.k].inf ? Math.max(range, this.sight(a) + d.r) : range + 145;
+      if (sq > radius ** 2) continue;
       const distance = Math.sqrt(sq);
       const outside = distance > range;
       if (outside && !this.intercept(a, e, range, distance)) continue;
@@ -1314,7 +1526,7 @@ class Match {
     if (!target && o?.kind === 'attack') o = a.order = null;
     if (d.damage) {
       if (!target) {
-        if ((this.tickID + a.id) % 4 === 0 || (a.victim && a.cool <= 0 && a.cool > -dt))
+        if ((this.tickID + a.id) % (d.inf ? 2 : 4) === 0 || (a.victim && a.cool <= 0 && a.cool > -dt))
           target = this.acquire(a);
         else if (a.victim) {
           const previous = this.alive(a.victim);
@@ -1324,19 +1536,34 @@ class Match {
       if (target) {
         const range = this.reach(a, target),
           distance = dist(a, target);
+        const slot = o?.kind === 'attack' && o.slot;
+        if (slot) {
+          o.x = clamp(target.x + slot.dx, 25, W - 25);
+          o.y = clamp(target.y + slot.dy, 25, H - 25);
+        }
         if (distance <= range) {
           a.dir = Math.atan2(target.y - a.y, target.x - a.x);
           if (a.cool <= 0) this.fire(a, target);
+          else if (o?.slot) {
+            // Continue into a free firing lane between salvos.
+            const post = slot ? o : this.firingPost(a, target);
+            if (post && dist(a, post) > 12 && (!slot || this.world.line(plane(a.k), a, post))) {
+              const facing = a.dir;
+              this.walk(a, post, dt);
+              a.dir = facing;
+            }
+          }
           return;
         }
         if (o?.kind === 'attack') {
-          this.walk(a, target, dt);
+          if (slot && this.world.free(plane(a.k), ix(o.x, o.y))) this.followFormation(a, o, dt);
+          else this.walk(a, target, dt);
           return;
         }
         const point = this.intercept(a, target, range, distance);
         if (point) {
           if (!a.guard) a.guard = { x: a.x, y: a.y };
-          this.walk(a, point, dt, 2);
+          this.walk(a, this.firingPost(a, target) || point, dt, 2);
           return;
         }
         a.victim = 0;
@@ -1348,20 +1575,69 @@ class Match {
         a.goal = null;
       }
     }
-    if (o && !d.b && this.walk(a, o, dt)) {
+    if (o && !d.b && this.followFormation(a, o, dt)) {
       a.order = null;
       a.goal = null;
     }
   }
+  followFormation(a, o, dt) {
+    const slot = o.slot;
+    if (slot?.entry) {
+      if (
+        dist(a, o) > dist(slot.entry, o) + 24 &&
+        this.time - slot.start < 6 &&
+        this.world.line(plane(a.k), a, slot.entry) &&
+        !this.walk(a, slot.entry, dt, 18)
+      )
+        return false;
+      delete slot.entry;
+      a.route = [];
+      delete a.goal;
+    }
+    if (slot?.via) {
+      // Release the lane near midspan, before a convoy can pile up on one
+      // waypoint. Drop it sooner if a moving target has come back across.
+      const via = slot.via;
+      if ((o.y - via.y) * via.direction > 0 && !this.walk(a, via, dt, 3 * CELL)) return false;
+      delete slot.via;
+      a.route = [];
+      delete a.goal;
+    }
+    return this.walk(a, o, dt);
+  }
+  formationBridge(origin, target) {
+    const map = this.world.map;
+    const bank = (p) => {
+      const i = clamp(Math.round(p.x), 0, W - 1);
+      return p.y < 2 * map.top[i] ? -1 : p.y > 2 * map.bottom[i] ? 1 : 0;
+    };
+    const direction = bank(target);
+    if (bank(origin) * direction !== -1) return null;
+    // Choose once for the whole squad. Independent paths at the watershed
+    // between two bridges can otherwise separate neighboring soldiers by a river.
+    let best = Infinity;
+    let bridge = null;
+    for (const { x, w } of map.bridges) {
+      const i = Math.round(x);
+      const midpoint = { x, y: map.top[i] + map.bottom[i] };
+      const cost = dist(origin, midpoint) + dist(midpoint, target);
+      if (cost < best) {
+        best = cost;
+        bridge = { ...midpoint, w, direction };
+      }
+    }
+    return bridge;
+  }
   separate() {
-    const cells = new Map();
+    const cells = new Map(),
+      stride = Math.ceil(W / 96) + 2;
     for (let a of this.a) {
       if (D[a.k].b || a.hp <= 0 || isParked(a)) continue;
       const t = plane(a.k);
-      let key = Math.floor(a.x / 96) + Math.floor(a.y / 96) * 64;
+      let key = Math.floor(a.x / 96) + Math.floor(a.y / 96) * stride;
       for (let j = -1; j <= 1; j++)
         for (let l = -1; l <= 1; l++) {
-          let line = cells.get(key + l + j * 64);
+          let line = cells.get(key + l + j * stride);
           if (!line) continue;
           for (let b of line) {
             if (plane(b.k) !== t) continue;
@@ -1478,7 +1754,11 @@ class Match {
       // immediately, even when another factory finishes on the same tick.
       ai.wait = this.time + scheme.recruit;
       const turn = ai.turn++;
-      const engineer = !p.owned.engineer && turn % 4 === 1 && this.a.some((a) => a.k === 'oil' && a.s !== s);
+      const engineer =
+        turn % 4 === 1 &&
+        this.time >= (ai.engineerAfter || 0) &&
+        !p.owned.engineer &&
+        this.a.some((a) => a.k === 'oil' && a.s !== s);
       const infantry = engineer ? 'engineer' : turn % 2 === 1 ? 'rocket' : 'rifle';
       // Advance the armor mix only on successful vehicle purchases. Infantry
       // and aircraft orders must not skip another country's specialty.
@@ -1507,6 +1787,9 @@ class Match {
       for (const slot of new Set([priority, 3, 2, 4])) {
         if (q[slot].length || (slot === 3 && !p.owned.miner)) continue;
         if (choices[slot].some(enlist)) {
+          // A new paid engineer is needed after entry. Space these orders
+          // apart even if the previous engineer just reached a well.
+          if (slot === 2 && engineer) ai.engineerAfter = this.time + 90;
           if (slot === 3) ai.motor = (ai.motor || 0) + 1;
           break;
         }
@@ -1514,7 +1797,9 @@ class Match {
     }
     for (let e of this.own(s, 'engineer')) {
       if (e.order) continue;
-      let o = this.a.filter((a) => a.k === 'oil' && a.s !== s).sort((a, b) => between(a, e) - between(b, e))[0];
+      const o = this.a
+        .filter((a) => a.k === 'oil' && a.s !== s && !this.assignedEngineer(s, a))
+        .sort((a, b) => between(a, e) - between(b, e))[0];
       if (o) this.command([e], o, 'capture', o);
     }
     const target = this.opponent(s, ai.n);

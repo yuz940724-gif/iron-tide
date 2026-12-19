@@ -154,12 +154,15 @@ function usePoint(loc, u, force = false, onPreview = false) {
     hud();
     return;
   }
-  let engineer = team.some((b) => b.k === 'engineer');
-  if (!mode && team.length && u && (u.k === 'oil' || (u.s === 0 && D[u.k].b && u.hp < u.max)) && engineer) {
-    run.command(team, u, 'capture', u);
+  const engineer = team.some((b) => b.k === 'engineer');
+  if (!mode && engineer && u && (u.k === 'oil' ? u.s !== 0 : u.s === 0 && D[u.k].b && u.hp < u.max)) {
+    if (!run.command(team, u, 'capture', u)) {
+      announce(u.k === 'oil' ? '已有工程师前往这座油井' : '该建筑无需维修');
+      return;
+    }
     marker(u);
     clearMode();
-    announce(u.k === 'oil' ? '工程师前往油井' : '工程师前往维修', 'move');
+    announce(u.k === 'oil' ? '工程师前往油井 · 进驻后离队' : '工程师前往维修', 'move');
     hud();
     return;
   }
@@ -184,7 +187,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
     }
     choose([u]);
     if (u.k === 'miner') announce('自动采矿中 · 可点矿脉指定目标');
-    else if (u.k === 'engineer') announce('点油井占领，或点受损建筑维修');
+    else if (u.k === 'engineer') announce('点油井进驻，或点受损建筑维修');
     return;
   }
   if (!team.length) {
@@ -553,6 +556,7 @@ window.onkeydown = (e) => {
   let action = {
     ' ': 'home',
     q: 'all',
+    v: 'overview',
     x: 'stop',
     m: 'march',
     f: 'move',

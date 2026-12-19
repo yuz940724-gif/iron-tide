@@ -40,11 +40,12 @@ function unitState(a) {
   if (a.mining) return '采矿';
   if (a.returning) return '运矿';
   if (a.order?.kind === 'attack') return '集火';
-  if (a.victim && run.alive(a.victim)) return '交火';
+  if (a.victim && run.alive(a.victim)) return a.moving ? '迎击' : '交火';
   if (a.order?.kind === 'march') return '推进';
   if (a.order?.kind === 'move') return isArmy(a) ? '强移' : '移动';
-  if (a.order?.kind === 'capture') return '执行任务';
-  return isArmy(a) ? '警戒' : '待命';
+  if (a.order?.kind === 'capture') return run.alive(a.order.id)?.k === 'oil' ? '前往进驻' : '前往维修';
+  if (a.guard) return '归位';
+  return isArmy(a) ? (D[a.k].inf ? '自动警戒' : '警戒') : '待命';
 }
 function selectTroops(list, additive = false, focus = false) {
   if (!list.length) return;
@@ -143,12 +144,17 @@ function forcePanel(units) {
   lastUnit = first?.id || 0;
   const oneType = first && chosen.every((a) => a.k === first.k);
   const title = first ? (oneType ? shortUnitName(first.k) : '已选') + ' ×' + chosen.length : '点卡片选同类';
+  const ranks = chosen.filter((a) => a.order?.slot && plane(a.k) === 0);
   const status = !first
     ? ''
     : chosen.length === 1
     ? isFixedWing(first)
       ? flightStatus(first)
       : unitState(first) + ' · ' + Math.ceil(first.hp) + '/' + first.max
+    : new Set(ranks.map((a) => a.order.slot.role)).size > 1
+    ? ranks.some((a) => a.order.kind === 'attack')
+      ? '分区集火'
+      : '分区推进'
     : oneType && first.k === 'jet'
     ? chosen.filter((a) => a.flight === 'ready').length + ' 待命 · ' + chosen.filter(isFlying).length + ' 在空'
     : oneType && first.k === 'fighter'

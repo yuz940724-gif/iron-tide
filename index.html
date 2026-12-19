@@ -24,7 +24,7 @@ window.addEventListener('error', event => {
 </script>
 <link rel="icon" href="art/mark.svg" type="image/svg+xml">
 <link rel="preload" href="./art/cover.webp" as="image">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <main id="lobby">
@@ -40,8 +40,11 @@ window.addEventListener('error', event => {
   <div class="label">选择国家<button data-a="tree" data-icon="tree">科技树</button></div>
   <div id="nations"></div>
   <div id="intro"></div>
-  <div class="label">战场地图<div id="countMap"></div></div>
-  <div id="mapChoose"><img id="mapPreview" alt="地图预览"><div class="previewTitle"><b id="mapTitle"></b><span id="mapInfo"></span></div><div class="paging"><button data-a="prev" aria-label="上一张地图" data-icon="left"></button><button data-a="next" aria-label="下一张地图" data-icon="right"></button></div></div>
+  <div class="label">战场地图<span id="mapGrowth"></span><div id="countMap"></div></div>
+  <div id="mapChoose">
+   <button data-a="overview" id="previewBoard" data-icon="full" aria-label="查看完整地图与出生点"><img id="mapPreview" alt=""><span id="startPins"></span></button>
+   <div class="previewTitle"><b id="mapTitle"></b><span id="mapInfo"></span><small id="mapExtent"></small></div>
+   <div class="paging"><button data-a="prev" aria-label="上一张地图" data-icon="left"></button><button data-a="next" aria-label="下一张地图" data-icon="right"></button></div></div>
   <div class="level"><span class="label">参战规模</span><div id="sizes" role="group" aria-label="参战规模"></div></div>
   <div class="level"><span class="label" id="levelLabel">电脑难度<small>最早出兵</small></span><div id="levels"></div></div>
   <div id="starts"><button id="continue" data-a="resume" hidden>继续战局</button><button id="begin" class="gold" data-a="start">开始作战 <span data-icon="forward"></span></button></div>
@@ -58,7 +61,7 @@ window.addEventListener('error', event => {
   <div id="mission"></div>
   <div id="toast" hidden></div>
   <div id="support"></div>
-  <div id="zoom"><button data-a="plus" aria-label="放大">+</button><button data-a="minus" aria-label="缩小">−</button></div>
+  <div id="zoom"><button data-a="overview" title="战术地图 (V)">全图</button><button data-a="plus" aria-label="放大">+</button><button data-a="minus" aria-label="缩小">−</button></div>
   <div id="modeHint" hidden></div>
   <div id="buildingMenu" role="group" aria-label="建筑操作" hidden></div>
  </div>
@@ -80,6 +83,6 @@ window.addEventListener('error', event => {
 </main>
 <div id="tip" hidden></div>
 <div id="veil" hidden><div id="popup" class="steel" role="dialog" aria-modal="true"></div></div>
-<script src="rules.js?v=6"></script><script src="world.js?v=6"></script><script src="match.js?v=6"></script><script src="audio.js?v=6"></script><script src="music.js?v=6"></script>
-<script src="icons.js?v=6"></script><script src="render.js?v=6"></script><script src="forces.js?v=6"></script><script src="game.js?v=6"></script><script src="buildings.js?v=6"></script><script src="controls.js?v=6"></script>
+<script src="rules.js?v=7"></script><script src="world.js?v=7"></script><script src="match.js?v=7"></script><script src="audio.js?v=7"></script><script src="music.js?v=7"></script>
+<script src="icons.js?v=7"></script><script src="render.js?v=7"></script><script src="forces.js?v=7"></script><script src="game.js?v=7"></script><script src="buildings.js?v=7"></script><script src="controls.js?v=7"></script>
 </body></html>

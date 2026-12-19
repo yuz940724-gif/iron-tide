@@ -117,13 +117,60 @@ function lobby() {
     '<b>' + n.doctrine + '</b><span>专属 · ' + D[n.special].name + '</span><div>' + n.perks + '</div>';
   $('countMap').innerHTML = '<b>0' + (i + 1) + '</b> / 03';
   $('mapTitle').textContent = maps[i];
-  $('mapInfo').textContent = '大型 · ' + ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
+  $('mapInfo').textContent = ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
+  $('mapExtent').textContent = W + ' × ' + H;
+  $('mapGrowth').textContent = '原面积的 ' + (W * H) / (4800 * 5760) + ' 倍';
+  $('startPins').innerHTML = startPins(opt.size);
   const img = 'art/land/thumb' + i + '.webp';
   $('mapPreview').src = window.PACK ? PACK[img] : img;
   $('continue').hidden = !storage.get('battle', null)?.match;
   storage.put('settings', opt);
 }
+function overview() {
+  const playing = !!run;
+  const options = playing ? run.opt : opt;
+  let hint = '已暂停 · 白框为当前视野，点地图定位并继续';
+  if (!playing) {
+    // Compare straight-line spawn distances. Ground routes also depend on the bridge.
+    const before = options.size === 2 ? Math.hypot(3200, 2600) : 2600;
+    const now = Math.min(...SX.slice(1, options.size).map((x, i) => Math.hypot(x - SX[0], SY[i + 1] - SY[0])));
+    hint = '虚线为旧图大小 · 最近敌军直线距离 ' + Math.round(before) + ' → ' + Math.round(now);
+  }
+  const title = maps[options.map] + (playing ? ' · 战术地图' : ' · 出生点');
+  popup(
+    'overview',
+    title,
+    '<div id="strategicMap" class="' +
+      (playing ? 'liveMap' : 'sizeMap') +
+      '">' +
+      '<img alt="" draggable="false">' +
+      (playing ? overviewPins() : startPins(options.size)) +
+      '</div><div class="mapLegend">' +
+      (playing
+        ? '<span class="oreKey">矿区</span><span class="oilKey">油井</span>'
+        : '<span>4800 × 5760 → ' + W + ' × ' + H + '</span>') +
+      '<b>' +
+      $('mapGrowth').textContent +
+      '</b></div><div class="mapNote">' +
+      hint +
+      '</div>'
+  );
+  const board = $('strategicMap');
+  // Lobby thumbnails include illustrative ore deposits. Use the bare terrain in battle.
+  board.querySelector('img').src = playing ? terrain.img.src : $('mapPreview').src;
+  if (playing) {
+    updateCameraFrame();
+    board.onclick = (e) => {
+      const rect = board.getBoundingClientRect();
+      panTo({ x: (W * (e.clientX - rect.left)) / rect.width, y: (H * (e.clientY - rect.top)) / rect.height });
+      hideModal();
+      hud();
+      draw();
+    };
+  }
+}
 function boot() {
+  $('funds').innerHTML = '<span id="fundsValue"></span><span id="fundsGain" hidden></span>';
   document
     .querySelectorAll('[data-icon]')
     .forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon)));
@@ -144,7 +191,54 @@ function announce(text, tone, life = 2.7) {
   toastUntil = performance.now() + life * 1000;
   if (tone) sfx.play(tone);
 }
+// Keep a receipt readable for the same duration at every simulation speed.
+// Combine simultaneous payouts in the HUD. Each building displays its own contribution.
+const incomePulses = new Map();
+function recordIncome(a) {
+  const now = performance.now();
+  const add = (key) => {
+    let pulse = incomePulses.get(key);
+    if (!pulse || now - pulse.at >= 720) {
+      pulse = { x: a.x, y: a.y, oil: a.kind === 'oil', at: now, amount: 0 };
+      incomePulses.set(key, pulse);
+    }
+    pulse.amount += a.amount;
+    pulse.text = '+' + fmt(pulse.amount);
+    return pulse;
+  };
+  add(a.x + '/' + a.y);
+  const previous = incomePulses.get('hud');
+  const total = add('hud');
+  const gain = $('fundsGain');
+  gain.textContent = total.text;
+  if (total !== previous) {
+    for (const animation of gain.getAnimations()) animation.cancel();
+    gain.hidden = false;
+    const offset = reducedMotion.matches ? 0 : 4;
+    const animation = gain.animate(
+      [
+        { opacity: 0.6, transform: 'translateY(' + offset + 'px)' },
+        { opacity: 1, transform: 'none', offset: 0.13 },
+        { opacity: 1, transform: 'none', offset: 0.78 },
+        { opacity: 0, transform: 'none' },
+      ],
+      1200
+    );
+    animation.onfinish = () => {
+      if (!gain.getAnimations().length) gain.hidden = true;
+    };
+  }
+}
 function eventFX(type, a) {
+  if (type === 'capture') {
+    if (a.s === 0) {
+      sel.delete(a.engineerId);
+      group = group.filter((id) => id !== a.engineerId);
+      for (const key of Object.keys(groups)) groups[key] = groups[key].filter((id) => id !== a.engineerId);
+      marker(a, '#ffda66');
+    }
+    return;
+  }
   if (type === 'muster' || type === 'raid') {
     const accelerated = SPEEDS[pace] > 1;
     if (accelerated) pace = 0;
@@ -174,6 +268,13 @@ function eventFX(type, a) {
   }
   const p = project(a),
     seen = p.x > -80 && p.x < vw + 80 && p.y > -80 && p.y < vh + 80;
+  if (type === 'income') {
+    if (a.s === 0 && a.amount > 0) {
+      recordIncome(a);
+      if (seen && a.kind !== 'oil') sfx.play('money', 0.44);
+    }
+    return;
+  }
   if (type === 'train') {
     if (a.s === 0) sfx.play('ready', 0.44);
     return;
@@ -182,10 +283,6 @@ function eventFX(type, a) {
   if (type === 'impact' ? !shotVisible(a) : a.k && !run.visible(a)) return;
   let pan = clamp((p.x / vw - 0.5) * 1.6, -1, 1);
   const distance = Math.hypot((2 * p.x) / vw - 1, (2 * p.y) / vh - 1);
-  if (type === 'income' && a.s === 0) {
-    particles('text', { ...a, z: 72, text: '+' + a.amount, color: '#ffdb77', life: 1.4 });
-    sfx.play('money', 0.44);
-  }
   if (type === 'build') particles('dust', { ...a, size: D[a.k].size * 0.65 }, 18);
   if (type === 'fire') {
     let d = D[a.k];
@@ -255,6 +352,8 @@ async function start(saved = null, chosen = null) {
     patrolPreview = bombPreview = null;
     box = hover = plan = null;
     fx = [];
+    incomePulses.clear();
+    $('fundsGain').hidden = true;
     shake = 0;
     // Do not resume a battle at fast-forward before the player can react.
     pace = SPEEDS[saved?.pace] === 0.5 ? saved.pace : 0;
@@ -536,13 +635,14 @@ function help() {
       '<p><b>建设</b>　点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览建成。长按或右键点生产栏卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p>' +
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
-      '<p><b>交战</b>　点空地自动沿路迎战，打完继续前进。点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>交战</b>　步兵自动迎击视野内的敌人，守点时打完会归位。点空地沿路迎战，点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>混编</b>　框选多种地面部队一起推进，坦克在前，步兵分列两翼，火箭兵和防空车居中，远程炮兵压后。彩色标记显示各自的落位。</p>' +
       '<p><b>机场机位</b>　每座机场有 4 个机位，直升机、战斗机与轰炸机共用。排队和出击中的飞机都占位，点机场可查看或选中每架飞机。失去机场后飞机优先转场，没有机位的生产订单自动退款。</p>' +
       '<p><b>定点轰炸</b>　美国建成机场和研究院后可生产雨燕轰炸机。选中后直接点敌军，或点「轰炸」在战场、小地图上指定落点。每架每次投一枚炸弹，返航后通电补给 10 秒，原地待命。集结点不影响轰炸机。J 轰炸，L 返航。</p>' +
       '<p><b>空中巡逻</b>　四国机场均可生产游隼战斗机。默认守卫机场或机场集结点。选战斗机点「巡逻」再点战场或小地图，绿色圈内发现敌机就会出击。每架携带 4 枚空空导弹，交战结束或打空后自动返航，供电正常时补给 6 秒，再回原区。手动「返航」会取消巡逻。G 巡逻，L 返航。</p>' +
       '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
-      '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每秒获得 12 资金，也可维修受损建筑。雷达可定点侦察，点研究院升级科技。</p>' +
-      '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
+      '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每座进驻一人，进驻后每秒 +12。维修己方建筑不会消耗工程师。雷达可定点侦察，点研究院升级科技。</p>' +
+      '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。点「全图」或按 V 暂停查看战场，点地图定位并继续。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
       '<p><b>快捷键</b>　左键框选，Shift 加选，右键下令。Q 全军，E 本屏，R 集结，M 推进，F 强移，H 驻守，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p>' +
       '<p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
       btn('back', '了解', 'ok', 'big gold')
@@ -666,7 +766,7 @@ function hud() {
       $(id)._value = h;
     }
   };
-  put('funds', icon('funds') + fmt(p.money));
+  put('fundsValue', fmt(p.money));
   put('power', icon('power') + p.use + '/' + p.out);
   $('power').classList.toggle('bad', !statPower(p));
   put('pop', icon('troop') + run.a.filter((a) => a.s === 0 && !D[a.k].b).length);
@@ -947,6 +1047,7 @@ function go(a) {
   }
   sfx.play('click', 0.55);
   if (a === 'back') return hideModal();
+  if (a === 'overview' && !modal) return overview();
   if (a === 'help') return help();
   if (a === 'tree') return tree();
   if (a === 'prev' || a === 'next') {
@@ -1238,6 +1339,7 @@ function frame(now) {
 window.addEventListener('resize', () => {
   resize();
   if (run && paused) draw();
+  if (run && modal === 'overview') updateCameraFrame();
   if (run && buildingId) hud();
 });
 document.addEventListener('visibilitychange', () => {

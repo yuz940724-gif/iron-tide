@@ -285,7 +285,7 @@ unit(
   0,
   0,
   0,
-  '点油井持续占领，点己方建筑维修。附近受损的建筑会自动修复。',
+  '进入中立或敌方油井即占领，每座消耗一名工程师。可重复维修己方建筑，靠近时会自动维修。',
   { inf: true }
 );
 unit(
@@ -621,6 +621,20 @@ function routeTo(c, k) {
 const entries = Object.values(D);
 const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c === 3 && D[k].water) ? 0.8 : 1));
 const isArmy = (a) => !D[a.k].b && D[a.k].damage > 0;
+const FORMATION_ROLES = {
+  armor: ['装甲前排', '#ffc468'],
+  flank: ['两翼', '#9bf3ae'],
+  cover: ['中排掩护', '#78dcff'],
+  guns: ['后排火力', '#d3acff'],
+  support: ['后勤', '#cad4dc'],
+};
+function formationRole(a) {
+  if (!isArmy(a)) return 'support';
+  if (a.k === 'tank' || a.k === 'heavy') return 'armor';
+  if (a.k === 'flakcar' || a.k === 'rocket') return 'cover';
+  if (D[a.k].range >= 390) return 'guns';
+  return 'flank';
+}
 const maxHp = (c, k) => Math.round(D[k].hp * (c === 2 && D[k].tab === 3 ? 1.15 : 1));
 const statPower = (p) => p.out >= p.use;
 function roll(seed) {

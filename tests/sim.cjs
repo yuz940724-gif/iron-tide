@@ -208,17 +208,19 @@ for (let map = 0; map < terrain.length; map++) {
     const barracks = build(game, 'barracks');
     const eng = train(game, 'engineer');
     const oil = game.own(NEUTRAL, 'oil').sort((a, b) => dist(eng, a) - dist(eng, b))[0];
-    game.command([eng], oil, 'capture', oil);
-    wait(game, () => eng.capture > 0, 30, 'engineer arrived');
-    assert.equal(oil.s, NEUTRAL);
-    wait(game, () => oil.s === 0, 4, 'capturing oil');
+    assert.equal(game.command([eng], oil, 'capture', oil), 1);
+    wait(game, () => oil.s === 0, 30, 'entering oil well');
+    assert.ok(!game.alive(eng.id));
+    assert.equal(game.p[0].loss, 0);
     const wallet = game.p[0].money;
     advance(game, 2);
     nearly(game.p[0].money - wallet, 24, 'oil revenue');
+    const repairer = train(game, 'engineer');
     barracks.hp -= 120;
-    game.command([eng], barracks, 'capture', barracks);
+    game.command([repairer], barracks, 'capture', barracks);
     wait(game, () => barracks.hp === barracks.max, 40, 'repairing own building');
-    assert.ok(dist(eng, barracks) < D.barracks.size + 78);
+    assert.ok(dist(repairer, barracks) < D.barracks.size + 78);
+    assert.ok(game.alive(repairer.id));
   });
 }
 

@@ -137,7 +137,7 @@ function audit(diff, slots, depleted = false) {
     return a;
   };
   m.notify = (event, a) => {
-    if (event === 'income') accounts[a.s].mined += a.amount;
+    if (event === 'income' && a.kind === 'ore') accounts[a.s].mined += a.amount;
   };
   const seconds = Math.ceil(Math.max(...m.ais.slice(1).map((a) => a.wave))) + 50;
   for (let tick = 0; tick < seconds / STEP && m.result < 0; tick++) {
