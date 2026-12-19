@@ -1,0 +1,18 @@
+#include "units.cpp"
+extern "C" void draw(const char* name,int teamId,int angle,int ss,int width,int height,int ax,int ay,unsigned char* dst){
+ string id(name);tris.clear();team(teamId);
+ if(id=="tank"||id=="heavy")tank(id=="heavy");
+ if(id=="scout")scout();
+ if(id=="miner"||id=="minerfull")miner(id=="minerfull");
+ if(id=="flakcar")flakcar();
+ if(id=="mcv")mcv();
+ if(id=="siege")siege();
+ if(id=="volley")volley();
+ if(id=="heli")heli();
+ if(id=="jet")jet();
+ if(id=="boat")boat();
+ if(id=="ship"||id=="frigate")warship(id=="ship");
+ for(int k=0;k<3;k++)if(id.find(k==0?"rifle":k==1?"rocket":"engineer")==0)
+    soldier(k,id.back()=='A'?1:id.back()=='B'?-1:0);
+ render(dst,width,height,ax,ay,angle,ss,id!="heli"&&id!="jet"&&id!="frigate"&&id!="ship"&&id!="boat");
+}

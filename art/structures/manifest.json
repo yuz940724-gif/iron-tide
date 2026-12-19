@@ -1,0 +1,592 @@
+{
+  "airfield0": {
+    "ax": 180,
+    "ay": 210,
+    "file": "industrial.webp",
+    "h": 306,
+    "scale": 2,
+    "w": 368,
+    "x": 838,
+    "y": 0
+  },
+  "airfield1": {
+    "ax": 180,
+    "ay": 210,
+    "file": "industrial.webp",
+    "h": 306,
+    "scale": 2,
+    "w": 368,
+    "x": 1206,
+    "y": 0
+  },
+  "barracks0": {
+    "ax": 132,
+    "ay": 108,
+    "file": "industrial.webp",
+    "h": 180,
+    "scale": 2,
+    "w": 272,
+    "x": 879,
+    "y": 861
+  },
+  "barracks1": {
+    "ax": 132,
+    "ay": 108,
+    "file": "industrial.webp",
+    "h": 180,
+    "scale": 2,
+    "w": 272,
+    "x": 1151,
+    "y": 861
+  },
+  "dock0": {
+    "ax": 167,
+    "ay": 149,
+    "file": "industrial.webp",
+    "h": 242,
+    "scale": 2,
+    "w": 383,
+    "x": 730,
+    "y": 618
+  },
+  "dock1": {
+    "ax": 167,
+    "ay": 149,
+    "file": "industrial.webp",
+    "h": 242,
+    "scale": 2,
+    "w": 383,
+    "x": 1113,
+    "y": 618
+  },
+  "factory0": {
+    "ax": 178,
+    "ay": 175,
+    "file": "industrial.webp",
+    "h": 270,
+    "scale": 2,
+    "w": 409,
+    "x": 294,
+    "y": 334
+  },
+  "factory1": {
+    "ax": 178,
+    "ay": 175,
+    "file": "industrial.webp",
+    "h": 270,
+    "scale": 2,
+    "w": 409,
+    "x": 703,
+    "y": 334
+  },
+  "flak0": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 210,
+    "x": 1560,
+    "y": 1094
+  },
+  "flak0_0": {
+    "ax": 86,
+    "ay": 114,
+    "file": "industrial.webp",
+    "h": 165,
+    "scale": 2,
+    "w": 201,
+    "x": 1158,
+    "y": 1094
+  },
+  "flak0_1": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 210,
+    "x": 1560,
+    "y": 1094
+  },
+  "flak0_2": {
+    "ax": 86,
+    "ay": 94,
+    "file": "industrial.webp",
+    "h": 144,
+    "scale": 2,
+    "w": 203,
+    "x": 1144,
+    "y": 1422
+  },
+  "flak0_3": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 189,
+    "x": 1770,
+    "y": 1094
+  },
+  "flak0_4": {
+    "ax": 86,
+    "ay": 114,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 180,
+    "x": 0,
+    "y": 1094
+  },
+  "flak0_5": {
+    "ax": 86,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 189,
+    "x": 180,
+    "y": 1094
+  },
+  "flak0_6": {
+    "ax": 86,
+    "ay": 113,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 203,
+    "x": 0,
+    "y": 1260
+  },
+  "flak0_7": {
+    "ax": 86,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 210,
+    "x": 369,
+    "y": 1094
+  },
+  "flak1": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 210,
+    "x": 203,
+    "y": 1260
+  },
+  "flak1_0": {
+    "ax": 86,
+    "ay": 114,
+    "file": "industrial.webp",
+    "h": 165,
+    "scale": 2,
+    "w": 201,
+    "x": 1359,
+    "y": 1094
+  },
+  "flak1_1": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 210,
+    "x": 203,
+    "y": 1260
+  },
+  "flak1_2": {
+    "ax": 86,
+    "ay": 94,
+    "file": "industrial.webp",
+    "h": 144,
+    "scale": 2,
+    "w": 203,
+    "x": 1347,
+    "y": 1422
+  },
+  "flak1_3": {
+    "ax": 86,
+    "ay": 107,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 189,
+    "x": 413,
+    "y": 1260
+  },
+  "flak1_4": {
+    "ax": 86,
+    "ay": 114,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 180,
+    "x": 579,
+    "y": 1094
+  },
+  "flak1_5": {
+    "ax": 86,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 189,
+    "x": 759,
+    "y": 1094
+  },
+  "flak1_6": {
+    "ax": 86,
+    "ay": 113,
+    "file": "industrial.webp",
+    "h": 162,
+    "scale": 2,
+    "w": 203,
+    "x": 602,
+    "y": 1260
+  },
+  "flak1_7": {
+    "ax": 86,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 166,
+    "scale": 2,
+    "w": 210,
+    "x": 948,
+    "y": 1094
+  },
+  "hq0": {
+    "ax": 196,
+    "ay": 230,
+    "file": "industrial.webp",
+    "h": 334,
+    "scale": 2,
+    "w": 419,
+    "x": 0,
+    "y": 0
+  },
+  "hq1": {
+    "ax": 196,
+    "ay": 230,
+    "file": "industrial.webp",
+    "h": 334,
+    "scale": 2,
+    "w": 419,
+    "x": 419,
+    "y": 0
+  },
+  "lab0": {
+    "ax": 148,
+    "ay": 163,
+    "file": "industrial.webp",
+    "h": 243,
+    "scale": 2,
+    "w": 365,
+    "x": 0,
+    "y": 618
+  },
+  "lab1": {
+    "ax": 148,
+    "ay": 163,
+    "file": "industrial.webp",
+    "h": 243,
+    "scale": 2,
+    "w": 365,
+    "x": 365,
+    "y": 618
+  },
+  "missile0": {
+    "ax": 124,
+    "ay": 216,
+    "file": "industrial.webp",
+    "h": 284,
+    "scale": 2,
+    "w": 294,
+    "x": 1574,
+    "y": 0
+  },
+  "missile1": {
+    "ax": 124,
+    "ay": 216,
+    "file": "industrial.webp",
+    "h": 284,
+    "scale": 2,
+    "w": 294,
+    "x": 0,
+    "y": 334
+  },
+  "oil0": {
+    "ax": 96,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 171,
+    "scale": 2,
+    "w": 200,
+    "x": 1423,
+    "y": 861
+  },
+  "oil1": {
+    "ax": 96,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 171,
+    "scale": 2,
+    "w": 200,
+    "x": 1623,
+    "y": 861
+  },
+  "oil2": {
+    "ax": 96,
+    "ay": 117,
+    "file": "industrial.webp",
+    "h": 171,
+    "scale": 2,
+    "w": 200,
+    "x": 1823,
+    "y": 861
+  },
+  "power0": {
+    "ax": 120,
+    "ay": 167,
+    "file": "industrial.webp",
+    "h": 233,
+    "scale": 2,
+    "w": 295,
+    "x": 1496,
+    "y": 618
+  },
+  "power1": {
+    "ax": 120,
+    "ay": 167,
+    "file": "industrial.webp",
+    "h": 233,
+    "scale": 2,
+    "w": 295,
+    "x": 0,
+    "y": 861
+  },
+  "radar0": {
+    "ax": 114,
+    "ay": 151,
+    "file": "industrial.webp",
+    "h": 214,
+    "scale": 2,
+    "w": 292,
+    "x": 295,
+    "y": 861
+  },
+  "radar1": {
+    "ax": 114,
+    "ay": 151,
+    "file": "industrial.webp",
+    "h": 214,
+    "scale": 2,
+    "w": 292,
+    "x": 587,
+    "y": 861
+  },
+  "refinery0": {
+    "ax": 164,
+    "ay": 161,
+    "file": "industrial.webp",
+    "h": 249,
+    "scale": 2,
+    "w": 376,
+    "x": 1112,
+    "y": 334
+  },
+  "refinery1": {
+    "ax": 164,
+    "ay": 161,
+    "file": "industrial.webp",
+    "h": 249,
+    "scale": 2,
+    "w": 376,
+    "x": 1488,
+    "y": 334
+  },
+  "turret0": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 211,
+    "x": 180,
+    "y": 1422
+  },
+  "turret0_0": {
+    "ax": 86,
+    "ay": 92,
+    "file": "industrial.webp",
+    "h": 141,
+    "scale": 2,
+    "w": 227,
+    "x": 1550,
+    "y": 1422
+  },
+  "turret0_1": {
+    "ax": 86,
+    "ay": 95,
+    "file": "industrial.webp",
+    "h": 154,
+    "scale": 2,
+    "w": 211,
+    "x": 1525,
+    "y": 1260
+  },
+  "turret0_2": {
+    "ax": 86,
+    "ay": 93,
+    "file": "industrial.webp",
+    "h": 159,
+    "scale": 2,
+    "w": 180,
+    "x": 1165,
+    "y": 1260
+  },
+  "turret0_3": {
+    "ax": 86,
+    "ay": 87,
+    "file": "industrial.webp",
+    "h": 146,
+    "scale": 2,
+    "w": 181,
+    "x": 782,
+    "y": 1422
+  },
+  "turret0_4": {
+    "ax": 86,
+    "ay": 81,
+    "file": "industrial.webp",
+    "h": 130,
+    "scale": 2,
+    "w": 180,
+    "x": 0,
+    "y": 1574
+  },
+  "turret0_5": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 180,
+    "x": 0,
+    "y": 1422
+  },
+  "turret0_6": {
+    "ax": 86,
+    "ay": 111,
+    "file": "industrial.webp",
+    "h": 160,
+    "scale": 2,
+    "w": 180,
+    "x": 805,
+    "y": 1260
+  },
+  "turret0_7": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 211,
+    "x": 180,
+    "y": 1422
+  },
+  "turret1": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 211,
+    "x": 571,
+    "y": 1422
+  },
+  "turret1_0": {
+    "ax": 86,
+    "ay": 92,
+    "file": "industrial.webp",
+    "h": 141,
+    "scale": 2,
+    "w": 227,
+    "x": 1777,
+    "y": 1422
+  },
+  "turret1_1": {
+    "ax": 86,
+    "ay": 95,
+    "file": "industrial.webp",
+    "h": 154,
+    "scale": 2,
+    "w": 211,
+    "x": 1736,
+    "y": 1260
+  },
+  "turret1_2": {
+    "ax": 86,
+    "ay": 93,
+    "file": "industrial.webp",
+    "h": 159,
+    "scale": 2,
+    "w": 180,
+    "x": 1345,
+    "y": 1260
+  },
+  "turret1_3": {
+    "ax": 86,
+    "ay": 87,
+    "file": "industrial.webp",
+    "h": 146,
+    "scale": 2,
+    "w": 181,
+    "x": 963,
+    "y": 1422
+  },
+  "turret1_4": {
+    "ax": 86,
+    "ay": 81,
+    "file": "industrial.webp",
+    "h": 130,
+    "scale": 2,
+    "w": 180,
+    "x": 180,
+    "y": 1574
+  },
+  "turret1_5": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 180,
+    "x": 391,
+    "y": 1422
+  },
+  "turret1_6": {
+    "ax": 86,
+    "ay": 111,
+    "file": "industrial.webp",
+    "h": 160,
+    "scale": 2,
+    "w": 180,
+    "x": 985,
+    "y": 1260
+  },
+  "turret1_7": {
+    "ax": 86,
+    "ay": 103,
+    "file": "industrial.webp",
+    "h": 152,
+    "scale": 2,
+    "w": 211,
+    "x": 571,
+    "y": 1422
+  }
+}

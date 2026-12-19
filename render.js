@@ -1,0 +1,633 @@
+'use strict';
+let run = null,
+  sel = new Set(),
+  mode = '',
+  plan = null,
+  box = null,
+  hover = null,
+  tab = 0,
+  group = [],
+  paused = false,
+  pace = 0,
+  pending = null;
+let cam = { x: 800, y: 4170, z: 1 },
+  vw = 900,
+  vh = 600,
+  ratio = 1;
+const stage = $('field'),
+  ctx = stage.getContext('2d', { alpha: false }),
+  mini = $('radar').getContext('2d', { alpha: false });
+const mask = document.createElement('canvas'),
+  fog = mask.getContext('2d');
+const bank = {},
+  art = {},
+  landfill = [],
+  thumbs = {},
+  portraits = {},
+  cache = {};
+let terrain = null,
+  props,
+  scenes,
+  fx = [],
+  shake = 0,
+  lastMini = -100,
+  lastFog = -100,
+  visible = [],
+  controls = [],
+  tagPos = null;
+const jsonFile = (p) =>
+  window.PACK
+    ? Promise.resolve(PACK[p])
+    : fetch(p).then((r) => {
+        if (!r.ok) throw Error(p);
+        return r.json();
+      });
+function bitmap(p) {
+  if (!cache[p])
+    cache[p] = new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => {
+        delete cache[p];
+        rej(Error(p));
+      };
+      img.src = window.PACK ? PACK[p] : p;
+    });
+  return cache[p];
+}
+async function loadArt(id) {
+  const metas = ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest'];
+  if (!scenes) {
+    const [m, p, b, u] = await Promise.all(metas.map((s) => jsonFile('art/' + s + '.json')));
+    props = p;
+    Object.assign(art, b, u);
+    const loads = [];
+    for (let [path, entries] of [
+      ['land', Object.values(p).flat()],
+      ['structures', Object.values(b)],
+      ['units', Object.values(u)],
+    ]) {
+      for (let f of new Set(entries.map((a) => a.file)))
+        loads.push(bitmap('art/' + path + '/' + f).then((i) => (bank[f] = i)));
+    }
+    await Promise.all(loads);
+    scenes = m;
+  }
+  if (terrain && terrain.id !== id) {
+    delete cache['art/land/' + terrain.id + '.webp'];
+    terrain = null;
+  }
+  const img = await bitmap('art/land/' + id + '.webp');
+  terrain = { img, id };
+  thumbs[id] = await bitmap('art/land/thumb' + id + '.webp');
+}
+function unitArt(a) {
+  let k = a.k,
+    dir = 0;
+  if (k === 'miner' && a.cargo >= 120) k = 'minerfull';
+  if (a.moving && D[a.k].inf) k += 'walk' + (Math.sin(run.time * 21 + a.id) > 0 ? 'A' : 'B');
+  let key = k + a.s;
+  if (k === 'flak' || k === 'turret') key += '_' + ((Math.round((a.dir * 4) / Math.PI) + 8) % 8);
+  const m = art[key];
+  if (m.n) dir = (Math.round((a.dir * m.n) / (2 * Math.PI)) + m.n) % m.n;
+  return [m, dir];
+}
+function portrait(k, s = 0) {
+  if (portraits[k + s]) return portraits[k + s];
+  const c = document.createElement('canvas');
+  c.width = 168;
+  c.height = 98;
+  const g = c.getContext('2d'),
+    m = art[k + s],
+    dir = m.n ? 2 : 0;
+  const size = Math.min(c.width / m.w, c.height / m.h) * 1.09;
+  const w = m.w * size,
+    h = m.h * size;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bank[m.file], m.x + m.w * dir, m.y, m.w, m.h, (c.width - w) / 2, (c.height - h) / 2, w, h);
+  return (portraits[k + s] = c.toDataURL());
+}
+function sprite(m, x, y, f = 0, r = 1) {
+  let s = r / m.scale;
+  ctx.drawImage(bank[m.file], m.x + m.w * f, m.y, m.w, m.h, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
+}
+function resize() {
+  if (!run) return;
+  vw = stage.clientWidth;
+  vh = stage.clientHeight;
+  ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(4200000 / (vw * vh)));
+  stage.width = Math.round(vw * ratio);
+  stage.height = Math.round(vh * ratio);
+  mask.width = Math.ceil(vw / 4);
+  mask.height = Math.ceil(vh / 4);
+  bounded();
+  lastMini = lastFog = -10;
+}
+function bounded() {
+  cam.z = clamp(cam.z, Math.max(0.45, vw / W, (vh * 2) / H), 2.35);
+  cam.x = clamp(cam.x, vw / (2 * cam.z), W - vw / (2 * cam.z));
+  cam.y = clamp(cam.y, vh / cam.z, H - vh / cam.z);
+}
+function panTo(a) {
+  if (a) {
+    cam.x = a.x;
+    cam.y = a.y;
+    bounded();
+  }
+}
+function project(p) {
+  return { x: (p.x - cam.x) * cam.z + vw / 2, y: (p.y - cam.y) * cam.z * 0.5 + vh / 2 };
+}
+function locate(x, y) {
+  return { x: cam.x + (x - vw / 2) / cam.z, y: cam.y + ((y - vh / 2) * 2) / cam.z };
+}
+function zoomTo(z, x = vw / 2, y = vh / 2) {
+  const a = locate(x, y);
+  cam.z = z;
+  bounded();
+  const b = locate(x, y);
+  cam.x += a.x - b.x;
+  cam.y += a.y - b.y;
+  bounded();
+}
+function base(s = 0) {
+  return run.a.find((a) => a.s === s && a.k === 'hq') || run.a.find((a) => a.s === s && a.k === 'mcv');
+}
+const picked = () => run.a.filter((a) => sel.has(a.id) && a.hp > 0);
+function circle(x, y, r, fill, stroke, h = r) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, Math.max(0.1, r), Math.max(0.1, h), 0, 0, Math.PI * 2);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+}
+function diamond(x, y, w, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y);
+  ctx.lineTo(x, y - w / 4);
+  ctx.lineTo(x + w / 2, y);
+  ctx.lineTo(x, y + w / 4);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+}
+function label(x, y, text, color = '#fff', size = 13) {
+  ctx.save();
+  ctx.font = 'bold ' + size / cam.z + 'px system-ui,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = '#081a22ef';
+  ctx.lineWidth = 3 / cam.z;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+function particles(type, a, n = 1) {
+  if (fx.length > 350) fx.splice(0, 35);
+  for (let i = 0; i < n; i++)
+    fx.push({
+      type,
+      x: a.x,
+      y: a.y / 2 - (a.z || 0),
+      at: run.time,
+      r: Math.random(),
+      angle: Math.random() * 6.28,
+      life: a.life || 0.7,
+      color: a.color,
+      text: a.text,
+      size: a.size || 18,
+    });
+}
+function fogOfWar() {
+  const sx = mask.width / vw,
+    sy = mask.height / vh;
+  fog.setTransform(1, 0, 0, 1, 0, 0);
+  fog.clearRect(0, 0, mask.width, mask.height);
+  fog.fillStyle = '#08212d64';
+  fog.fillRect(0, 0, mask.width, mask.height);
+  fog.globalCompositeOperation = 'destination-out';
+  fog.setTransform(
+    sx * cam.z,
+    0,
+    0,
+    sy * cam.z * 0.5,
+    sx * (vw / 2 - cam.x * cam.z),
+    sy * (vh / 2 - cam.y * cam.z * 0.5),
+  );
+  const left = cam.x - vw / (2 * cam.z),
+    right = cam.x + vw / (2 * cam.z),
+    top = cam.y - vh / cam.z,
+    bottom = cam.y + vh / cam.z;
+  for (let a of [...run.a, ...run.scans]) {
+    if (a.s !== 0) continue;
+    let r = a.k ? run.sight(a) : 790;
+    if (a.x < left - r || a.x > right + r || a.y < top - r || a.y > bottom + r) continue;
+    let gr = fog.createRadialGradient(a.x, a.y, r * 0.69, a.x, a.y, r * 1.14);
+    gr.addColorStop(0, '#000');
+    gr.addColorStop(1, '#0000');
+    fog.fillStyle = gr;
+    fog.fillRect(a.x - r * 1.15, a.y - r * 1.15, r * 2.3, r * 2.3);
+  }
+  fog.globalCompositeOperation = 'source-over';
+}
+function minimap() {
+  if (!run || !terrain) return;
+  const h = 240,
+    w = 400;
+  mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
+  mini.fillStyle = '#06111672';
+  mini.fillRect(0, 0, w, h);
+  for (let a of visible) {
+    let x = a.x / 12,
+      y = a.y / 24,
+      r = D[a.k].b ? 4.8 : 2.7;
+    mini.fillStyle = '#121719';
+    mini.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
+    mini.fillStyle = sel.has(a.id) ? '#ecffef' : a.s === 0 ? '#43caff' : a.s === 1 ? '#ff5743' : '#ffda5e';
+    mini.fillRect(x - r, y - r, r * 2, r * 2);
+    if (a.k === 'mcv' || a.k === 'hq' || a.k === 'oil') {
+      mini.strokeStyle = a.k === 'oil' ? '#ffdc78' : '#fff';
+      mini.lineWidth = 1.6;
+      mini.strokeRect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4);
+    }
+  }
+  for (let e of run.bullets)
+    if (e.k === 'missile') {
+      mini.strokeStyle = '#ff553d';
+      mini.lineWidth = 3;
+      mini.beginPath();
+      mini.arc(e.x / 12, e.y / 24, 18, 0, Math.PI * 2);
+      mini.stroke();
+    }
+  let rx = vw / cam.z / 12,
+    ry = vh / cam.z / 12;
+  mini.lineWidth = 2.5;
+  mini.strokeStyle = '#f6ffe7';
+  mini.strokeRect(cam.x / 12 - rx / 2, cam.y / 24 - ry / 2, rx, ry);
+}
+const chimneys = {
+  power: [
+    [-4, -74],
+    [14, -65],
+  ],
+  refinery: [
+    [38, -62],
+    [23, -44],
+  ],
+  factory: [
+    [63, -47],
+    [50, -31],
+  ],
+};
+const lighting = { hq: [12, -113], radar: [27, -69], airfield: [0, -100], dock: [-20, -68], missile: [6, -104] };
+function drawActor(a) {
+  const t = run.time,
+    x = a.x,
+    y = a.y * 0.5,
+    d = D[a.k],
+    [m, f] = unitArt(a);
+  const up = d.air ? 52 + Math.sin(t * 3 + a.id) * 2 : 0;
+  const focus = sel.has(a.id),
+    selected = focus || hover === a.id;
+  if (d.air) circle(x + 7, y + 3, 32, '#11191c5b', null, 10);
+  if (d.water && a.moving) {
+    ctx.strokeStyle = '#defaff88';
+    ctx.lineWidth = 1.3;
+    for (let j = 0; j < 7; j++) {
+      let p = (j / 7 + t * 0.66) % 1,
+        dx = Math.cos(a.dir),
+        dy = Math.sin(a.dir);
+      ctx.globalAlpha = 1 - p;
+      ctx.beginPath();
+      ctx.moveTo(x - dx * (28 + 68 * p) + dy * (20 + 24 * p), y - dy * (14 + 34 * p) - dx * (10 + 12 * p));
+      ctx.lineTo(x - dx * 56 * p, y - dy * 28 * p);
+      ctx.lineTo(x - dx * (28 + 68 * p) - dy * (20 + 24 * p), y - dy * (14 + 34 * p) + dx * (10 + 12 * p));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (selected) {
+    const color = a.s === 1 ? '#ff6b55' : a.s === 2 ? '#ffcd61' : '#7ff4db';
+    ctx.lineWidth = 2 / cam.z;
+    if (d.b) diamond(x, y, d.size * 1.12, color + '32', color);
+    else {
+      const r = Math.max(d.size * 0.62, 14 / cam.z);
+      circle(x, y, r, color + '33', color, r * 0.52);
+    }
+  }
+  if (d.b && a.k !== 'oil' && t - a.birth < 0.75) {
+    let p = clamp((t - a.birth) * 1.5, 0, 1);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - 150, y + 64, 300, -235 * (p + 0.1));
+    ctx.clip();
+    sprite(m, x, y, f);
+    ctx.restore();
+    if (p < 0.85) {
+      ctx.fillStyle = '#ffcd6cbb';
+      ctx.fillRect(x - d.size * 0.46, y + 43 - 200 * p, d.size * 0.92, 2);
+    }
+  } else sprite(m, x, y - up, f);
+  if (a.k === 'heli') {
+    ctx.save();
+    ctx.translate(x, y - up - 23);
+    ctx.scale(1, 0.5);
+    ctx.rotate(t * 42);
+    ctx.fillStyle = '#1f2937cc';
+    ctx.fillRect(-37, -1.8, 74, 3.6);
+    ctx.fillRect(-1.8, -37, 3.6, 74);
+    circle(0, 0, 36, '#142a3717', '#c5d4d044');
+    ctx.restore();
+  }
+  if (d.b && lighting[a.k] && Math.sin(t * 4 + a.id) > 0) {
+    const [dx, dy] = lighting[a.k];
+    circle(x + dx, y + dy, 4, '#ff43206a');
+    circle(x + dx, y + dy, 1.7, '#ffad6d');
+  }
+  if (d.b && chimneys[a.k]) {
+    for (let [dx, dy] of chimneys[a.k])
+      for (let i = 0; i < 5; i++) {
+        const p = (i * 0.2 + t * 0.6 + a.id * 0.17) % 1;
+        ctx.globalAlpha = (1 - p) * 0.32;
+        circle(x + dx + 12 * p + 3 * Math.sin(7 * p + dy), y + dy - p * 28, 2 + p * 9, '#dbded7');
+      }
+    ctx.globalAlpha = 1;
+  }
+  if (a.hp < a.max * 0.48 && !d.inf) {
+    for (let j = 0; j < 6; j++) {
+      let p = (j / 6 + t * 0.85) % 1;
+      ctx.globalAlpha = (1 - p) * 0.74;
+      circle(x + 8 * Math.sin(a.id + p * 3) + p * 11, y - up - (d.b ? 38 : 15) - p * 44, 3 + p * 10, '#332f29');
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (a.mining) {
+    for (let i = 0; i < 4; i++) {
+      let p = (t * 2 + i / 4) % 1;
+      circle(x + Math.cos(a.dir) * 25 + p * 8, y + Math.sin(a.dir) * 12 - 9 - p * 13, 2 - p, '#ffdd68');
+    }
+  }
+  if (a.healing || a.repair) label(x + 12, y - up - m.ay / m.scale - 13, '✚', '#87ff9f', 17);
+  if (a.k === 'oil')
+    label(
+      x,
+      y - m.ay / m.scale - 5,
+      a.s === 2 ? '油井' : '+12/s',
+      a.s === 0 ? '#86e7ff' : a.s === 1 ? '#ff967d' : '#ffdc75',
+      12,
+    );
+  if (a.k === 'hq' && a.s === 1)
+    label(x, y - m.ay / m.scale - 18, factions[run.opt.enemy] + ' · 电脑', '#ff9b83');
+  if (a.k === 'miner' && a.cargo && focus)
+    label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
+  if (a.capture) label(x, y - 36, '占领 ' + Math.floor(a.capture * 100) + '%', '#ffda66', 12);
+  if (selected || a.hp < a.max * 0.99 || a.s === 1) {
+    const ww = clamp(d.size * 0.68 * cam.z, 22, 89) / cam.z,
+      h = 4 / cam.z,
+      xx = x - ww / 2,
+      yy = y - up - m.ay / m.scale - 5 / cam.z;
+    ctx.fillStyle = '#091218d9';
+    ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
+    ctx.fillStyle =
+      a.hp < a.max * 0.32 ? '#ff5533' : a.hp < a.max * 0.56 ? '#fbce3e' : a.s === 1 ? '#f46c63' : '#67e282';
+    ctx.fillRect(xx, yy, (ww * a.hp) / a.max, h);
+    if (a.kills >= 2) label(xx - 7, yy + 4, a.kills >= 5 ? '★★' : '★', '#ffd253', 10);
+  }
+}
+
+function drawEffects() {
+  for (let b of run.bullets) {
+    const p = b.t / b.duration;
+    if (p < 0) continue;
+    let x = b.sx + (b.x - b.sx) * p,
+      y = (b.sy + (b.y - b.sy) * p) / 2 - b.z * (1 - p) - (b.endZ || 0) * p;
+    let arc = b.k === 'missile' ? 620 : ['siege', 'ship', 'volley', 'frigate'].includes(b.k) ? 105 : 6;
+    y -= arc * 4 * p * (1 - p);
+    if (b.k === 'missile') {
+      circle(b.x, b.y * 0.5, 348, '#f9301828', '#ff7343', 174);
+      circle(b.x, b.y * 0.5, 348 * (1 - p), null, '#ffe5ac', 174 * (1 - p));
+      label(b.x, b.y * 0.5, '导弹落点  ' + Math.ceil(b.duration - b.t), '#ffbea4', 16);
+    }
+    ctx.strokeStyle = b.damage > 30 ? '#ffdf88' : '#ffffb7';
+    ctx.lineWidth = b.k === 'missile' ? 6 : b.damage > 30 ? 2.3 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - (b.x - b.sx) * 0.055, y - (b.y - b.sy) * 0.027 + arc * (1 - 2 * p) * 0.15);
+    ctx.stroke();
+    circle(x, y, b.damage > 30 ? 3 : 1.5, '#fff2ac');
+  }
+  for (let e of fx) {
+    let q = (run.time - e.at) / e.life;
+    if (q < 0 || q >= 1) continue;
+    ctx.globalAlpha = 1 - q;
+    let r = e.size,
+      x = e.x,
+      y = e.y;
+    if (e.type === 'boom') {
+      let l = r * (0.28 + Math.sqrt(q)),
+        gr = ctx.createRadialGradient(x, y, 0, x, y, l);
+      if (q < 0.56) {
+        gr.addColorStop(0, '#fffddb');
+        gr.addColorStop(0.32, '#ffcf66');
+        gr.addColorStop(0.69, '#f75417c9');
+      } else {
+        gr.addColorStop(0, '#594639');
+        gr.addColorStop(0.6, '#332b23cc');
+      }
+      gr.addColorStop(1, '#251b0d00');
+      circle(x, y - q * r * 0.26, l, gr);
+      circle(x, y, l * 1.32, null, '#ffd07d7d', l * 0.56);
+    } else if (e.type === 'debris') {
+      let v = r * (0.36 + e.r) * q,
+        dx = Math.cos(e.angle) * v,
+        dy = Math.sin(e.angle) * v * 0.54 - r * Math.sin(q * 3) * 0.38;
+      ctx.fillStyle = q < 0.45 ? '#ffcc71' : '#352c24';
+      ctx.fillRect(x + dx, y + dy, 2 + e.r * 4, 2 + e.r);
+    } else if (e.type === 'dust') {
+      let n = e.r * 6 + 5;
+      ctx.globalAlpha = 0.35 * (1 - q);
+      circle(x + r * Math.cos(e.angle) * q, y + r * 0.4 * Math.sin(e.angle) * q - q * 8, n + q * 10, '#dac9aa');
+    } else if (e.type === 'text') label(x, y - 22 * q, e.text, e.color, 15);
+    else if (e.type === 'order') {
+      let rad = r * (1.2 - q);
+      ctx.lineWidth = 2.4 / cam.z;
+      circle(x, y, rad, null, e.color, rad * 0.57);
+      circle(x, y, 4, e.color);
+    }
+  }
+  ctx.globalAlpha = 1;
+  for (let s of run.scans)
+    if (s.s === 0) {
+      const r = (790 * ((s.until - run.time) % 2)) / 2;
+      circle(s.x, s.y / 2, r, '#68deff0e', '#7cd7dcaa', r * 0.5);
+    }
+}
+function draw() {
+  if (!vw || !run || !terrain) return;
+  const c = ctx,
+    z = cam.z,
+    halfX = vw / (2 * z),
+    halfY = vh / (2 * z),
+    t = run.time;
+  let x = cam.x - halfX,
+    y = cam.y * 0.5 - halfY;
+  const near = (a, p = 128) => Math.abs(a.x - cam.x) < halfX + p && Math.abs((a.y - cam.y) * 0.5) < halfY + p;
+  const kick = Math.max(shake, 0);
+  shake *= 0.85;
+  c.setTransform(
+    ratio * z,
+    0,
+    0,
+    ratio * z,
+    -x * z * ratio + (Math.random() - 0.5) * kick,
+    -y * z * ratio + (Math.random() - 0.5) * kick,
+  );
+  c.drawImage(terrain.img, 0, 0);
+  c.lineWidth = 1.4 / z;
+  for (let i = 0; i < 136; i++) {
+    const X = (241 * i + 11 * t) % (W - 5),
+      mx = run.world.map,
+      at = Math.floor(X);
+    const dy = mx.bottom[at] - mx.top[at],
+      Y = mx.top[at] + dy * ((i * 0.618) % 1);
+    if (
+      X < x ||
+      X > x + 2 * halfX ||
+      Y < y ||
+      Y > y + 2 * halfY ||
+      mx.bridges.some((b) => Math.abs(b.x - X) < b.w / 2 + 10)
+    )
+      continue;
+    c.fillStyle = '#d6f6ff3a';
+    c.fillRect(X, Y, 5 + Math.sin(t * 2 + i) * 5, 1.45);
+  }
+  for (let o of run.ores)
+    if (o.q > 1 && near(o, 68)) {
+      const list = o.gem ? props.gem : props.gold;
+      sprite(list[Math.floor(o.seed * list.length)], o.x, o.y * 0.5, 0, 0.5 + 0.54 * Math.min(1, o.q / 510));
+      if (Math.sin(t * 3 + o.id * 12) > 0.965) {
+        let xx = o.x - 9 + 18 * o.seed,
+          yy = o.y * 0.5 - 14;
+        c.fillStyle = '#fffac6';
+        c.fillRect(xx - 4, yy, 9, 1);
+        c.fillRect(xx, yy - 4, 1, 9);
+      }
+    }
+  if (plan) {
+    const d = D[plan.k];
+    for (let a of run.a)
+      if (a.s === 0 && D[a.k].b && a.k !== 'oil') {
+        const r = d.water ? 1340 : a.k === 'hq' ? 620 : 455;
+        circle(a.x, a.y / 2, r, '#53e6990b', '#afefd483', r / 2);
+      }
+  }
+  if (lastFog !== run.tickID || lastFog < 0) {
+    visible = run.a.filter((a) => run.visible(a));
+    lastFog = run.tickID;
+  }
+  let nearby = visible.filter((a) => near(a, 190));
+  for (let a of nearby)
+    if (sel.has(a.id)) {
+      let goal = a.rally || a.order;
+      if (goal) {
+        c.setLineDash([6 / z, 5 / z]);
+        c.strokeStyle = '#8fffd288';
+        c.beginPath();
+        c.moveTo(a.x, a.y / 2);
+        c.lineTo(goal.x, goal.y / 2);
+        c.stroke();
+        c.setLineDash([]);
+      }
+      if (D[a.k].b && D[a.k].range) {
+        const r = run.reach(a, a) - D[a.k].r;
+        circle(a.x, a.y / 2, r, '#cfffce0f', '#abffbd85', r / 2);
+      }
+    }
+  let ships = nearby.filter((a) => D[a.k].water && !D[a.k].b);
+  for (let a of ships) drawActor(a);
+  if (ships.length)
+    for (let b of run.world.map.bridges) {
+      const mx = run.world.map,
+        by = mx.top[b.x] - 36,
+        w = b.w + 14,
+        bx = b.x - w / 2,
+        h = mx.bottom[b.x] - by + 36;
+      if (ships.some((a) => Math.abs(a.x - b.x) < w / 2 + 100))
+        c.drawImage(terrain.img, bx, by, w, h, bx, by, w, h);
+    }
+  const layers = nearby.filter((a) => !D[a.k].air && (!D[a.k].water || D[a.k].b));
+  for (let a of run.trees)
+    if (near(a, 125) && !nearby.some((b) => D[b.k].b && inDiamond(a.x, a.y, b, D[b.k].size + 75))) layers.push(a);
+  layers.sort((a, b) => a.y - b.y);
+  for (let a of layers)
+    if (a.prop) {
+      const list = props[a.prop];
+      if (nearby.some((b) => !D[b.k].b && Math.abs(a.x - b.x) < 40 && b.y < a.y && b.y > a.y - 135))
+        c.globalAlpha = 0.32;
+      sprite(list[Math.floor(a.seed * list.length)], a.x, a.y / 2, 0, a.scale);
+      c.globalAlpha = 1;
+    } else drawActor(a);
+  for (let a of nearby) if (D[a.k].air) drawActor(a);
+  fogOfWar();
+  c.drawImage(mask, x, y, 2 * halfX, 2 * halfY);
+  drawEffects();
+  if (plan) {
+    let x = plan.x,
+      y = plan.y / 2,
+      bad = run.checkSite(0, plan.k, plan),
+      d = D[plan.k],
+      color = bad ? '#ff5734' : '#69ffb3';
+    c.lineWidth = 2.6 / z;
+    diamond(x, y, d.size * 1.11, color + '69', color);
+    c.globalAlpha = 0.74;
+    sprite(art[plan.k + '0'], x, y);
+    c.globalAlpha = 1;
+    if (d.range) circle(x, y, d.range, color + '16', color, d.range / 2);
+    label(x, y + d.size * 0.28 + 17 / z, bad || d.name + ' · 可以放置', color, 12);
+  }
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (box) {
+    c.lineWidth = 1.3;
+    c.strokeStyle = '#80fee1';
+    c.fillStyle = '#20e5c221';
+    c.fillRect(box.x, box.y, box.w, box.h);
+    c.strokeRect(box.x, box.y, box.w, box.h);
+  }
+  let a = nearby.find((u) => u.s === 0 && u.k === 'mcv' && sel.has(u.id) && !u.moving);
+  tagPos = null;
+  if (a && mode === '' && sel.size === 1) {
+    const p = project(a);
+    if (p.x > 60 && p.x < vw - 60 && p.y > 65 && p.y < vh - 82) {
+      tagPos = { x: p.x - 55, y: p.y + Math.min(50, z * 35 + 10), w: 110, h: 36 };
+      let { x, y, w, h } = tagPos;
+      c.fillStyle = '#071618ec';
+      c.strokeStyle = '#ffce63';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.roundRect(x, y, w, h, 3);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#ffcf69';
+      c.font = 'bold 14px system-ui';
+      c.textAlign = 'center';
+      c.fillText('展开基地车', p.x, y + 23);
+      c.beginPath();
+      c.moveTo(p.x - 5, y);
+      c.lineTo(p.x, y - 5);
+      c.lineTo(p.x + 5, y);
+      c.fill();
+    }
+  }
+  if (performance.now() - lastMini > 95) {
+    lastMini = performance.now();
+    minimap();
+  }
+}

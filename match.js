@@ -1,0 +1,884 @@
+'use strict';
+function player(c) {
+  return {
+    c,
+    money: 10000,
+    out: 0,
+    use: 0,
+    owned: {},
+    queues: Array.from({ length: 5 }, () => []),
+    study: null,
+    up: {},
+    scan: 0,
+    nuke: 100,
+    kills: 0,
+    earned: 0,
+    loss: 0,
+  };
+}
+const researches = ['武器改良', '复合装甲', '国家科技'];
+const researchCost = [1200, 1100, 1500];
+const researchText = ['武装部队的伤害提高 20%', '所有作战单位受到的伤害降低 15%'];
+class Match {
+  constructor(opt, map, save) {
+    this.opt = opt;
+    this.world = new World(map);
+    const field = fieldData(map, opt.map);
+    this.trees = field.decoration;
+    this.notify = () => {};
+    if (save) Object.assign(this, save);
+    else {
+      this.p = [player(opt.country), player(opt.enemy)];
+      this.time = 0;
+      this.a = [];
+      this.ores = field.ores;
+      this.tickID = 0;
+      this.id = 0;
+      this.bullets = [];
+      this.scans = [];
+      this.result = -1;
+      this.ai = { next: 0, wave: [195, 120, 88][opt.diff], turn: 0, n: 0, wait: 0 };
+      this.lastHit = -20;
+      for (let s = 0; s < 2; s++) this.add('mcv', s, SX[s], SY[s]);
+      for (const b of field.oils) this.add('oil', 2, b.x, b.y);
+    }
+    this.recount();
+    this.world.refresh(this.a);
+  }
+  data() {
+    const { world, trees, notify, ...data } = this;
+    return data;
+  }
+  add(k, s, x, y) {
+    const d = D[k],
+      hp = maxHp(this.p[s]?.c, k);
+    const a = {
+      id: ++this.id,
+      k,
+      s,
+      x,
+      y,
+      hp,
+      max: hp,
+      cool: 0,
+      dir: s === 0 ? -0.5 : Math.PI * 0.84,
+      order: null,
+      route: [],
+      birth: this.time,
+      kills: 0,
+      hit: -10,
+      fire: -10,
+    };
+    this.a.push(a);
+    return a;
+  }
+  alive(id) {
+    return this.a.find((a) => a.id === id && a.hp > 0);
+  }
+  own(s, k) {
+    return this.a.filter((a) => a.s === s && a.k === k && a.hp > 0);
+  }
+  recount() {
+    for (const p of this.p) {
+      p.use = p.out = 0;
+      p.owned = {};
+    }
+    for (let a of this.a) {
+      if (a.hp <= 0 || a.s === 2) continue;
+      const p = this.p[a.s],
+        d = D[a.k];
+      p.owned[a.k] = (p.owned[a.k] || 0) + 1;
+      if (d.power > 0) p.out += d.power;
+      else if (d.power < 0) p.use -= d.power;
+    }
+  }
+  msg(s, text, tone = 'click', at = null) {
+    if (!s) this.notify('msg', { text, tone, at });
+  }
+  visible(a, s = 0) {
+    if (a.s === s || a.k === 'oil' || a.k === 'hq' || a.k === 'mcv') return true;
+    if (this.scans.some((b) => b.s === s && dist(a, b) < 790)) return true;
+    for (const u of this.a)
+      if (u.hp > 0 && u.s === s && between(u, a) < (this.sight(u) + D[a.k].r) ** 2) return true;
+    return false;
+  }
+  sight(u) {
+    return u.k === 'radar' && !statPower(this.p[u.s]) ? 270 : D[u.k].sight;
+  }
+  moveAway(a) {
+    if (D[a.k].b || D[a.k].air) return;
+    let t = plane(a.k),
+      w = this.world;
+    if (!w.free(t, ix(a.x, a.y))) {
+      let q = center(w.nearest(t, a));
+      a.x = q.x;
+      a.y = q.y;
+    }
+    a.route = [];
+    delete a.goal;
+  }
+  refresh() {
+    this.recount();
+    this.world.refresh(this.a);
+    for (let a of this.a) this.moveAway(a);
+  }
+  deploy(a) {
+    if (!a || !this.a.includes(a) || a.k !== 'mcv' || a.hp <= 0) return false;
+    const err = this.checkSite(a.s, 'hq', a, true);
+    if (err) {
+      this.msg(a.s, err, 'error');
+      return false;
+    }
+    a.k = 'hq';
+    a.hp = Math.max(1, (D.hq.hp * a.hp) / a.max);
+    a.max = D.hq.hp;
+    a.order = null;
+    a.birth = this.time;
+    a.route = [];
+    this.refresh();
+    this.notify('build', a);
+    this.msg(a.s, '指挥中心已展开，先建涡轮电站', 'build');
+    return true;
+  }
+  checkSite(s, k, v, deploy = false) {
+    let d = D[k],
+      r = d.size * 0.92;
+    if (v.x < r || v.x > W - r || v.y < r + 20 || v.y > H - r) return '超出可用地图';
+    const coast = landInfo(this.world.map, v.x, v.y);
+    if (d.water) {
+      if (!coast.wet || coast.bridge || this.world.map.bridges.some((b) => Math.abs(b.x - v.x) < b.w * 0.5 + r))
+        return '船坞需要远离桥梁的水面';
+      const m = this.world.map,
+        X = Math.round(v.x),
+        depth = Math.min(v.y - m.top[X] * 2, m.bottom[X] * 2 - v.y);
+      if (depth < 75 || depth > 240) return '请放在靠岸的水面';
+      if ((s === 0 && v.y < m.top[X] + m.bottom[X]) || (s === 1 && v.y > m.top[X] + m.bottom[X]))
+        return '请选择己方海岸';
+    } else {
+      for (let [x, y] of [
+        [0, 0],
+        [r, 0],
+        [-r, 0],
+        [0, -r],
+        [0, r],
+      ])
+        if (landInfo(this.world.map, v.x + x, v.y + y).wet) return '请选一块陆地';
+    }
+    if (this.ores.some((o) => o.q > 0 && inDiamond(o.x, o.y, v, d.size + 39))) return '不能覆盖矿脉';
+    let near = deploy;
+    for (let b of this.a) {
+      let z = D[b.k];
+      if (!z.b || b.hp <= 0) continue;
+      if (inDiamond(b.x, b.y, v, d.size + z.size + 40)) return '和已有建筑太近';
+      if (b.s === s && b.k !== 'oil' && dist(b, v) < (d.water ? 1340 : b.k === 'hq' ? 620 : 455)) near = true;
+    }
+    return near ? '' : '请靠近己方基地建造';
+  }
+  suggest(s, k, focus) {
+    let anchor = this.own(s, 'hq')[0] || { x: SX[s], y: SY[s] },
+      m = this.world.map;
+    const drift = s ? -1 : 1;
+    let offsets = {
+      power: [-200, -185],
+      barracks: [75, -276],
+      refinery: [-216, 175],
+      factory: [245, 168],
+      turret: [310, -182],
+      flak: [-228, -383],
+      lab: [80, 360],
+      radar: [-410, -136],
+      airfield: [465, -90],
+      missile: [-101, 426],
+    };
+    let delta = offsets[k] || [185, 144];
+    let x = anchor.x + delta[0] * drift,
+      y = anchor.y + delta[1] * drift;
+    if (focus && dist(anchor, focus) > 630 && k !== 'dock') {
+      x = focus.x;
+      y = focus.y;
+    }
+    if (k === 'dock') {
+      for (let i = 0; i < 125; i++) {
+        let X = clamp(Math.round(anchor.x + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 40), 180, W - 180);
+        let pos = { x: X, y: s ? m.top[X] * 2 + 164 : m.bottom[X] * 2 - 164 };
+        if (!this.checkSite(s, k, pos)) return pos;
+      }
+      return null;
+    }
+    for (let i = 0; i < 1250; i++) {
+      let rad = Math.sqrt(i) * 31,
+        ang = i * 2.4;
+      let v = { x: Math.round(x + Math.cos(ang) * rad), y: Math.round(y + Math.sin(ang) * rad) };
+      if (!this.checkSite(s, k, v)) return v;
+    }
+    if (focus) return this.suggest(s, k);
+    return null;
+  }
+  prerequisite(s, k) {
+    const p = this.p[s],
+      d = D[k];
+    if (d.exclusive !== undefined && d.exclusive !== p.c) return '其他国家专属';
+    if (!p.owned.hq && d.b) return '请先展开基地车';
+    if (k === 'missile' && p.owned.missile) return '限建一座';
+    let req = needs(p.c, k).find((n) => !p.owned[n]);
+    return req ? '需要' + D[req].name : '';
+  }
+  enqueue(s, k) {
+    let d = D[k],
+      p = this.p[s],
+      cost = costs(p.c, k),
+      q = p.queues[d.tab];
+    let err = this.prerequisite(s, k);
+    if (!err && p.money < cost) err = '资金不足，还需 ' + fmt(cost - p.money);
+    if (!err && q.length >= (d.b ? 1 : 12)) err = d.b ? '该栏正在建造' + D[q[0].k].name : '生产队列已满';
+    if (
+      !err &&
+      !d.b &&
+      this.a.filter((a) => a.s === s && !D[a.k].b).length + p.queues.slice(2).reduce((n, v) => n + v.length, 0) >=
+        110
+    )
+      err = '部队已达上限';
+    if (err) {
+      this.msg(s, err, 'error');
+      return false;
+    }
+    p.money -= cost;
+    q.push({ k, cost, left: d.time });
+    if (s === 0) this.notify('order', { k });
+    return true;
+  }
+  cancel(s, tab, k) {
+    const p = this.p[s],
+      q = p.queues[tab];
+    for (let i = q.length - 1; i >= 0; i--)
+      if (q[i].k === k) {
+        const a = q.splice(i, 1)[0];
+        p.money += a.cost;
+        this.msg(s, D[k].name + '已取消，返还 ' + fmt(a.cost), 'cancel');
+        return true;
+      }
+    return false;
+  }
+  place(s, k, v) {
+    let d = D[k],
+      p = this.p[s],
+      q = p.queues[d.tab];
+    if (!q[0] || q[0].k !== k || q[0].left > 0) return false;
+    const err = this.checkSite(s, k, v);
+    if (err) {
+      this.msg(s, err, 'error');
+      return false;
+    }
+    q.shift();
+    let a = this.add(k, s, v.x, v.y);
+    this.refresh();
+    this.notify('build', a);
+    if (k === 'refinery') this.spawn(s, 'miner', a);
+    if (k === 'missile') p.nuke = 100;
+    this.msg(s, d.name + '已就位' + (!statPower(p) ? ' · 电力不足' : ''), 'build');
+    return true;
+  }
+  spawn(s, k, from) {
+    let t = plane(k),
+      sign = s ? -1 : 1,
+      r = D[from.k].size;
+    let dest = { x: from.x + sign * r * 0.58, y: from.y + sign * r * 0.68 };
+    if (t === 1) dest = { x: from.x + sign * r * 1.24, y: from.y - sign * 46 };
+    const pos = center(this.world.nearest(t, dest));
+    let a = this.add(k, s, pos.x, pos.y);
+    if (k !== 'miner') {
+      const rally = from.rally || {
+        x: a.x + sign * (87 + Math.sin(a.id) * 75),
+        y: a.y + sign * (64 + Math.cos(a.id) * 86),
+      };
+      this.command([a], rally, 'move');
+    }
+    return a;
+  }
+  study(s, i) {
+    let p = this.p[s],
+      cost = researchCost[i];
+    if (!p.owned.lab || p.study || p.up[i] || p.money < cost) {
+      this.msg(s, '需要研究院、足够资金和空闲研究队列', 'error');
+      return false;
+    }
+    p.money -= cost;
+    p.study = { i, left: 18 };
+    this.msg(s, '开始研究 · ' + (i === 2 ? nations[p.c].research : researches[i]), 'build');
+    return true;
+  }
+  production(s, dt) {
+    let p = this.p[s],
+      ok = statPower(p),
+      step = dt * (ok ? 1 : 0.36);
+    if (s === 1) step *= [0.78, 1, 1.16][this.opt.diff];
+    if (p.owned.radar && ok) p.scan = Math.max(0, p.scan - dt);
+    if (p.owned.missile && ok) p.nuke = Math.max(0, p.nuke - dt);
+    p.money += dt * (p.owned.oil || 0) * 12;
+    if (p.study && p.owned.lab && (p.study.left -= step) <= 0) {
+      p.up[p.study.i] = true;
+      p.study = null;
+      this.msg(s, '技术研究完成', 'ready');
+    }
+    for (let q of p.queues) {
+      let j = q[0];
+      if (!j) continue;
+      let d = D[j.k],
+        source = d.b ? 'hq' : d.from;
+      if (!p.owned[source]) {
+        if (!d.b) {
+          p.money += j.cost;
+          q.shift();
+          this.msg(s, d.name + '生产中止，资金已返还', 'cancel');
+        }
+        continue;
+      }
+      if (j.left > 0) {
+        j.left = Math.max(0, j.left - step * (1 + 0.25 * Math.min(2, p.owned[source] - 1)));
+        if (!j.left && d.b) this.msg(s, d.name + '建造完成，点击放置', 'ready');
+      }
+      if (j.left <= 0 && !d.b) {
+        q.shift();
+        const from = this.own(s, d.from)[0];
+        const a = this.spawn(s, j.k, from);
+        this.notify('train', a);
+      }
+    }
+  }
+  action(s, ability, v) {
+    const p = this.p[s];
+    if (!statPower(p) || p[ability] > 0) return false;
+    if (ability === 'scan' && p.owned.radar) {
+      p.scan = 42;
+      this.scans.push({ x: v.x, y: v.y, s, until: this.time + 17 });
+      this.notify('scan', v);
+      return true;
+    }
+    if (ability === 'nuke' && p.owned.missile) {
+      p.nuke = 100;
+      let a = this.own(s, 'missile')[0];
+      this.bullets.push({
+        sx: a.x,
+        sy: a.y,
+        x: v.x,
+        y: v.y,
+        z: 0,
+        t: 0,
+        duration: 5.5,
+        damage: 1400,
+        radius: 348,
+        k: 'missile',
+        s,
+        source: a.id,
+      });
+      this.notify('warning', v);
+      return true;
+    }
+    return false;
+  }
+  sell(a) {
+    if (!a || !this.a.includes(a) || a.hp <= 0 || a.s !== 0 || !D[a.k].b || !D[a.k].price) return;
+    let n = (costs(this.p[0].c, a.k) * 0.55 * a.hp) / a.max;
+    this.p[0].money += n;
+    this.a.splice(this.a.indexOf(a), 1);
+    this.refresh();
+    this.msg(0, '回收建筑 · +' + fmt(n), 'money');
+  }
+
+  command(units, p, mode = 'move', target = null) {
+    let n = 0;
+    const list = units.filter((a) => !D[a.k].b && a.hp > 0);
+    for (let a of list) {
+      let kind = mode,
+        goal = target;
+      if (mode === 'attack' && (!goal || !this.canFire(a, goal))) kind = 'march';
+      if (mode === 'capture' && a.k !== 'engineer') kind = 'march';
+      if (mode === 'mine' && a.k !== 'miner') kind = 'move';
+      if (a.k === 'miner' && mode === 'mine') {
+        a.ore = goal.id;
+        a.returning = a.cargo >= 480;
+        a.order = null;
+        a.route = [];
+        delete a.goal;
+        continue;
+      }
+      let angle = 2.4 * n,
+        r = Math.sqrt(n) * 41;
+      let x = clamp(p.x + Math.cos(angle) * r, 25, W - 25),
+        y = clamp(p.y + Math.sin(angle) * r, 25, H - 25);
+      if (kind === 'move' || kind === 'march') n++;
+      a.order = { kind, x, y, id: goal?.id };
+      a.victim = 0;
+      a.route = [];
+      delete a.goal;
+      a.capture = 0;
+      if (kind === 'stop') {
+        a.order = null;
+        if (a.k === 'miner') {
+          a.ore = null;
+          a.returning = !!a.cargo;
+        }
+      }
+    }
+  }
+  walk(a, to, dt, range = 9) {
+    const type = plane(a.k),
+      w = this.world;
+    if (dist(a, to) <= range) return true;
+    let end = ix(to.x, to.y);
+    if (a.goal !== end || !a.route.length || !w.free(type, ix(a.x, a.y))) {
+      if (!a.route.length && a.goal === end && a.retry > this.time) return true;
+      a.goal = end;
+      a.route = w.route(type, a, to);
+      if (!a.route.length) {
+        a.retry = this.time + 1;
+        return true;
+      }
+    }
+    const v = a.route[0],
+      len = dist(a, v),
+      angle = Math.atan2(v.y - a.y, v.x - a.x);
+    let step = Math.min(D[a.k].speed * dt, len);
+    a.dir = angle;
+    a.x += Math.cos(angle) * step;
+    a.y += Math.sin(angle) * step;
+    a.moving = true;
+    if (len <= step + 0.01) {
+      a.route.shift();
+      if (!a.route.length) {
+        a.retry = this.time + 0.5;
+        return true;
+      }
+    }
+    return false;
+  }
+  harvest(a, dt) {
+    if (a.returning) {
+      const ref = this.own(a.s, 'refinery').sort((u, v) => dist(a, u) - dist(a, v))[0];
+      if (!ref) return;
+      const edge = Math.abs(a.x - ref.x) + Math.abs(a.y - ref.y);
+      if (edge < 280) {
+        const p = this.p[a.s],
+          amount = Math.round(a.cargo);
+        p.money += amount;
+        p.earned += amount;
+        this.notify('income', { s: a.s, x: ref.x, y: ref.y, amount });
+        a.returning = false;
+        a.cargo = 0;
+        a.goal = null;
+      } else this.walk(a, ref, dt);
+      return;
+    }
+    let o = this.ores[a.ore];
+    if (!o || o.q <= 0) {
+      let cost = Infinity;
+      for (let z of this.ores) {
+        if (z.q < 80) continue;
+        let score = between(a, z);
+        if (score < cost) {
+          o = z;
+          cost = score;
+        }
+      }
+      if (!o || !o.q) {
+        a.returning = !!a.cargo;
+        return;
+      }
+      a.ore = o.id;
+    }
+    if (dist(a, o) > 70) {
+      this.walk(a, o, dt);
+      return;
+    }
+    a.mining = true;
+    a.dir = Math.atan2(o.y - a.y, o.x - a.x);
+    let n = Math.min(o.q, dt * (o.gem ? 200 : 121));
+    o.q -= n;
+    a.cargo = (a.cargo || 0) + n;
+    if (a.cargo >= 480 || (!o.q && a.cargo > 250)) {
+      a.returning = true;
+      a.goal = null;
+    }
+  }
+  service(a, dt) {
+    let order = a.order,
+      b = this.alive(order?.id);
+    if (order && order.kind === 'capture') {
+      if (!b || (b.s === a.s && b.k === 'oil')) {
+        a.order = null;
+        return;
+      }
+      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > D[b.k].size + 88) {
+        this.walk(a, b, dt);
+        return;
+      }
+      if (b.k === 'oil') {
+        a.capture = (a.capture || 0) + dt / 3;
+        if (a.capture >= 1) {
+          b.s = a.s;
+          a.order = null;
+          a.capture = 0;
+          this.recount();
+          this.msg(
+            0,
+            b.s === 0 ? '油井占领成功 · 每秒收入 +12' : '电脑占领了一座油井',
+            b.s === 0 ? 'ready' : 'alert',
+            b,
+          );
+        }
+        return;
+      }
+    }
+    if (!b || b.hp >= b.max)
+      b = this.a.find((v) => v.s === a.s && D[v.k].b && v.hp < v.max && v.hp > 0 && dist(v, a) < 230);
+    if (b && b.hp < b.max && b.s === a.s) {
+      if (dist(a, b) < D[b.k].size + 78) {
+        b.hp = Math.min(b.max, b.hp + dt * 48);
+        a.healing = true;
+      } else this.walk(a, b, dt);
+    } else a.order = null;
+  }
+  canFire(a, b) {
+    let d = D[a.k];
+    return b.hp > 0 && a.s !== b.s && b.s < 2 && b.k !== 'oil' && d.damage && (D[b.k].air ? d.aa : d.aa !== 2);
+  }
+  reach(a, b) {
+    const d = D[a.k],
+      p = this.p[a.s];
+    return (
+      d.range *
+        (a.k === 'flakcar' && D[b.k].air ? 1.32 : 1) *
+        (p.c === 3 && p.up[2] && (d.water || d.b) ? 1.24 : 1) +
+      D[b.k].r
+    );
+  }
+  fire(a, b) {
+    let d = D[a.k],
+      z = D[b.k],
+      p = this.p[a.s],
+      k = a.k;
+    a.cool = d.rate * (a.kills >= 5 ? 0.86 : 1);
+    a.fire = this.time;
+    a.dir = Math.atan2(b.y - a.y, b.x - a.x);
+    let damage = d.damage * (p.up[0] ? 1.2 : 1) * (a.kills >= 2 ? 1.14 : 1);
+    if (k === 'rifle' && !z.inf) damage *= 0.5;
+    if (k === 'scout' && z.inf) damage *= 1.45;
+    if (k === 'rocket' && z.inf) damage *= 0.55;
+    if (k === 'flakcar' && z.air) damage *= 1.65;
+    if (k === 'siege' && z.b) damage *= 1.32;
+    if (k === 'jet' && z.b) damage *= 1.24;
+    const r = (d.splash || 0) * (p.c === 0 && p.up[2] && ['rocket', 'volley', 'siege'].includes(k) ? 1.5 : 1);
+    let duration = clamp(
+      dist(a, b) / (damage < 35 ? 1800 : k === 'siege' || k === 'ship' ? 470 : 800),
+      0.09,
+      1.8,
+    );
+    const launch = {
+      sx: a.x,
+      sy: a.y,
+      x: b.x,
+      y: b.y,
+      z: d.air ? 68 : d.b ? 43 : d.inf ? 17 : 21,
+      endZ: z.air ? 66 : z.b ? 38 : z.inf ? 13 : 12,
+      t: 0,
+      duration,
+      damage,
+      radius: r,
+      k,
+      s: a.s,
+      source: a.id,
+      id: b.id,
+    };
+    this.bullets.push(launch);
+    if (k === 'volley')
+      for (let i = 1; i <= 2; i++)
+        this.bullets.push({ ...launch, t: -0.14 * i, x: b.x + (i === 1 ? -27 : 27), y: b.y + 18 });
+    this.notify('fire', a);
+  }
+  hurt(b, h, shot) {
+    if (b.hp <= 0) return;
+    const p = this.p[b.s];
+    if (p.up[1] && !D[b.k].b) h *= 0.85;
+    if (p.c === 2 && p.up[2] && D[b.k].tab === 3) h *= 0.82;
+    b.hp -= h;
+    b.hit = this.time;
+    if (b.s === 0 && D[b.k].b && this.time - this.lastHit > 9) {
+      this.lastHit = this.time;
+      this.msg(0, '基地遇袭 · ' + D[b.k].name, 'alert', b);
+    }
+    if (b.hp <= 0) {
+      let a = this.alive(shot.source);
+      if (a) a.kills++;
+      this.p[shot.s].kills++;
+      p.loss++;
+      this.notify('dead', b);
+    }
+  }
+  updateShots(dt) {
+    let keep = [];
+    for (let shot of this.bullets) {
+      shot.t += dt;
+      if (shot.t < 0) {
+        keep.push(shot);
+        continue;
+      }
+      const target = this.alive(shot.id);
+      if (target && shot.k !== 'siege' && shot.k !== 'ship' && shot.k !== 'jet' && shot.k !== 'volley') {
+        shot.x = target.x;
+        shot.y = target.y;
+      }
+      if (shot.t < shot.duration) {
+        keep.push(shot);
+        continue;
+      }
+      this.notify('impact', shot);
+      if (target && dist(target, shot) < 100 + D[target.k].r) this.hurt(target, shot.damage, shot);
+      if (!shot.radius) continue;
+      for (let e of this.a) {
+        if (
+          e === target ||
+          e.hp <= 0 ||
+          e.s !== 1 - shot.s ||
+          e.k === 'oil' ||
+          (D[e.k].air && shot.k !== 'missile')
+        )
+          continue;
+        let n = Math.max(0, dist(e, shot) - D[e.k].r) / shot.radius;
+        if (n < 1) this.hurt(e, shot.damage * (1 - n * 0.7) * (shot.k === 'missile' ? 1 : 0.66), shot);
+      }
+    }
+    this.bullets = keep;
+  }
+  behave(a, dt) {
+    let d = D[a.k],
+      p = this.p[a.s],
+      o = a.order;
+    a.moving = a.mining = a.healing = false;
+    if (d.b && a.repair && p.money >= 2 && a.hp < a.max) {
+      a.hp = Math.min(a.hp + 62 * dt, a.max);
+      p.money -= dt * 21;
+    }
+    if (a.hp >= a.max) a.repair = false;
+    if (p.c === 1 && p.up[2] && d.air && this.time - a.hit > 4) a.hp = Math.min(a.hp + dt * 15, a.max);
+    if (d.b && (!d.damage || !statPower(p))) return;
+    if (a.k === 'miner' && !o) {
+      this.harvest(a, dt);
+      return;
+    }
+    if (a.k === 'engineer' && (!o || o.kind === 'capture')) {
+      this.service(a, dt);
+      return;
+    }
+    a.cool -= dt;
+    if (o && o.kind === 'move') {
+      if (this.walk(a, o, dt)) {
+        a.order = null;
+        a.route = [];
+        a.goal = null;
+      }
+      return;
+    }
+    let target = o && o.kind === 'attack' ? this.alive(o.id) : null;
+    if (!target && o?.kind === 'attack') o = a.order = null;
+    if (d.damage) {
+      if (!target) {
+        target = this.alive(a.victim);
+        if (!target || !this.canFire(a, target) || dist(a, target) > this.reach(a, target) + 12) target = null;
+        if (!target && (this.tickID + a.id) % 5 === 0) {
+          let best = Infinity;
+          for (let e of this.a) {
+            if (!this.canFire(a, e)) continue;
+            let range = this.reach(a, e),
+              r = between(a, e);
+            if (r > range * range) continue;
+            let score = r + (D[e.k].damage ? 0 : 30000);
+            if (score < best) {
+              best = score;
+              target = e;
+            }
+          }
+          a.victim = target?.id || 0;
+        }
+      }
+      if (target) {
+        if (dist(a, target) <= this.reach(a, target) + 12) {
+          a.dir = Math.atan2(target.y - a.y, target.x - a.x);
+          if (a.cool <= 0) this.fire(a, target);
+          return;
+        }
+        if (!d.b) {
+          this.walk(a, target, dt);
+          return;
+        }
+      }
+    }
+    if (o && !d.b && this.walk(a, o, dt)) {
+      a.order = null;
+      a.goal = null;
+    }
+  }
+  separate() {
+    const cells = new Map();
+    for (let a of this.a) {
+      if (D[a.k].b || a.hp <= 0) continue;
+      const t = plane(a.k);
+      let key = Math.floor(a.x / 96) + Math.floor(a.y / 96) * 64;
+      for (let j = -1; j <= 1; j++)
+        for (let l = -1; l <= 1; l++) {
+          let line = cells.get(key + l + j * 64);
+          if (!line) continue;
+          for (let b of line) {
+            if (plane(b.k) !== t) continue;
+            let min = (D[a.k].r + D[b.k].r) * 0.96,
+              dx = a.x - b.x,
+              dy = a.y - b.y;
+            if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
+            let r = Math.hypot(dx, dy);
+            if (r >= min) continue;
+            if (!r) {
+              dx = Math.cos(a.id);
+              dy = Math.sin(a.id);
+              r = 1;
+            }
+            let n = Math.min(8, (min - r) * 0.4) / r;
+            for (let [u, sg] of [
+              [a, 1],
+              [b, -1],
+            ]) {
+              let x = clamp(u.x + dx * n * sg, 12, W - 12),
+                y = clamp(u.y + dy * n * sg, 16, H - 16);
+              if (this.world.free(t, ix(x, y))) {
+                u.x = x;
+                u.y = y;
+              }
+            }
+          }
+        }
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(a);
+    }
+  }
+
+  computer(s = 1, ai = this.ai) {
+    const p = this.p[s],
+      own = p.owned,
+      c = p.c,
+      n = nations[c],
+      diff = this.opt.diff;
+    let hq = this.own(s, 'hq')[0],
+      mcv = this.own(s, 'mcv')[0];
+    if (!hq) {
+      if (mcv && this.time > 1.8) this.deploy(mcv);
+      return;
+    }
+    if (this.time < ai.next) return;
+    ai.next = this.time + [2.4, 1.45, 0.88][diff];
+    for (let q of p.queues.slice(0, 2)) {
+      const j = q[0];
+      if (!j || j.left > 0) continue;
+      const v = this.suggest(s, j.k);
+      if (v) this.place(s, j.k, v);
+      else this.cancel(s, D[j.k].tab, j.k);
+    }
+    const q = p.queues;
+    const opening = [
+      ['power', 'refinery', 'barracks', 'radar', 'factory'],
+      ['power', 'refinery', 'airfield', 'barracks', 'factory', 'lab'],
+      ['power', 'factory', 'refinery', 'barracks', 'radar'],
+      ['power', 'refinery', 'dock', 'barracks', 'radar', 'factory'],
+    ];
+    const order = [...opening[c], 'factory', 'radar', 'lab', 'airfield', 'dock', 'missile'];
+    let next = order.find((k) => !p.owned[k] && !this.prerequisite(s, k));
+    if (next === 'missile' && this.time < (c === 0 ? 220 : 290)) next = null;
+    if (!q[0].length && (!statPower(p) || (next && p.out - p.use < -D[next].power + 15))) next = 'power';
+    if (next && !q[0].length) this.enqueue(s, next);
+    if (!q[1].length && p.owned.barracks && p.money > 1600) {
+      let k = !p.owned.turret ? 'turret' : !p.owned.flak ? 'flak' : null;
+      if (k) this.enqueue(s, k);
+    }
+    if (p.owned.lab && !p.study && p.money > 3100) {
+      const tech = [2, 0, 1].find((i) => !p.up[i]);
+      if (tech !== undefined) this.study(s, tech);
+    }
+    for (let b of this.a) if (b.s === s && D[b.k].b && b.hp < b.max * 0.78 && p.money > 400) b.repair = true;
+    const enlist = (k) => {
+      if (!this.prerequisite(s, k) && p.money >= costs(c, k)) return this.enqueue(s, k);
+    };
+    if (p.owned.factory && !q[3].length && !(p.owned.miner >= 2)) {
+      if (p.money < costs(c, 'miner') && !p.owned.miner)
+        for (let tab = 1; tab < 5; tab++) if (q[tab].length) this.cancel(s, tab, q[tab][0].k);
+      enlist('miner');
+    }
+    const army = this.a.filter((a) => a.s === s && isArmy(a));
+    let cap = [14, 32, 55][diff];
+    if (army.length < cap && this.time > ai.wait && p.money > (p.owned.factory ? 500 : 2600)) {
+      ai.wait = this.time + [12.5, 6, 3.6][diff];
+      const turn = ai.turn++;
+      if (!q[2].length && p.owned.barracks) {
+        if (!p.owned.engineer && this.own(2, 'oil').length && turn % 4 === 1) enlist('engineer');
+        else enlist(turn % 2 === 1 ? 'rocket' : 'rifle');
+      }
+      if (!q[3].length && p.owned.factory && p.owned.miner && p.money > 700) {
+        let k = [n.special, 'tank', 'flakcar', 'siege', 'tank', 'tank', 'scout'][turn % 7];
+        if (D[k].tab !== 3 || !enlist(k)) enlist('tank');
+      }
+      if (!q[4].length && p.money > 1300 && (turn % 3 === 1 || c === 1 || c === 3)) {
+        if (!enlist(D[n.special].tab === 4 ? n.special : 'heli')) enlist('boat');
+      }
+    }
+    for (let e of this.own(s, 'engineer')) {
+      if (e.order) continue;
+      let o = this.a.filter((a) => a.k === 'oil' && a.s !== s).sort((a, b) => between(a, e) - between(b, e))[0];
+      if (o) this.command([e], o, 'capture', o);
+    }
+    let enemy = this.own(1 - s, 'hq')[0] || this.own(1 - s, 'mcv')[0];
+    if (!enemy) return;
+    if (p.owned.missile && p.nuke <= 0) this.action(s, 'nuke', enemy);
+    let threatened = this.a.find((a) => a.s === 1 - s && dist(hq, a) < 795);
+    if (threatened) {
+      let units = army.filter((a) => dist(a, hq) < 920 && !D[a.k].water && this.canFire(a, threatened));
+      for (let a of units) if (a.order?.id !== threatened.id) this.command([a], threatened, 'attack', threatened);
+    }
+    if (this.time >= ai.wave && army.length >= 2) {
+      ai.wave = this.time + [101, 77, 57][diff];
+      ai.n++;
+      const raid = diff === 2 && ai.n % 3 === 1 ? this.own(1 - s, 'refinery')[0] || enemy : enemy;
+      const troops = army.filter((a) => !D[a.k].water && (!a.order || dist(a, hq) < 1250));
+      let group = troops.slice(0, Math.max(3, Math.floor(troops.length * (diff === 0 ? 0.68 : 0.9))));
+      if (group.length) this.command(group, raid, 'march');
+      for (let a of army.filter((u) => D[u.k].water)) {
+        const v = this.world.map;
+        const shore = s === 1 ? v.bottom[Math.round(raid.x)] * 2 - 60 : v.top[Math.round(raid.x)] * 2 + 60;
+        this.command([a], { x: raid.x, y: shore }, 'march');
+      }
+      if (s === 1 && group.length) this.msg(0, '侦察报告 · 敌军正在集结', 'alert');
+    }
+  }
+  tick(dt = STEP) {
+    if (this.result !== -1) return;
+    this.tickID++;
+    this.time += dt;
+    this.scans = this.scans.filter((s) => s.until > this.time);
+    this.computer();
+    for (let s = 0; s < 2; s++) this.production(s, dt);
+    for (let a of this.a) if (a.s !== 2 && a.hp > 0) this.behave(a, dt);
+    this.updateShots(dt);
+    if (this.tickID % 2 === 0) this.separate();
+    const dead = this.a.filter((a) => a.hp <= 0);
+    if (dead.length) {
+      this.a = this.a.filter((a) => a.hp > 0);
+      if (dead.some((a) => D[a.k].b)) this.refresh();
+      else this.recount();
+      for (let s = 0; s < 2; s++)
+        if (!this.p[s].owned.hq && !this.p[s].owned.mcv) {
+          this.result = 1 - s;
+          this.notify('finish', this.result);
+          return;
+        }
+    }
+    if (this.tickID % 12 === 0) this.recount();
+    if (this.tickID % 100 === 0) {
+      for (let o of this.ores) o.q = Math.min(850, o.q + 2.4);
+    }
+  }
+}

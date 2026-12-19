@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+__pycache__/
+*.log
+*.zip
+tools/*.png
+tools/*.webp
+tools/*.so
+IronTide.html
+test-results/

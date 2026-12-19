@@ -1,0 +1,911 @@
+'use strict';
+const storage = {
+  get(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem('tide-' + key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  put(key, v) {
+    try {
+      localStorage.setItem('tide-' + key, JSON.stringify(v));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+const opt = storage.get('settings', { country: 0, diff: 1, map: 0 });
+let sound = storage.get('sound', true),
+  score = storage.get('music', true),
+  modal = '',
+  previous = '',
+  loading = false,
+  toastUntil = 0,
+  trayKey = '',
+  hudKey = '',
+  supportKey = '',
+  sellPending = false;
+let controlsTime = 0,
+  lastTime = performance.now(),
+  acc = 0,
+  saveAt = 0;
+const cardFor = (k) => $('tray').querySelector('[data-k="' + k + '"]');
+const btn = (a, t, i = '', cl = '') =>
+  '<button data-a="' + a + '" class="' + cl + '">' + (i ? icon(i) : '') + t + '</button>';
+const flagText = (c) => flag(c) + factions[c];
+const school = (c) => nations[c].doctrine + ' · ' + D[nations[c].special].name;
+function sounds() {
+  sfx.enable(sound);
+  document.querySelectorAll('[data-a=sound]').forEach((b) => {
+    b.innerHTML = icon(sound ? 'sound' : 'muted');
+    b.setAttribute('aria-label', sound ? '关闭音效' : '打开音效');
+  });
+  if (run && !paused && score && sound && run.result < 0) music.play();
+  else music.stop();
+}
+function lobby() {
+  for (let i = 0; i < 4; i++) $('nations').children[i].classList.toggle('on', i === opt.country);
+  for (let i = 0; i < 3; i++) $('levels').children[i].classList.toggle('on', i === opt.diff);
+  const n = nations[opt.country],
+    i = opt.map;
+  $('intro').innerHTML =
+    '<b>' + n.doctrine + '</b><span>专属 · ' + D[n.special].name + '</span><div>' + n.perks + '</div>';
+  $('countMap').innerHTML = '<b>0' + (i + 1) + '</b> / 03';
+  $('mapTitle').textContent = maps[i];
+  $('mapInfo').textContent = ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
+  const img = 'art/land/thumb' + i + '.webp';
+  $('mapPreview').src = window.PACK ? PACK[img] : img;
+  $('continue').hidden = !storage.get('battle', null)?.match;
+  storage.put('settings', opt);
+}
+function boot() {
+  document
+    .querySelectorAll('[data-icon]')
+    .forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon)));
+  $('nations').innerHTML = factions.map((n, i) => btn('nation' + i, flagText(i))).join('');
+  $('levels').innerHTML = diffNames.map((n, i) => btn('diff' + i, n)).join('');
+  $('tabs').innerHTML = tabs
+    .map((n, i) => btn('tab' + i, n, ['build', 'shield', 'infantry', 'armor', 'sea'][i]))
+    .join('');
+  sounds();
+  lobby();
+}
+function announce(text, tone, life = 2.7) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  toastUntil = performance.now() + life * 1000;
+  if (tone) sfx.play(tone);
+}
+function eventFX(type, a) {
+  if (type === 'msg') {
+    announce(a.text, a.tone);
+    return;
+  }
+  if (type === 'finish') {
+    finish();
+    return;
+  }
+  if (type === 'order') {
+    sfx.play('build');
+    return;
+  }
+  if (type === 'warning') {
+    announce('战略导弹来袭 · 注意红色落点', 'alert', 5.5);
+    return;
+  }
+  const p = project(a),
+    seen = p.x > -80 && p.x < vw + 80 && p.y > -80 && p.y < vh + 80;
+  if (type === 'train') {
+    if (a.s === 0) sfx.play('ready', 0.44);
+    return;
+  }
+  if (!seen) return;
+  let pan = clamp((p.x / vw - 0.5) * 1.6, -1, 1);
+  if (type === 'income' && a.s === 0) {
+    particles('text', { ...a, z: 72, text: '+' + a.amount, color: '#ffdb77', life: 1.4 });
+    sfx.play('money', 0.44);
+  }
+  if (type === 'build') particles('dust', { ...a, size: D[a.k].size * 0.65 }, 18);
+  if (type === 'fire') {
+    let d = D[a.k];
+    sfx.play(d.damage < 40 ? 'light' : 'heavy', 0.76, pan);
+    let reach = d.b ? 34 : d.size * 0.52;
+    particles('boom', {
+      x: a.x + Math.cos(a.dir) * reach,
+      y: a.y + Math.sin(a.dir) * reach,
+      z: d.air ? 71 : d.b ? 33 : 18,
+      size: d.damage < 40 ? 7 : 14,
+      life: 0.13,
+    });
+  }
+  if (type === 'dead' || type === 'impact') {
+    let heavy = type === 'dead',
+      big = a.k === 'missile',
+      size = big ? 154 : heavy ? D[a.k].size * 0.64 : Math.min(32, 6 + a.damage * 0.18);
+    if (heavy || big) {
+      sfx.play('boom', 1, pan);
+      shake = big ? 13 : Math.min(size / 13, 6);
+    }
+    particles('boom', { ...a, z: a.endZ || 9, size, life: big ? 1.8 : heavy ? 0.88 : 0.34 });
+    particles(
+      'debris',
+      { ...a, z: a.endZ || 9, size: size * 1.35, life: heavy ? 0.9 : 0.46 },
+      big ? 34 : heavy ? 12 : 3,
+    );
+  }
+}
+function storeGame(show = false) {
+  if (!run || run.result !== -1) return;
+  const ok = storage.put('battle', { match: run.data(), cam, pace, group, tab, selected: [...sel] });
+  if (show) announce(ok ? '已保存到当前浏览器' : '存储空间不足，请不要关闭页面', ok ? 'ready' : 'error');
+}
+async function start(saved = null, chosen = null) {
+  if (loading) return;
+  loading = true;
+  paused = true;
+  music.stop();
+  sfx.unlock();
+  const opts = saved?.match.opt ||
+    chosen || { ...opt, enemy: (opt.country + 1 + Math.floor(Math.random() * 3)) % 4 };
+  $('veil').hidden = false;
+  $('popup').innerHTML =
+    '<h2>正在部署部队</h2><p>' +
+    maps[opts.map] +
+    '　/　' +
+    factions[opts.country] +
+    ' 对阵 ' +
+    factions[opts.enemy] +
+    '</p><progress></progress>';
+  try {
+    await loadArt(opts.map);
+    run = new Match(opts, scenes[opts.map], saved?.match);
+    run.notify = eventFX;
+    $('game').hidden = false;
+    $('lobby').hidden = true;
+    $('veil').hidden = true;
+    $('toast').hidden = true;
+    $('tip').hidden = true;
+    modal = '';
+    paused = false;
+    group = saved?.group || [];
+    sel = new Set(saved?.selected || [base().id]);
+    tab = saved?.tab || 0;
+    mode = '';
+    box = hover = plan = null;
+    fx = [];
+    shake = 0;
+    pace = saved?.pace || 0;
+    pending = null;
+    previous = '';
+    quickReset();
+    resize();
+    cam = saved?.cam || { x: SX[0], y: SY[0] - 35, z: clamp(Math.min(vw / 838, vh / 448), 0.82, 1.62) };
+    bounded();
+    hudKey = trayKey = supportKey = '';
+    lastTime = performance.now();
+    acc = 0;
+    saveAt = run.time + 18;
+    hud();
+    draw();
+    sounds();
+    sfx.play('ready');
+    storeGame();
+  } catch (e) {
+    console.error(e);
+    run = null;
+    $('game').hidden = true;
+    $('lobby').hidden = false;
+    popup(
+      'error',
+      '载入未完成',
+      '<p>战场文件未能完整载入。检查网络后可以重试。</p>' + btn('start', '重新载入', '', 'gold big'),
+    );
+  } finally {
+    loading = false;
+  }
+}
+function exit() {
+  if (run?.result < 0) storeGame();
+  run = null;
+  modal = '';
+  paused = false;
+  music.stop();
+  $('veil').hidden = true;
+  $('game').hidden = true;
+  $('tip').hidden = true;
+  $('lobby').hidden = false;
+  lobby();
+}
+function popup(kind, title, html, close = true) {
+  if (run) paused = true;
+  music.stop();
+  modal = kind;
+  $('tip').hidden = true;
+  $('popup').innerHTML =
+    '<h2><span>' +
+    title +
+    '</span>' +
+    (close ? '<button class="x" data-a="back" aria-label="关闭">' + icon('close') + '</button>' : '') +
+    '</h2>' +
+    html;
+  $('veil').hidden = false;
+  $('popup').scrollTop = 0;
+}
+function hideModal() {
+  if (modal === 'end' || loading) return;
+  if (previous === 'pause' && modal !== 'pause') {
+    previous = '';
+    pauseMenu();
+    return;
+  }
+  previous = modal = '';
+  paused = false;
+  $('veil').hidden = true;
+  lastTime = performance.now();
+  hudKey = '';
+  sounds();
+}
+function pauseMenu() {
+  if (!run || run.result !== -1 || loading) return;
+  keys.clear();
+  held = box = pinch = null;
+  points.clear();
+  storeGame();
+  previous = '';
+  popup(
+    'pause',
+    '战局暂停',
+    '<div class="row"><span>' +
+      maps[run.opt.map] +
+      ' · ' +
+      diffNames[run.opt.diff] +
+      '</span><b>' +
+      clock(run.time) +
+      '</b></div><p>' +
+      factions[run.opt.country] +
+      ' 对阵 ' +
+      factions[run.opt.enemy] +
+      '（电脑）</p><div class="actions">' +
+      btn('tree', '科技树', 'tree') +
+      btn('help', '作战手册', 'book') +
+      btn('save', '保存进度', 'save') +
+      btn('full', '全屏切换', 'full') +
+      btn('sound', sound ? '关闭声音' : '开启声音', sound ? 'sound' : 'muted') +
+      btn('music', score ? '关闭配乐' : '开启配乐') +
+      btn('restart', '重新开局') +
+      btn('leave', '返回主菜单') +
+      '</div>' +
+      btn('back', '继续作战', 'forward', 'big gold'),
+  );
+}
+function finish() {
+  const won = run.result === 0,
+    p = run.p[0];
+  paused = true;
+  storage.put('battle', null);
+  sfx.play(won ? 'win' : 'lose');
+  popup(
+    'end',
+    won ? '战斗胜利' : '作战失利',
+    '<p>' +
+      maps[run.opt.map] +
+      '　' +
+      factions[run.opt.country] +
+      ' 对阵 ' +
+      factions[run.opt.enemy] +
+      '</p><p>' +
+      (won ? '敌方指挥中心和基地车已全部摧毁。' : '我方已失去全部指挥中心和基地车。') +
+      '</p>' +
+      [
+        ['作战时长', clock(run.time)],
+        ['采矿收入', fmt(p.earned)],
+        ['摧毁目标', p.kills],
+        ['我方损失', p.loss],
+      ]
+        .map((a) => '<div class="row">' + a[0] + '<b>' + a[1] + '</b></div>')
+        .join('') +
+      '<div class="actions">' +
+      btn('leave', '主菜单') +
+      btn('again', '再战一局', 'forward', 'gold') +
+      '</div>',
+    false,
+  );
+}
+function tree() {
+  const c = run ? run.p[0].c : opt.country,
+    n = nations[c];
+  if (modal === 'pause') previous = 'pause';
+  let list = entries.filter((d) => d.tab >= 0 && (d.exclusive === undefined || d.exclusive === c));
+  const row = (a, b) => '<div class="row"><b>' + a + '</b><span>' + b + '</span></div>';
+  const path = routeTo(c, n.special);
+  const techflow = path
+    .map((k, i) => {
+      let state = run ? (run.p[0].owned[k] ? 'learned' : run.prerequisite(0, k) ? 'waiting' : 'available') : '';
+      const short = {
+        power: '电站',
+        factory: '车厂',
+        refinery: '精炼厂',
+        barracks: '兵营',
+        radar: '雷达',
+        lab: '研究院',
+        airfield: '机场',
+        dock: '船坞',
+      };
+      const node = short[k] || D[k].name;
+      const img = bank[art[k + '0']?.file]
+        ? '<img src="' + portrait(k) + '" alt="">'
+        : icon(
+            {
+              refinery: 'funds',
+              power: 'power',
+              barracks: 'infantry',
+              factory: 'build',
+              radar: 'scan',
+              lab: 'tree',
+              airfield: 'aim',
+              dock: 'sea',
+            }[k] || (D[k].water ? 'sea' : D[k].air ? 'strike' : 'armor'),
+          );
+      return (
+        '<div class="' +
+        state +
+        '"><small>' +
+        (state === 'learned' ? '已建成' : state === 'available' ? '可生产' : String(i + 1).padStart(2, '0')) +
+        '</small>' +
+        img +
+        '<b>' +
+        node +
+        '</b></div>'
+      );
+    })
+    .join('<i>›</i>');
+  let html =
+    '<div class="techflow">' +
+    techflow +
+    '</div><p><b>' +
+    school(c) +
+    '</b></p><p>' +
+    n.perks +
+    '。' +
+    D[n.special].info +
+    '</p>' +
+    row(n.research, n.effect) +
+    '<p>上方是专属单位的推荐建造顺序。下方列出各设施的前置要求。</p>';
+  for (let d of list.filter((d) => d.b)) {
+    let units = list
+      .filter((u) => u.from === d.id)
+      .map((u) => u.name + (needs(c, u.id)[1] ? '（需' + D[needs(c, u.id)[1]].name + '）' : ''))
+      .join('、');
+    html += row(
+      d.name,
+      needs(c, d.id)
+        .map((k) => D[k].name)
+        .join(' + ') || '指挥中心',
+    );
+    if (units) html += '<p>' + units + '</p>';
+  }
+  popup('tree', flagText(c) + ' · 科技树', html + btn('back', '返回', '', 'big'));
+}
+function help() {
+  if (modal === 'pause') previous = 'pause';
+  popup(
+    'help',
+    '作战手册',
+    '<p><b>胜利目标</b>　消灭敌方所有指挥中心和基地车。你在左下角，电脑在右上角。双方各有一辆基地车和 10,000 资金。</p><p><b>建设</b>　选中基地车，点「展开基地」。依次建电站、精炼厂、兵营和车厂。建筑进度完成后点「放置」，可调整位置。长按或右键生产卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p><p><b>经济</b>　精炼厂附带自动矿车。蓝晶矿采集更快。选工程师再点油井可获得额外收入，每秒 12。工程师会维修附近建筑。</p><p><b>手机</b>　单指拖地图，双指缩放。点选单位，再点地面移动或点敌军攻击。双击选同类，点框选后拖动多选。点「推进」再点目的地，沿途自动迎战。直接点敌方总部会集中攻击总部，可能遭遇侧击。可拖动小地图，点右下角准星查看敌军总部。</p><p><b>电脑</b>　左键框选，右键下令。滚轮缩放，中键拖动或 WASD 移动视角。空格回基地，Q 全军，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p><p><b>陆海空</b>　车辆经桥过河，船坞在己方近岸建造。舰艇可点射岸上目标。防空阵列只对空。建雷达后可定点侦察，建研究院后可升级国家科技。</p><p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
+      btn('back', '了解', 'ok', 'big gold'),
+  );
+}
+function studyMenu() {
+  const p = run.p[0],
+    n = nations[p.c];
+  let html = '<p>研究期间其他生产队列照常运转。</p>';
+  for (let i = 0; i < 3; i++)
+    html += btn(
+      'study' + i,
+      '<span><b>' +
+        (i === 2 ? n.research : researches[i]) +
+        '</b><small>' +
+        (i === 2 ? n.effect : researchText[i]) +
+        '</small></span><i>' +
+        (p.up[i] ? '已完成' : p.study?.i === i ? '剩 ' + Math.ceil(p.study.left) + ' 秒' : fmt(researchCost[i])) +
+        '</i>',
+      '',
+      'tech',
+    );
+  popup('study', '技术研究院', html);
+}
+function openPlan(k) {
+  const pos = run.suggest(0, k, cam);
+  if (!pos) {
+    announce('附近没有合适位置，请调整建筑布局', 'error');
+    return;
+  }
+  mode = 'place';
+  plan = { ...pos, k };
+  hudKey = '';
+  if (
+    k === 'dock' ||
+    Math.abs(project(pos).x - vw / 2) > vw * 0.28 ||
+    Math.abs(project(pos).y - vh / 2) > vh * 0.24
+  )
+    panTo(pos);
+  hud();
+}
+function giveOrder(k, cancel = false) {
+  if (!run || paused) return;
+  const p = run.p[0],
+    d = D[k],
+    q = p.queues[d.tab];
+  if (cancel) {
+    if (run.cancel(0, d.tab, k) && plan?.k === k) clearMode();
+    hud();
+    return;
+  }
+  if (mode === 'place') clearMode();
+  if (q[0]?.k === k && d.b) {
+    if (q[0].left === 0) openPlan(k);
+    else announce('还需 ' + Math.ceil(q[0].left) + ' 秒 · 长按可退款');
+  } else if (run.enqueue(0, k) && d.b) announce(d.name + '开始建造');
+  hud();
+}
+function clearMode() {
+  mode = '';
+  box = null;
+  plan = null;
+  hudKey = '';
+}
+function choose(people, pan = false) {
+  clearMode();
+  sel = new Set(people.map((a) => a.id));
+  if (pan && people.length) panTo(people[0]);
+  hud();
+  sfx.play('select');
+}
+function setMode(m) {
+  clearMode();
+  mode = m;
+  hud();
+}
+function ability(i) {
+  let m = mode === i ? '' : i;
+  setMode(m);
+}
+function deploy() {
+  let m = picked().find((a) => a.k === 'mcv');
+  if (m && run.deploy(m)) {
+    tab = 0;
+    choose([m], true);
+    zoomTo(Math.max(0.63, Math.min(cam.z, vw / 940, vh / 490)));
+    hud();
+  }
+}
+
+function hud() {
+  if (!run) return;
+  const p = run.p[0],
+    u = picked(),
+    a = u[0],
+    d = a && D[a.k],
+    now = performance.now();
+  if (now > toastUntil) $('toast').hidden = true;
+  const put = (id, h) => {
+    if ($(id)._value !== h) {
+      $(id).innerHTML = h;
+      $(id)._value = h;
+    }
+  };
+  put('funds', icon('funds') + fmt(p.money));
+  put('power', icon('power') + p.use + '/' + p.out);
+  $('power').classList.toggle('bad', !statPower(p));
+  put('pop', icon('troop') + run.a.filter((a) => a.s === 0 && !D[a.k].b).length);
+  put('time', clock(run.time));
+  put('speed', SPEEDS[pace] + '×');
+  const job = p.queues[0][0],
+    ready = p.queues.find((q) => q.length && D[q[0].k].b && q[0].left === 0)?.[0];
+  let goal = !p.owned.hq
+    ? '展开基地车'
+    : !statPower(p)
+      ? '电力不足 · 补建电站'
+      : ready
+        ? '待放置 · ' + D[ready.k].name
+        : job
+          ? D[job.k].name + ' ' + Math.ceil(job.left) + ' 秒'
+          : !p.owned.power
+            ? '建造涡轮电站'
+            : !p.owned.refinery
+              ? '建造矿石精炼厂'
+              : !p.owned.barracks
+                ? '建造野战兵营'
+                : !p.owned.factory
+                  ? '建造战车工厂'
+                  : '摧毁敌方指挥中心';
+  put('mission', flag(p.c) + goal + '<small>对手 · ' + factions[run.opt.enemy] + '</small>');
+  for (let i = 0; i < 5; i++) {
+    const item = $('tabs').children[i],
+      job = p.queues[i][0];
+    item.classList.toggle('on', tab === i);
+    let badge = item.querySelector('i');
+    if (!job) {
+      if (badge) badge.remove();
+      continue;
+    }
+    if (!badge) {
+      badge = document.createElement('i');
+      item.append(badge);
+    }
+    badge.className = job.left ? '' : 'ready';
+  }
+  const cards = entries.filter((o) => o.tab === tab && (o.exclusive === undefined || o.exclusive === p.c));
+  const tk = tab + '-' + p.c;
+  if (trayKey !== tk) {
+    $('tray').innerHTML = cards
+      .map(
+        (o) =>
+          '<button type="button" class="card" data-k="' +
+          o.id +
+          '" aria-label="' +
+          o.name +
+          '"><em hidden></em><img alt="" draggable="false" src="' +
+          portrait(o.id) +
+          '"><b>' +
+          o.name +
+          '</b><span></span><i hidden></i>' +
+          icon('lock') +
+          (o.exclusive !== undefined ? '<strong>★</strong>' : '') +
+          '</button>',
+      )
+      .join('');
+    $('tray').scrollTop = $('tray').scrollLeft = 0;
+    trayKey = tk;
+  }
+  for (let i = 0; i < cards.length; i++) {
+    const o = cards[i],
+      k = o.id,
+      b = $('tray').children[i],
+      req = run.prerequisite(0, k),
+      q = p.queues[tab],
+      cur = q[0]?.k === k ? q[0] : null;
+    const count = q.filter((j) => j.k === k).length,
+      done = cur && !cur.left,
+      price = costs(p.c, k);
+    b.className = 'card' + (req ? ' locked' : '') + (done ? ' done' : '');
+    const lock = b.querySelector('svg');
+    lock.style.display = req ? 'block' : 'none';
+    const hint = b.querySelector('span');
+    hint.textContent = done ? '点击放置' : req ? req.replace('请先展开基地车', '展开基地车') : '$ ' + fmt(price);
+    hint.style.color = !req && !done && price > p.money ? '#ef9583' : '';
+    let progress = b.querySelector('em');
+    progress.hidden = !cur;
+    if (cur) progress.style.height = (1 - cur.left / o.time) * 100 + '%';
+    const num = b.querySelector('i');
+    num.hidden = !count || done;
+    if (count && !done)
+      num.textContent = (count > 1 ? '×' + count + ' ' : '') + (cur ? Math.ceil(cur.left) + 's' : '排队');
+  }
+  let title = '',
+    small = '';
+  if (!a) {
+    title = factions[p.c];
+    small = '已就绪';
+  } else if (u.length === 1) {
+    title = d.name;
+    small = a.k === 'lab' && p.study ? '研究 ' + Math.ceil(p.study.left) + 's' : Math.ceil(a.hp) + ' / ' + a.max;
+  } else {
+    title = '已选 ' + u.length + ' 个单位';
+    small = u.filter(isArmy).length + ' 个战斗单位';
+  }
+  put(
+    'selection',
+    (a ? '<img src="' + portrait(a.k, a.s) + '" alt="">' : '') +
+      '<div><b>' +
+      title +
+      '</b><small>' +
+      small +
+      '</small></div>',
+  );
+  let hints = {
+    place: '轻点选址，绿色可建造',
+    box: '拖动框选部队',
+    march: '点目的地，沿途自动迎战',
+    scan: '点选区域进行侦察',
+    nuke: '点选导弹落点',
+    rally: '点地图设定生产集结点',
+    sell: '再点一次确认回收',
+    attack: '请选择进攻目标',
+  };
+  $('modeHint').hidden = !mode;
+  put('modeHint', hints[mode] || '');
+  let key = [mode, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(',');
+  if (key !== hudKey) {
+    const orders = $('orders');
+    let html = '';
+    if (mode) {
+      if (mode === 'place') html += btn('place', '确认建造', 'ok', 'confirm') + btn('refund', '退款', 'sell');
+      if (mode === 'sell') html += btn('sellYes', '确认回收', 'sell', 'danger');
+      html += btn('cancel', '取消', 'close');
+    } else {
+      if (u.some((m) => m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
+      if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
+      if (a && d.b && a.s === 0) {
+        if (a.k === 'lab') html += btn('research', '研究', 'tree', 'primary');
+        if (['barracks', 'factory', 'dock', 'airfield'].includes(a.k)) html += btn('rally', '集结点', 'flag');
+        if (d.price)
+          html +=
+            btn('repair', a.repair ? '停修' : '维修', 'repair', a.repair ? 'on' : '') +
+            btn('sell', '回收', 'sell');
+      }
+      if (a && !d.b && a.s === 0 && !u.some((m) => m.k === 'mcv'))
+        html += btn('march', '推进', 'target', 'primary') + btn('stop', '停止', 'stop');
+      html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
+      if (a && a.s === 0 && !d.b) html += btn('assign', '编队', 'rank');
+      if (group.length) html += btn('recall', '选队', 'flag');
+      if (a) html += btn('deselect', '取消', 'close');
+    }
+    orders.innerHTML = html;
+    orders.scrollLeft = 0;
+    hudKey = key;
+  }
+  const sk = [
+    p.owned.radar,
+    p.owned.missile,
+    p.owned.lab,
+    Math.ceil(p.scan),
+    Math.ceil(p.nuke),
+    statPower(p),
+    !!p.study,
+  ].join(':');
+  if (sk !== supportKey) {
+    let h = '';
+    if (p.owned.lab) h += btn('research', p.study ? '研究中' : '研究', 'tree');
+    for (let [id, k, n, k2] of [
+      ['scan', 'radar', '侦察', 'scan'],
+      ['nuke', 'missile', '导弹', 'strike'],
+    ]) {
+      if (!p.owned[k]) continue;
+      let left = Math.ceil(p[id]),
+        busy = !statPower(p) || left > 0;
+      h +=
+        '<button data-a="' +
+        id +
+        '" ' +
+        (busy ? 'disabled' : '') +
+        '>' +
+        icon(k2) +
+        (!statPower(p) ? '缺电' : left ? left + 's' : n) +
+        '</button>';
+    }
+    $('support').innerHTML = h;
+    supportKey = sk;
+  }
+}
+function go(a) {
+  if (loading) return;
+  sfx.unlock();
+  if (a === 'full') {
+    const e = document.documentElement;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (e.requestFullscreen) e.requestFullscreen().catch(() => announce('当前浏览器未开放全屏，可横屏游玩'));
+    else if (e.webkitRequestFullscreen) e.webkitRequestFullscreen();
+    else if (run) announce('可将网页添加到主屏幕再打开');
+    else
+      popup(
+        'full',
+        '全屏游玩',
+        '<p>当前浏览器不支持页面全屏。可以横屏游玩，或在浏览器分享菜单选择「添加到主屏幕」。</p>',
+      );
+    return;
+  }
+  if (a === 'sound' || a === 'music') {
+    if (a === 'sound') {
+      sound = !sound;
+      storage.put('sound', sound);
+    } else {
+      score = !score;
+      storage.put('music', score);
+    }
+    sounds();
+    if (modal === 'pause') pauseMenu();
+    return;
+  }
+  sfx.play('click', 0.55);
+  if (a === 'back') return hideModal();
+  if (a === 'help') return help();
+  if (a === 'tree') return tree();
+  if (a === 'prev' || a === 'next') {
+    opt.map = (opt.map + (a === 'next' ? 1 : 2)) % 3;
+    lobby();
+    return;
+  }
+  if (a.startsWith('nation')) {
+    opt.country = Number(a.at(-1));
+    lobby();
+    return;
+  }
+  if (a.startsWith('diff')) {
+    opt.diff = Number(a.at(-1));
+    lobby();
+    return;
+  }
+  if (a === 'start' && storage.get('battle', null)?.match?.time > 15 && modal !== 'confirm') {
+    popup(
+      'confirm',
+      '开始新的作战',
+      '<p>新战局会替换当前浏览器保存的进度。</p><div class="actions">' +
+        btn('back', '取消') +
+        btn('start', '开始新战局', '', 'gold') +
+        '</div>',
+    );
+    return;
+  }
+  if (a === 'start' || a === 'resume' || a === 'again') {
+    previous = '';
+    start(a === 'resume' ? storage.get('battle', null) : null, a === 'again' ? run.opt : null);
+    return;
+  }
+  if (!run) return;
+  if (a === 'pause') {
+    pauseMenu();
+    return;
+  }
+  if (a === 'restart') {
+    previous = 'pause';
+    popup(
+      'confirm',
+      '重新开局',
+      '<p>当前进度会被替换。确认在同一战场重新开局？</p><div class="actions">' +
+        btn('back', '返回') +
+        btn('again', '重新开局', '', 'gold') +
+        '</div>',
+    );
+    return;
+  }
+  if (a === 'leave') return exit();
+  if (a === 'save') {
+    hideModal();
+    storeGame(true);
+    return;
+  }
+  if (a.startsWith('study')) {
+    hideModal();
+    run.study(0, Number(a.at(-1)));
+    hud();
+    return;
+  }
+  if (paused) return;
+  let units = picked(),
+    u = units[0];
+  if (a.startsWith('tab')) {
+    tab = Number(a.at(-1));
+    $('tip').hidden = true;
+  } else
+    switch (a) {
+      case 'speed':
+        pace = (pace + 1) % SPEEDS.length;
+        break;
+      case 'home':
+        panTo(base());
+        if (base()?.k === 'mcv') choose([base()]);
+        break;
+      case 'ping':
+        panTo(base(1));
+        break;
+      case 'plus':
+      case 'minus':
+        zoomTo(cam.z * (a === 'plus' ? 1.24 : 1 / 1.24));
+        break;
+      case 'all': {
+        const soldiers = run.a.filter((v) => v.s === 0 && isArmy(v));
+        if (!soldiers.length) {
+          announce('还没有战斗部队');
+          break;
+        }
+        choose(soldiers);
+        announce('全军已选中 · 点推进后选择目的地');
+        break;
+      }
+      case 'select':
+      case 'deselect':
+        choose([]);
+        break;
+      case 'deploy':
+        deploy();
+        break;
+      case 'research':
+        studyMenu();
+        break;
+      case 'stop':
+        run.command(units, cam, 'stop');
+        clearMode();
+        break;
+      case 'repair':
+        if (u) {
+          u.repair = !u.repair;
+          announce(u.hp >= u.max ? '建筑完好' : u.repair ? '维修中，每秒消耗 21 资金' : '已停止维修');
+        }
+        break;
+      case 'sellYes':
+        run.sell(u);
+        choose([]);
+        break;
+      case 'ready': {
+        const j = run.p[0].queues.find((q) => q[0] && D[q[0].k].b && !q[0].left)?.[0];
+        if (j) openPlan(j.k);
+        break;
+      }
+      case 'place':
+        if (plan && run.place(0, plan.k, plan)) {
+          clearMode();
+          sel.clear();
+        }
+        break;
+      case 'refund':
+        if (plan) run.cancel(0, D[plan.k].tab, plan.k);
+        clearMode();
+        break;
+      case 'cancel':
+        clearMode();
+        break;
+      case 'assign':
+        group = [...sel];
+        announce('已编入快速小队 · ' + group.length);
+        break;
+      case 'recall':
+        choose(
+          run.a.filter((a) => group.includes(a.id)),
+          true,
+        );
+        break;
+      case 'scan':
+      case 'nuke':
+      case 'sell':
+      case 'march':
+      case 'box':
+      case 'rally':
+        ability(a);
+        break;
+    }
+  hud();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (b && !b.disabled) go(b.dataset.a);
+});
+function frame(now) {
+  const delta = clamp((now - lastTime) / 1000, 0, 0.14);
+  lastTime = now;
+  if (run && !paused && !loading) {
+    acc += delta * SPEEDS[pace];
+    let count = 0;
+    moveCamera(delta);
+    while (acc >= STEP && count < 9 && run.result === -1) {
+      run.tick();
+      acc -= STEP;
+      count++;
+    }
+    if (now - controlsTime > 155) {
+      controlsTime = now;
+      hud();
+      fx = fx.filter((e) => run.time - e.at < e.life);
+      if (run.time >= saveAt) {
+        storeGame();
+        saveAt = run.time + 18;
+      }
+    }
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+window.addEventListener('resize', () => {
+  resize();
+  if (run && paused) draw();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && run && !paused) pauseMenu();
+});
+window.addEventListener('pagehide', () => {
+  if (!loading) storeGame();
+});
+boot();
+requestAnimationFrame(frame);

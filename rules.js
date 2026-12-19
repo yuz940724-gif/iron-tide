@@ -1,0 +1,517 @@
+'use strict';
+// World distances are measured on the ground. The image plane compresses y by half.
+const W = 4800,
+  H = 5760,
+  SPEEDS = [1, 1.5, 2, 3],
+  STEP = 1 / 20;
+const SX = [800, 4000],
+  SY = [4180, 1580];
+const $ = (id) => document.getElementById(id);
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y),
+  between = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+const fmt = (n) => Math.floor(n).toLocaleString('en-US');
+const clock = (n) =>
+  String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+const factions = ['中国', '美国', '德国', '英国'],
+  diffNames = ['新兵', '标准', '精锐'],
+  maps = ['松岭海峡', '赤岩峡湾', '雪线港口'];
+
+const tabs = ['建造', '防御', '步兵', '战车', '海空'];
+const D = {};
+function building(id, name, tab, size, hp, price, time, power, need, info, extra = {}) {
+  D[id] = {
+    id,
+    name,
+    tab,
+    size,
+    r: size * 0.56,
+    hp,
+    price,
+    time,
+    power,
+    need,
+    info,
+    b: true,
+    sight: 480,
+    ...extra,
+  };
+}
+building(
+  'hq',
+  '指挥中心',
+  -1,
+  190,
+  4500,
+  0,
+  0,
+  70,
+  '',
+  '核心建筑。失去所有指挥中心和基地车即战败。可在车厂生产新基地车。',
+  { sight: 720 },
+);
+building(
+  'power',
+  '涡轮电站',
+  0,
+  114,
+  940,
+  500,
+  6,
+  185,
+  '',
+  '提供 185 电力。过载会降低生产速度，静态防御和特种支援停机。',
+);
+building(
+  'refinery',
+  '矿石精炼厂',
+  0,
+  158,
+  1450,
+  1200,
+  11,
+  -45,
+  'power',
+  '每座附送一辆自动采矿车。矿车将货物送回最近的精炼厂。',
+);
+building('barracks', '野战兵营', 0, 126, 1050, 550, 7, -20, 'power', '训练步兵、火箭兵与可夺取油井的工程师。');
+building('factory', '战车工厂', 0, 172, 1850, 1450, 14, -55, 'refinery', '生产侦察车、主战坦克和机动防空车。');
+building('radar', '远程雷达', 0, 108, 970, 900, 11, -35, 'factory', '大幅扩大视野，解锁定点侦察和后续科技。', {
+  sight: 1040,
+});
+building(
+  'dock',
+  '海军船坞',
+  0,
+  162,
+  2000,
+  1200,
+  12,
+  -40,
+  'factory',
+  '在己方近岸的水面建造，解锁快艇与驱逐舰。舰船可从桥下通过。',
+  { water: true },
+);
+building(
+  'airfield',
+  '前线机场',
+  0,
+  174,
+  1530,
+  1500,
+  15,
+  -60,
+  'radar',
+  '生产武装直升机，研究后可派出重型轰炸机。',
+);
+building(
+  'lab',
+  '技术研究院',
+  0,
+  142,
+  1320,
+  1750,
+  18,
+  -65,
+  'radar',
+  '选中研究院可强化武器与装甲，或研发国家专属科技。',
+);
+building('turret', '岸防炮台', 1, 80, 1120, 620, 7, -25, 'barracks', '优先拦截地面与水面部队，缺电停止射击。', {
+  damage: 61,
+  rate: 1.15,
+  range: 343,
+  splash: 32,
+});
+building('flak', '防空阵列', 1, 80, 840, 760, 8, -25, 'factory', '只攻击飞行目标，守卫重要生产设施。', {
+  damage: 48,
+  rate: 0.68,
+  range: 440,
+  aa: 2,
+});
+building(
+  'missile',
+  '战略发射井',
+  1,
+  118,
+  1550,
+  2500,
+  24,
+  -105,
+  'lab',
+  '充能 100 秒后可发射一枚远程导弹，造成大范围爆炸。限建一座。',
+);
+building(
+  'oil',
+  '中立油井',
+  -1,
+  90,
+  1850,
+  0,
+  0,
+  0,
+  '',
+  '派工程师前往占领，每秒额外收入 12。敌方油井也可再次夺取。',
+  { sight: 320 },
+);
+function unit(id, name, tab, size, hp, price, time, from, need, speed, damage, rate, range, info, extra = {}) {
+  D[id] = {
+    id,
+    name,
+    tab,
+    size,
+    r: size * 0.4,
+    hp,
+    price,
+    time,
+    from,
+    need,
+    speed,
+    damage,
+    rate,
+    range,
+    info,
+    sight: Math.max(430, range + 80),
+    ...extra,
+  };
+}
+unit(
+  'rifle',
+  '突击步兵',
+  2,
+  25,
+  115,
+  110,
+  3,
+  'barracks',
+  '',
+  106,
+  13,
+  0.53,
+  181,
+  '廉价且训练快，擅长对付轻步兵，能集群压制目标。',
+  { inf: true },
+);
+unit('rocket', '火箭兵', 2, 26, 125, 240, 5, 'barracks', '', 88, 48, 1.6, 253, '步兵反装甲火力，可兼顾对空。', {
+  inf: true,
+  aa: 1,
+  splash: 26,
+});
+unit(
+  'engineer',
+  '工程师',
+  2,
+  26,
+  138,
+  260,
+  5,
+  'barracks',
+  '',
+  115,
+  0,
+  0,
+  0,
+  '点油井持续占领，点己方建筑维修。附近受损的建筑会自动修复。',
+  { inf: true },
+);
+unit(
+  'scout',
+  '疾风侦察车',
+  3,
+  45,
+  295,
+  390,
+  5,
+  'factory',
+  '',
+  198,
+  18,
+  0.47,
+  218,
+  '快速侦察和反步兵，视野远，适合迂回突击矿区。',
+  { sight: 720 },
+);
+unit(
+  'tank',
+  '主战坦克',
+  3,
+  58,
+  590,
+  720,
+  8,
+  'factory',
+  '',
+  130,
+  82,
+  1.69,
+  257,
+  '正面突击的主力，适合对付车辆和防御设施。',
+  { splash: 30 },
+);
+unit(
+  'flakcar',
+  '机动防空车',
+  3,
+  53,
+  372,
+  560,
+  7,
+  'factory',
+  '',
+  152,
+  23,
+  0.48,
+  296,
+  '可对地扫射，对空射程和伤害提高。',
+  { aa: 1 },
+);
+unit(
+  'miner',
+  '重载采矿车',
+  3,
+  66,
+  770,
+  640,
+  8,
+  'factory',
+  '',
+  114,
+  0,
+  0,
+  0,
+  '自动寻找矿脉。选中后点亮金矿石或蓝晶矿可指定目标。',
+);
+unit(
+  'siege',
+  '远程自行炮',
+  3,
+  64,
+  335,
+  950,
+  12,
+  'factory',
+  'radar',
+  84,
+  131,
+  3.45,
+  485,
+  '能在防御塔射程外轰击，炮弹有范围伤害，建议编队保护。',
+  { splash: 93 },
+);
+unit(
+  'heavy',
+  '山岳重坦',
+  3,
+  70,
+  1050,
+  1420,
+  15,
+  'factory',
+  'lab',
+  96,
+  125,
+  1.89,
+  301,
+  '厚重前装甲与大口径主炮，适合突破敌军防线。',
+  { splash: 46 },
+);
+unit(
+  'mcv',
+  '基地车',
+  3,
+  92,
+  2000,
+  2350,
+  22,
+  'factory',
+  'radar',
+  79,
+  0,
+  0,
+  0,
+  '在陆地上展开，建立第二处基地，扩展建造范围。',
+);
+unit(
+  'boat',
+  '近岸巡逻艇',
+  4,
+  84,
+  470,
+  580,
+  7,
+  'dock',
+  '',
+  196,
+  29,
+  0.66,
+  334,
+  '航行于水面，能打击沿岸单位和空中目标。',
+  { water: true, aa: 1, sight: 650 },
+);
+unit(
+  'ship',
+  '长弓巡洋舰',
+  4,
+  125,
+  1330,
+  1620,
+  16,
+  'dock',
+  'lab',
+  114,
+  148,
+  3.1,
+  810,
+  '长距离舰炮覆盖岸上基地，配合雷达与空中侦察。',
+  { water: true, splash: 94, sight: 760 },
+);
+unit(
+  'heli',
+  '武装直升机',
+  4,
+  72,
+  405,
+  1080,
+  11,
+  'airfield',
+  '',
+  193,
+  42,
+  0.85,
+  284,
+  '跨越河道攻击坦克与地面目标，留意敌方防空。',
+  { air: true, sight: 670, splash: 38 },
+);
+unit(
+  'jet',
+  '雨燕轰炸机',
+  4,
+  77,
+  480,
+  1580,
+  16,
+  'airfield',
+  'lab',
+  268,
+  181,
+  3.5,
+  235,
+  '飞越目标投下重磅炸弹，对密集队伍和建筑特别有效。',
+  { air: true, sight: 740, splash: 120 },
+);
+unit(
+  'volley',
+  '连弩火箭车',
+  3,
+  66,
+  385,
+  1120,
+  12,
+  'factory',
+  'radar',
+  124,
+  54,
+  3.65,
+  438,
+  '一次发射三枚火箭弹，擅长压制密集部队和工事。',
+  { splash: 76 },
+);
+unit(
+  'frigate',
+  '护卫舰',
+  4,
+  103,
+  850,
+  1060,
+  12,
+  'dock',
+  'radar',
+  135,
+  91,
+  2.16,
+  627,
+  '中型军舰。利用舰炮封锁桥头，保护沿岸部队。',
+  { water: true, splash: 57, sight: 670 },
+);
+const nations = [
+  {
+    special: 'volley',
+    doctrine: '远程火力',
+    perks: '兵营可直升雷达，雷达解锁战略发射井',
+    early: 'radar',
+    requires: 'barracks',
+    research: '集束战斗部',
+    effect: '火箭车、火箭兵和自行炮的爆炸半径增加 50%',
+  },
+  {
+    special: 'jet',
+    doctrine: '空中突击',
+    perks: '精炼厂后可建机场，战机造价降低 20%',
+    early: 'airfield',
+    requires: 'refinery',
+    research: '空中补给',
+    effect: '飞行部队脱离战斗后每秒恢复 15 耐久',
+  },
+  {
+    special: 'heavy',
+    doctrine: '装甲突破',
+    perks: '电站后可建车厂，地面车辆耐久提高 15%',
+    early: 'factory',
+    requires: 'power',
+    research: '反应装甲',
+    effect: '所有地面战车受到的伤害再降低 18%',
+  },
+  {
+    special: 'ship',
+    doctrine: '近海封锁',
+    perks: '精炼厂后可建船坞，舰船造价降低 20%',
+    early: 'dock',
+    requires: 'refinery',
+    research: '火控校准',
+    effect: '所有舰船与防御塔射程提高 24%',
+  },
+];
+D.jet.need = 'lab';
+D.heavy.need = 'radar';
+D.ship.need = 'radar';
+nations.forEach((n, c) => (D[n.special].exclusive = c));
+// National paths are real prerequisites, shared by the player, AI and in-game diagrams.
+const branches = [
+  { missile: 'radar' },
+  { lab: 'airfield' },
+  { siege: 'barracks' },
+  { radar: 'dock', frigate: '' },
+];
+function needs(c, k) {
+  const d = D[k],
+    n = nations[c],
+    dep = n.early === k ? n.requires : (branches[c][k] ?? d.need);
+  return [d.from, dep].filter(Boolean);
+}
+function routeTo(c, k) {
+  const order = new Set();
+  const visit = (id) => {
+    for (let n of needs(c, id)) visit(n);
+    order.add(id);
+  };
+  visit(k);
+  return [...order];
+}
+const entries = Object.values(D);
+const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c === 3 && D[k].water) ? 0.8 : 1));
+const isArmy = (a) => !D[a.k].b && D[a.k].damage > 0;
+const maxHp = (s, k) => Math.round(D[k].hp * (s === 2 && D[k].tab === 3 ? 1.15 : 1));
+const statPower = (p) => p.out >= p.use;
+function roll(seed) {
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+}
+function inDiamond(x, y, b, size = D[b.k].size) {
+  return Math.abs(x - b.x) + Math.abs(y - b.y) < size * 0.93;
+}
+function landInfo(map, x, y) {
+  const X = clamp(Math.round(x), 0, W - 1),
+    Y = y * 0.5;
+  return {
+    wet: Y > map.top[X] && Y < map.bottom[X],
+    bridge: map.bridges.some((b) => Math.abs(b.x - x) < b.w * 0.5 - 4),
+  };
+}
