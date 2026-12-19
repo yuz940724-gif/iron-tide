@@ -289,6 +289,23 @@ unit(
   { inf: true }
 );
 unit(
+  'medic',
+  '战地军医',
+  2,
+  27,
+  105,
+  300,
+  6,
+  'barracks',
+  '',
+  120,
+  0,
+  0,
+  0,
+  '自动救治己方步兵，每秒恢复 12 点生命。选中军医点步兵可跟随，优先照顾该队员。不能自疗，同一伤员的治疗不叠加。',
+  { inf: true, healRange: 180, aidRange: 330, healAmount: 12 }
+);
+unit(
   'scout',
   '疾风侦察车',
   3,
@@ -536,6 +553,7 @@ const unitNames = {
   rifle: '步兵',
   rocket: '火箭兵',
   engineer: '工程师',
+  medic: '军医',
   scout: '侦察车',
   tank: '坦克',
   flakcar: '防空车',
@@ -620,15 +638,19 @@ function routeTo(c, k) {
 }
 const entries = Object.values(D);
 const costs = (c, k) => Math.round(D[k].price * ((c === 1 && D[k].air) || (c === 3 && D[k].water) ? 0.8 : 1));
-const isArmy = (a) => !D[a.k].b && D[a.k].damage > 0;
+// Support troops share selection, order and population rules with the army.
+// Weapon eligibility still depends on damage, never on membership alone.
+const isArmy = (a) => !D[a.k].b && (D[a.k].damage > 0 || a.k === 'medic');
 const FORMATION_ROLES = {
   armor: ['装甲前排', '#ffc468'],
   flank: ['两翼', '#9bf3ae'],
   cover: ['中排掩护', '#78dcff'],
+  medical: ['战地救护', '#74ffaf'],
   guns: ['后排火力', '#d3acff'],
   support: ['后勤', '#cad4dc'],
 };
 function formationRole(a) {
+  if (a.k === 'medic') return 'medical';
   if (!isArmy(a)) return 'support';
   if (a.k === 'tank' || a.k === 'heavy') return 'armor';
   if (a.k === 'flakcar' || a.k === 'rocket') return 'cover';

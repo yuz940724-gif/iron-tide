@@ -526,5 +526,71 @@
     "x": 1568,
     "y": 1272,
     "file": "u2.webp"
+  },
+  "medic0": {
+    "w": 80,
+    "h": 74,
+    "ax": 24,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 0,
+    "file": "medic.webp"
+  },
+  "medic1": {
+    "w": 80,
+    "h": 74,
+    "ax": 24,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 74,
+    "file": "medic.webp"
+  },
+  "medicwalkA0": {
+    "w": 84,
+    "h": 76,
+    "ax": 26,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 148,
+    "file": "medic.webp"
+  },
+  "medicwalkA1": {
+    "w": 84,
+    "h": 76,
+    "ax": 26,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 224,
+    "file": "medic.webp"
+  },
+  "medicwalkB0": {
+    "w": 82,
+    "h": 74,
+    "ax": 26,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 300,
+    "file": "medic.webp"
+  },
+  "medicwalkB1": {
+    "w": 82,
+    "h": 74,
+    "ax": 26,
+    "ay": 54,
+    "scale": 2,
+    "n": 16,
+    "x": 0,
+    "y": 374,
+    "file": "medic.webp"
   }
 }

@@ -20,6 +20,7 @@ const stage = $('field'),
 const mask = document.createElement('canvas'),
   fog = mask.getContext('2d');
 const teamColors = ['#43caff', '#ff6855', '#ffb433', '#cd92ff', '#c7d2d9'];
+const healColor = '#68f7aa';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const bank = {},
   art = {},
@@ -40,12 +41,12 @@ let terrain = null,
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
-    : fetch(['art/structures/manifest.json', 'art/units/manifest.json'].includes(p) ? p + '?v=4' : p).then(
-        (r) => {
-          if (!r.ok) throw Error(p);
-          return r.json();
-        }
-      );
+    : fetch(
+        p === 'art/units/manifest.json' ? p + '?v=8' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
+      ).then((r) => {
+        if (!r.ok) throw Error(p);
+        return r.json();
+      });
 function bitmap(p) {
   if (!cache[p])
     cache[p] = new Promise((res, rej) => {
@@ -622,7 +623,7 @@ function drawActor(a) {
       circle(x + Math.cos(a.dir) * 25 + p * 8, y + Math.sin(a.dir) * 12 - 9 - p * 13, 2 - p, '#ffdd68');
     }
   }
-  if (a.healing || a.repair)
+  if ((a.healing && a.k !== 'medic') || a.repair)
     label(x - 26 / cam.z, y - up - (m.ay * scale) / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
@@ -703,9 +704,22 @@ function unitMarkAt(x, y) {
   }
   return null;
 }
+// Attach the gain to the recipient, not a location or an ID reused in the next battle.
+const healingPulses = new WeakMap();
+function showHealing(a) {
+  if (a.s !== 0 || !(a.amount > 0)) return;
+  const patient = run.alive(a.id);
+  if (patient?.s !== 0) return;
+  const now = performance.now(),
+    previous = healingPulses.get(patient);
+  if (previous && now - previous.at < 420) previous.amount += a.amount;
+  else healingPulses.set(patient, { at: now, amount: a.amount });
+}
 function drawUnitMarks(nearby) {
   unitMarks = [];
   const bodies = [],
+    gains = [],
+    now = performance.now(),
     candidates = [];
   for (const a of nearby) {
     const d = D[a.k],
@@ -719,6 +733,12 @@ function drawUnitMarks(nearby) {
     const hw = d.size * scale * 0.43;
     bodies.push({ x: x - hw, y: y - rise * 0.9, w: hw * 2, h: rise * 0.9 + hw / 2 });
     if (d.b || (a.k === 'mcv' && a.s !== 0) || x < 0 || x > vw || y < 0 || y - rise > vh) continue;
+    const gain = healingPulses.get(a);
+    if (gain && a.hp > 0 && a.s === 0) {
+      const age = (now - gain.at) / 900;
+      if (age < 1) gains.push({ x, y, rise, hw, age, text: '+' + Math.ceil(gain.amount) });
+      else healingPulses.delete(a);
+    }
     const active = sel.has(a.id),
       detail = hover === a.id || (active && sel.size === 1);
     candidates.push({
@@ -759,8 +779,10 @@ function drawUnitMarks(nearby) {
       : detail
       ? D[a.k].name
       : shortUnitName(a.k);
-    const shield = a.s === 0 && a.hold;
-    const w = size * name.length + 10 + (shield ? 12 : 0),
+    const shield = a.s === 0 && a.hold,
+      medic = a.k === 'medic';
+    const icons = (shield ? 12 : 0) + (medic ? 12 : 0);
+    const w = size * name.length + 10 + icons,
       h = size + 7;
     let left = clamp(x - Math.floor(w / 2), 2, vw - w - 2);
     const above = Math.round(y - rise - h - 9);
@@ -805,6 +827,8 @@ function drawUnitMarks(nearby) {
       color =
         flight && ['return', 'resupply', 'stranded'].includes(a.flight)
           ? '#ffcd64'
+          : medic && a.s === 0
+          ? healColor
           : rank
           ? rank[1]
           : active && a.s === 0
@@ -846,9 +870,69 @@ function drawUnitMarks(nearby) {
       ctx.lineTo(left + 5, top + 11);
       ctx.fill();
     }
+    if (medic) {
+      const cx = left + (shield ? 21 : 9),
+        cy = top + Math.floor(h / 2);
+      ctx.save();
+      ctx.fillStyle = highlight ? '#06452c' : healColor;
+      ctx.fillRect(cx - 5, cy - 2, 10, 4);
+      ctx.fillRect(cx - 2, cy - 5, 4, 10);
+      ctx.restore();
+    }
     ctx.font = 'bold ' + size + 'px system-ui,sans-serif';
-    ctx.fillText(name, left + w / 2 + (shield ? 6 : 0), top + h / 2 + 0.5);
+    ctx.fillText(name, left + (w + icons) / 2, top + h / 2 + 0.5);
     unitMarks.push({ x: left, y: top, w, h, actor: a, px: p.x, py: p.y });
+  }
+  ctx.restore();
+  if (gains.length) return { gains, bodies };
+}
+
+function drawHealing({ gains, bodies }) {
+  // Reserve health bars, names, income and each number's full vertical travel.
+  // Don't push tappable names around as the number fades.
+  const blocked = bodies
+    .map((b) => ({
+      x: b.x + b.w / 2 - Math.max(b.w / 2, 13),
+      y: b.y - 10,
+      w: Math.max(b.w, 26),
+      h: b.h + 10,
+    }))
+    .concat(unitMarks);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 13px system-ui,sans-serif';
+  const travel = reducedMotion.matches ? 0 : 14;
+  for (const { x, y, rise, hw, age, text } of gains) {
+    const w = Math.ceil(ctx.measureText(text).width / 2) + 5;
+    const bar = y - rise;
+    const offset = Math.max(hw, 14) + w + 4;
+    for (const [cx, cy] of [
+      [x, bar - 41],
+      [x + offset, bar + 7],
+      [x - offset, bar + 7],
+      [x, y + hw / 2 + travel + 14],
+    ]) {
+      const left = cx - w,
+        right = cx + w,
+        top = cy - 10 - travel,
+        bottom = cy + 10;
+      if (left < 2 || right > vw - 2 || top < 1 || bottom > vh - 1) continue;
+      if (
+        blocked.some((b) => left < b.x + b.w + 1 && right > b.x - 1 && top < b.y + b.h + 1 && bottom > b.y - 1)
+      )
+        continue;
+      blocked.push({ x: left, y: top, w: w * 2, h: bottom - top });
+      const py = cy - travel * (1 - (1 - age) ** 2);
+      ctx.globalAlpha = Math.min(1, (1 - age) * 4);
+      ctx.fillStyle = '#06271deb';
+      ctx.beginPath();
+      ctx.roundRect(left, py - 10, 2 * w, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = healColor;
+      ctx.fillText(text, cx, py);
+      break;
+    }
   }
   ctx.restore();
 }
@@ -982,7 +1066,9 @@ function drawBombTargets(g, small = false) {
 // Never paint another commander's technology or hidden orders.
 function drawRanges(g, small = false) {
   if (mode === 'bomb' || (!plan && !sel.size)) return;
-  const units = plan ? [] : visible.filter((a) => a.s === 0 && sel.has(a.id) && D[a.k].damage);
+  const units = plan
+    ? []
+    : visible.filter((a) => a.s === 0 && sel.has(a.id) && (D[a.k].damage || D[a.k].healRange));
   const planes = units.filter(isFixedWing);
   if (planes.length) drawFlightRoutes(g, small, planes);
   if (mode === 'patrol') return;
@@ -990,7 +1076,7 @@ function drawRanges(g, small = false) {
     plan ||
     units.find((a) => a.id === hover) ||
     (units.length <= 4 && units.every((a) => a.k === units[0].k) && units[0]);
-  if (!focus || !D[focus.k].damage || focus.k === 'jet') return;
+  if (!focus || (!D[focus.k].damage && !D[focus.k].healRange) || focus.k === 'jet') return;
   if (focus.k === 'fighter' && (isParked(focus) || !focus.ammo || focus.flight === 'return')) return;
   const p = run.p[0],
     d = D[focus.k];
@@ -1000,9 +1086,10 @@ function drawRanges(g, small = false) {
   const line = small ? 1.7 : 1 / cam.z;
   g.save();
   function rim(a, air, background = false) {
-    const reach = weaponRange(p, a.k, air);
+    const heal = D[a.k].healRange;
+    const reach = heal ? (air ? 0 : heal) : weaponRange(p, a.k, air);
     if (!reach) return;
-    const color = offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
+    const color = heal ? healColor : offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
     g.beginPath();
     g.ellipse(a.x * scaleX, a.y * scaleY, reach * scaleX, reach * scaleY, 0, 0, Math.PI * 2);
     g.setLineDash(air ? [7 * line, 5 * line] : []);
@@ -1056,6 +1143,20 @@ function drawOrders() {
       if (a.s !== 0 || !sel.has(a.id) || D[a.k].b) continue;
       if (a.k === 'jet' || (a.k === 'fighter' && (isParked(a) || a.flight === 'return'))) continue;
       const order = a.flight === 'ferry' && a.patrol ? { ...a.patrol, kind: 'move' } : a.order;
+      // A medic's current patient can differ from their standing escort order.
+      // Mixed groups retain their main attack/march line, never a red line to a friend.
+      if (a.k === 'medic' && (a.patient || a.tending || order?.kind === 'escort')) {
+        const patient = run.alive(a.patient || a.tending || order?.id);
+        if (patient?.s === 0 && (sel.size === 1 || hover === a.id || (sel.size <= 4 && !sel.has(patient.id)))) {
+          const from = project(a),
+            to = project(patient);
+          routeLine(ctx, from.x, from.y, to.x, to.y, healColor);
+          const radius = Math.max(14, D[patient.k].size * actorScale(patient) * cam.z * 0.74);
+          ctx.lineWidth = 2;
+          circle(to.x, to.y, radius, null, healColor, radius * 0.5);
+        }
+        continue;
+      }
       const attack = order?.kind === 'attack',
         auto = (sel.size === 1 || a.flight === 'intercept') && a.victim && order?.kind !== 'move';
       const target = (attack || auto) && visible.find((b) => b.id === (attack ? order.id : a.victim));
@@ -1214,7 +1315,7 @@ function drawEffects() {
 }
 // Screen-space labels retain their size and travel distance at every zoom.
 // Leave the well's permanent ownership and production label readable.
-function drawIncome() {
+function drawIncome(reserved) {
   if (!incomePulses.size) return;
   const now = performance.now();
   ctx.save();
@@ -1237,6 +1338,7 @@ function drawIncome() {
     ctx.font = '800 ' + (pulse.oil ? 14 : 16) + 'px system-ui, sans-serif';
     const w = Math.ceil(ctx.measureText(pulse.text).width / 2) + 6;
     const x = clamp(Math.round(p.x), w + 2, vw - w - 2);
+    reserved?.push({ x: x - w, y: y - 11, w: 2 * w, h: 22 });
     ctx.globalAlpha = Math.min(1, (1 - age) * 3.5);
     ctx.fillStyle = '#07171fe8';
     ctx.beginPath();
@@ -1367,15 +1469,17 @@ function draw() {
     label(x, y, bad || '点此建造', color, 14);
   }
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  let healing;
   if (!plan) {
     const rally = rallyBuilding();
     if (rally) {
       const p = project(rally.rally);
       rallyFlag(c, p.x, p.y);
     }
-    drawUnitMarks(nearby);
+    healing = drawUnitMarks(nearby);
   } else unitMarks = [];
-  drawIncome();
+  drawIncome(healing?.bodies);
+  if (healing) drawHealing(healing);
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';

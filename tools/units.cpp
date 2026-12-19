@@ -778,7 +778,8 @@ void warship(bool big){
 
 // Light infantry rig. Key poses share the hip and shoulder joints.
 void soldier(int role,int step){
- bool eng=role==2,rocket=role==1;
+ bool eng=role==2,rocket=role==1,medic=role==3;
+ const C green=rgb(0x12ce82),mint=rgb(0xf2fff6);
  C cloth=eng?steel:dark,skin=rgb(0xd39669);
  double hop=step?.63:0,hip=11.38+hop;
  for(double i:{-1.,1.}){
@@ -801,8 +802,21 @@ void soldier(int role,int step){
   slab(2.18,i*3.24,z+1.4,2.06,1.38,2.24,iron,.33);
   slab(-1.27,i*3.32,z-.8,2.69,1.41,2.24,eng?brown:dark,.32);
  }
- slab(-3.67,0,z+1.16,2.94,6.12,6.49,eng?gold:iron,.76);
- slab(-5.,0,z+2.14,.96,5.46,2.76,eng?iron:blue,.31);
+ if(medic){
+  // A high external trauma pack; the rear panel stays visible when heading north.
+  slab(-4.59,0,z+.12,4.76,8.43,9.44,charcoal,.72);
+  slab(-5.12,0,z+.63,4.94,8.14,8.91,green,.87);
+  slab(-7.63,0,z+2.06,.28,2.19,5.99,mint*1.42);
+  slab(-7.64,0,z+4.0,.28,6.06,2.14,mint*1.42);
+  slab(-4.91,0,z+9.44,2.43,5.62,.47,mint,.21);
+  // The front pouch identifies a medic when both pack emblems are edge-on.
+  slab(3.84,0,z+1.49,1.24,5.79,5.44,green,.31);
+  slab(4.49,0,z+2.01,.19,1.58,4.44,mint*1.58);
+  slab(4.50,0,z+3.46,.19,4.43,1.53,mint*1.58);
+ }else{
+  slab(-3.67,0,z+1.16,2.94,6.12,6.49,eng?gold:iron,.76);
+  slab(-5.,0,z+2.14,.96,5.46,2.76,eng?iron:blue,.31);
+ }
  if(rocket)for(double i:{-1.,1.}){
   cyl(-4.18,i*1.73,z,.88,9.8,steel);
   cyl(-4.18,i*1.73,z+7.43,1.16,1.8,gold);
@@ -811,12 +825,18 @@ void soldier(int role,int step){
  double head=z+10.78;
  ball(.91,0,head,2.78,2.7,3.12,skin);
  // Ear defenders, recessed visor, hardhat, rim, and a coloured rank band.
- C hat=eng?gold:blue;
+ C hat=medic?mint*1.18:eng?gold:blue;
  for(double i:{-1.,1.})ball(.77,i*2.56,head+.09,1.33,.81,1.54,iron,7,6);
  ball(.77,0,head+1.44,3.51,3.44,2.74,hat);
  cyl(.82,0,head+1.04,3.58,.81,hat,12,3.51);
  slab(3.24,0,head+.76,3.11,5.76,.71,hat,.2,1.21);
  if(eng)slab(.99,0,head+3.37,5.,.87,1.08,gold,.4);
+ if(medic){
+  cyl(.82,0,head+.91,3.69,.94,green,12,3.59);
+  cyl(.82,0,head+1.85,3.64,.98,hat,12,3.18);
+  along(3.81,0,head+1.88,1.06,1.17,iron);
+  along(4.82,0,head+1.88,.18,.84,neon);
+ }
  slab(3.35,0,head-.54,1.12,4.88,1.81,charcoal,.27);
  slab(3.94,0,head-.27,.28,3.71,.69,neon,.16);
  auto arm=[&](double i,V elbow,V hand){
@@ -826,7 +846,22 @@ void soldier(int role,int step){
   ball(hand.x,hand.y,hand.z,1.25,1.27,1.31,iron);
   rod(joint+(elbow-joint)*.37,joint+(elbow-joint)*.52,1.69,eng?gold:light);
  };
- if(eng){
+ if(medic){
+  // The case and scanner swing with the hands, opposite the leading foot.
+  double swing=step*1.66,x=1.44-swing;
+  arm(1,{-.1-swing*.68,5.53,z+3.26},{x,6.53,z+.44});
+  slab(x,6.53,z-.78,4.16,1.18,1.55,steel,.31);
+  slab(x,6.53,z-8.31,10.22,4.26,7.66,charcoal,.69);
+  slab(x,6.53,z-7.95,9.76,4.64,7.16,green,.59);
+  slab(x,8.91,z-7.18,2.02,.28,5.66,mint*1.67);
+  slab(x,8.92,z-5.41,5.89,.28,2.14,mint*1.67);
+  for(double i:{-1.,1.})slab(x+i*3.58,6.53,z-1.64,.83,4.1,1.33,silver,.28);
+  double f=6.51+swing;
+  arm(-1,{1.26+swing*.63,-5.53,z+2.93},{f,-3.84,z+4.03});
+  slab(f,-3.41,z+4.46,5.23,4.53,1.66,charcoal,.43);
+  slab(f,-3.41,z+6.1,4.19,3.63,.21,neon);
+  slab(f,-3.41,z+6.27,2.48,2.,.09,green);
+ }else if(eng){
   double e=step*2.11;
   arm(-1,{e*.46,-4.7,z+2.76},{e*1.21,-5.03,z-.63});
   slab(e*1.21,-5.,z-5.36,7.13,2.74,4.53,brown,.45);

@@ -403,7 +403,7 @@ class Match {
     if (!err && (!d.b || k === 'refinery')) {
       const counts = this.forceCounts(s);
       if (counts.units + counts.reserved >= UNIT_CAP) err = '部队已达上限';
-      if (s !== 0 && !d.b && d.damage && counts.army + counts.training >= AI_CAP[this.opt.diff])
+      if (s !== 0 && isArmy({ k }) && counts.army + counts.training >= AI_CAP[this.opt.diff])
         err = '战斗部队已满';
     }
     if (err) {
@@ -669,11 +669,11 @@ class Match {
       const pace = Math.min(...group.map((a) => D[a.k].speed));
       const local = t === 0 && group.every((a) => Math.hypot(a.x - centerX, a.y - centerY) < 780);
       const bridge = local && this.formationBridge({ x: centerX, y: centerY }, p);
-      const roles = { armor: [], flank: [], cover: [], guns: [], support: [] };
+      const roles = { armor: [], flank: [], cover: [], medical: [], guns: [], support: [] };
       for (const a of group) roles[formationRole(a)].push(a);
       const gap = t ? Math.max(...group.map((a) => D[a.k].r * 2.7)) : 66;
       const mixed = Object.values(roles).filter((row) => row.length).length > 1;
-      const frontRange = Math.min(245, ...group.filter(isArmy).map((a) => D[a.k].range - 56));
+      const frontRange = Math.min(245, ...group.filter((a) => D[a.k].damage).map((a) => D[a.k].range - 56));
       const width = Math.min(6, Math.ceil(Math.sqrt(group.length * 1.55)));
       const armorWidth = Math.min(roles.armor.length, width);
       const places = [];
@@ -721,6 +721,11 @@ class Match {
         row(roles.cover, 'cover', rear - (rear ? 18 : 0));
         rear -= Math.ceil(roles.cover.length / width) * gap + 18;
       }
+      if (roles.medical.length) {
+        // March behind the infantry, within reach of both flanks.
+        row(roles.medical, 'medical', rear);
+        rear -= Math.ceil(roles.medical.length / width) * gap;
+      }
       if (roles.guns.length) {
         row(roles.guns, 'guns', rear - (rear ? 64 : 0));
         rear -= Math.ceil(roles.guns.length / width) * gap + 64;
@@ -754,7 +759,7 @@ class Match {
             direction: bridge.direction,
           };
         }
-        if (!focus && !t && mixed && isArmy(a)) slot.lane = lane;
+        if (!focus && !t && mixed && D[a.k].damage) slot.lane = lane;
         if (local && mixed && range > 380) {
           // First spread into lanes on open ground. At bridges the pathfinder
           // can still funnel a column and restore its ranks on the far bank.
@@ -821,6 +826,10 @@ class Match {
     return center(this.world.nearest(domain, desired));
   }
   command(units, p, mode = 'move', target = null) {
+    if (mode === 'escort') {
+      if (!target || !D[target.k]?.inf || this.alive(target.id) !== target) return 0;
+      units = units.filter((a) => a.k === 'medic' && a.s === target.s && a !== target);
+    }
     if (mode === 'capture') {
       if (!target || !D[target.k]?.b || this.alive(target.id) !== target) return 0;
       units = units.filter((a) => a.k === 'engineer' && a.hp > 0 && this.alive(a.id) === a);
@@ -837,6 +846,8 @@ class Match {
     const regular = list.filter((a) => !isFixedWing(a));
     const focus = mode === 'attack' && target;
     const eligible = focus ? regular.filter((a) => this.canFire(a, focus)) : regular;
+    const ground = eligible.filter((a) => !plane(a.k) && D[a.k].damage);
+    const infantry = ground.filter((a) => D[a.k].inf);
     const slots = (moving || focus) && eligible.length > 1 ? this.formation(eligible, focus || p, focus) : null;
     let count = 0;
     for (const a of list) {
@@ -848,7 +859,9 @@ class Match {
       }
       if (mode === 'patrol' || mode === 'return' || mode === 'bomb' || a.flight === 'stranded') continue;
       // Never charge harmlessly at an airborne target or drag a miner into a firefight.
-      if (mode === 'attack' && (!target || !this.canFire(a, target))) continue;
+      const medic = a.k === 'medic';
+      const cover = medic && focus && infantry.length;
+      if (mode === 'attack' && !cover && (!target || !this.canFire(a, target))) continue;
       if (mode === 'mine' && a.k !== 'miner') continue;
       if (mode === 'hold' && !isArmy(a)) continue;
       count++;
@@ -859,9 +872,18 @@ class Match {
       a.regroupUntil = 0;
       a.order = null;
       a.victim = 0;
+      if (medic) {
+        a.patient = a.tending = 0;
+        a.healing = false;
+      }
       a.route = [];
       delete a.goal;
-      if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
+      if (cover || mode === 'escort') {
+        // A medic never receives the enemy as a movement or attack target.
+        const lead = cover ? infantry.reduce((b, c) => (between(a, b) <= between(a, c) ? b : c)) : target;
+        a.order = { kind: 'escort', id: lead.id, x: lead.x, y: lead.y };
+        if (cover) a.order.squad = infantry.map((u) => u.id);
+      } else if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
         a.ore = mode === 'mine' ? target.id : null;
         a.returning = mode === 'mine' ? a.cargo >= 480 : !!a.cargo;
       } else if (mode !== 'stop' && mode !== 'hold') {
@@ -873,6 +895,7 @@ class Match {
           id: target?.id,
         };
         if (dest.slot && mode !== 'move') a.order.slot = dest.slot;
+        if (medic && mode === 'march' && ground.length) a.order.squad = ground.map((u) => u.id);
       }
     }
     return count;
@@ -1271,6 +1294,108 @@ class Match {
       } else this.walk(a, b, dt);
     } else a.order = null;
   }
+  // Each medic has one dose per second. A separate patient cooldown prevents
+  // stacking doses by selecting many medics or rapidly changing orders.
+  treat(a, leader, roaming, squad) {
+    const d = D.medic;
+    const reach = roaming ? d.aidRange : d.healRange;
+    let patient = null,
+      best = -Infinity;
+    for (const b of this.a) {
+      if (b === a || b.s !== a.s || !D[b.k].inf || b.hp <= 0 || b.hp >= b.max) continue;
+      const distance = between(a, b);
+      if (distance > reach ** 2 || (a.guard && between(a.guard, b) > reach ** 2)) continue;
+      if (squad && distance > d.healRange ** 2 && !squad.includes(b.id)) continue;
+      if (b.caregiver && b.caregiver !== a.id && this.alive(b.caregiver)?.tending === b.id) continue;
+      if (!this.world.line(0, a, b)) continue;
+      const score =
+        (b === leader ? 3 : 0) +
+        (1 - b.hp / b.max) +
+        (distance <= d.healRange ** 2 ? 0.25 : 0) +
+        (a.tending === b.id ? 0.08 : 0) -
+        (0.04 * distance) / reach ** 2;
+      if (score > best) {
+        best = score;
+        patient = b;
+      }
+    }
+    a.patient = 0;
+    a.tending = patient?.id || 0;
+    if (!patient) return;
+    patient.caregiver = a.id;
+    if (between(a, patient) > d.healRange ** 2) return patient;
+    a.patient = patient.id;
+    a.healing = true;
+    a.dir = Math.atan2(patient.y - a.y, patient.x - a.x);
+    if (a.cool > 1e-7 || this.time + 1e-7 < patient.aidAfter) return;
+    const amount = Math.min(d.healAmount, patient.max - patient.hp);
+    patient.hp += amount;
+    a.cool = 1;
+    patient.aidAfter = this.time + 1;
+    this.notify('heal', { s: a.s, x: patient.x, y: patient.y, id: patient.id, medicId: a.id, amount });
+  }
+  fieldMedic(a, dt) {
+    let o = a.order;
+    let leader = o?.kind === 'escort' ? this.alive(o.id) : null;
+    if (o?.squad && !leader) {
+      // If the line has stopped to fight, keep the medic with it. A support
+      // slot on the far side of the contact must not send them past the guns.
+      let nearest = Infinity;
+      let survivors = false;
+      for (const b of this.a) {
+        if (b.s !== a.s || b.hp <= 0 || !o.squad.includes(b.id)) continue;
+        survivors = true;
+        if (o.kind === 'march' && !b.victim && this.time - b.fire > 1.8) continue;
+        const distance = between(a, b);
+        const rank = distance + (D[b.k].inf ? 0 : D.medic.aidRange ** 2);
+        if (rank < nearest && (o.kind === 'escort' || distance < D.medic.aidRange ** 2)) {
+          nearest = rank;
+          leader = b;
+        }
+      }
+      if (!survivors) {
+        a.order = o = null;
+        a.route = [];
+        delete a.goal;
+      }
+    }
+    if (o?.kind === 'escort') {
+      if (leader) Object.assign(o, { x: leader.x, y: leader.y, id: leader.id });
+      else {
+        a.order = o = null;
+        a.route = [];
+        delete a.goal;
+      }
+    }
+    const roaming = !o && !a.hold && !(this.time < a.regroupUntil);
+    const supporting = leader && o?.squad;
+    const approach = this.treat(a, supporting ? null : leader, roaming || supporting, supporting);
+    if (a.hold) return;
+    if (leader) {
+      // Keep a buffer behind the escort. Heal nearby teammates while moving.
+      const toward = approach || leader;
+      const gap = supporting && D[toward.k].inf ? 90 : 130;
+      if (dist(a, toward) > gap) this.walk(a, toward, dt, gap - 4);
+      else if (!supporting && !this.world.line(0, a, leader)) this.walk(a, leader, dt, 28);
+      return;
+    }
+    if (o) {
+      if (this.followFormation(a, o, dt)) {
+        a.order = null;
+        a.route = [];
+        delete a.goal;
+      }
+      return;
+    }
+    if (approach) {
+      a.guard ??= { x: a.x, y: a.y };
+      this.walk(a, approach, dt, D.medic.healRange - 4);
+    } else if (!a.healing && a.guard && this.walk(a, a.guard, dt, 14)) {
+      a.guard = null;
+      a.route = [];
+      delete a.goal;
+    }
+  }
   canFire(a, b) {
     let d = D[a.k];
     return (
@@ -1513,6 +1638,7 @@ class Match {
       }
       return;
     }
+    if (a.k === 'medic') return this.fieldMedic(a, dt);
     let target = o?.kind === 'attack' ? this.alive(o.id) : null;
     if (a.defending && target) {
       const home = this.own(a.s, 'hq')[0];
@@ -1759,7 +1885,10 @@ class Match {
         this.time >= (ai.engineerAfter || 0) &&
         !p.owned.engineer &&
         this.a.some((a) => a.k === 'oil' && a.s !== s);
-      const infantry = engineer ? 'engineer' : turn % 2 === 1 ? 'rocket' : 'rifle';
+      // Only recruit medical support after the opening wave. It replaces a
+      // normal paid infantry order and counts toward both army and wave caps.
+      const medic = ai.n > 0 && !p.owned.medic && army.filter((a) => D[a.k].inf && D[a.k].damage).length >= 2;
+      const infantry = engineer ? 'engineer' : medic ? 'medic' : turn % 2 === 1 ? 'rocket' : 'rifle';
       // Advance the armor mix only on successful vehicle purchases. Infantry
       // and aircraft orders must not skip another country's specialty.
       const armor = [n.special, 'tank', 'flakcar', n.special, 'siege', 'tank'];
@@ -1842,7 +1971,7 @@ class Match {
     const available = army.filter(
       (a) => a.hp > 0 && a.flight !== 'stranded' && !a.defending && (!a.order || dist(a, hq) < 1250)
     );
-    const ground = available.filter((a) => !D[a.k].air && !D[a.k].water);
+    const ground = available.filter((a) => !D[a.k].air && !D[a.k].water && a.k !== 'medic');
     const aircraft = available.filter((a) => a.k === 'jet' && a.flight === 'ready');
     const helicopters = available.filter((a) => a.k === 'heli');
     const ships = available.filter((a) => D[a.k].water);
@@ -1853,6 +1982,9 @@ class Match {
     const wing = stage ? [...aircraft, ...helicopters].slice(0, Math.min(stage, 3)) : [];
     const fleet = stage ? ships.slice(0, Math.min(stage, 2)) : [];
     const group = (stage ? ground : advanceGuard).slice(0, limit - wing.length - fleet.length);
+    const medic = available.find((a) => a.k === 'medic');
+    if (stage && medic && group.some((a) => D[a.k].inf) && group.length + wing.length + fleet.length < limit)
+      group.push(medic);
     const size = group.length + wing.length + fleet.length;
     if (!size) {
       ai.wave = this.time + 8;

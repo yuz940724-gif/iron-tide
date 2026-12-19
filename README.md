@@ -15,6 +15,15 @@
 5. 点「全军」再点「推进」，在小地图上点敌方基地附近。队伍沿途自动迎敌，打完继续前进。点具体敌人集中火力。想脱离战斗时用「强移」，想守住桥头时用「驻守」。
 6. 失去所有指挥中心和基地车的国家出局，油井恢复中立。最后存活的一方获胜。
 
+## 战地军医
+
+四国都可以在野战兵营的第四张卡片训练战地军医。每名 300 资金，正常供电下基础训练时间为 6 秒。军医没有武器，头盔和医疗包上有绿色医疗标识，选中后绿色圈代表 180 的治疗半径。
+
+- 默认自动救护。军医能走近 330 范围内的伤员，优先处理重伤者，救治后返回原位。每秒为一名己方步兵恢复最多 12 点生命，伤员上方显示实际回血量。军医可以互救，不能自疗，也不能修理车辆或建筑。
+- 单选军医再点己方突击步兵、火箭兵或工程师，军医会跟随并优先照顾这名队员。健康的队员也可以成为跟随目标。点「停止」解除跟随。「驻守」只救治圈内伤员，「强移」途中不治疗。
+- 「全军」和「本屏」包含军医。混编时军医留在步兵后方，跟随步兵推进和集火。多名军医会分开照顾伤员，同一人每秒最多接受一次治疗。
+- 电脑在首波出兵后才会考虑训练军医，正常支付费用，占用兵营队列、部队名额和出兵名额。
+
 ## 选兵与防空
 
 点单位或头顶的名字即可选中。双击选中当前画面内的同类部队。「部队」页按兵种列出存活数量、生命条和射程。点卡片选全地图同类，再点定位。要把坦克和防空车编在一起，先选坦克，开启「加选」，再点防空车。再点一次该兵种可将其移出选区。
@@ -124,6 +133,7 @@ node tests/opening.cjs
 node tests/tactics.cjs
 node tests/capture.cjs
 node tests/formation.cjs
+node tests/medic.cjs
 node tests/crossing.cjs
 node tests/airdefense.cjs
 node tests/fighter.cjs
@@ -142,6 +152,8 @@ node tests/tempo.cjs IronTide.html
 node tests/play.cjs IronTide.html
 node tests/commands.cjs IronTide.html
 node tests/fieldorders.cjs IronTide.html
+node tests/medic-ui.cjs IronTide.html
+node tests/medicmarks.cjs IronTide.html
 node tests/overview.cjs IronTide.html
 node tests/capture.cjs IronTide.html
 node tests/income.cjs IronTide.html
