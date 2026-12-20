@@ -1,51 +1,7 @@
 'use strict';
 // Direct orders stay attached to the structure that the player tapped.
 const buildingMenu = $('buildingMenu');
-let menuStamp = '',
-  menuView = '';
-const productionTabs = {
-  hq: 0,
-  power: 0,
-  refinery: 0,
-  barracks: 2,
-  factory: 3,
-  dock: 4,
-  airfield: 4,
-  turret: 1,
-  flak: 1,
-  sam: 1,
-};
-function openBuilding(a) {
-  if (a.s !== 0) return;
-  toastUntil = 0;
-  tab = productionTabs[a.k] ?? tab;
-  choose([a]);
-  if (a.k === 'lab') return studyMenu();
-  if (a.k === 'hq') {
-    const finished = run.p[0].queues.slice(0, 2).find((q) => q[0]?.left === 0);
-    if (finished) return openPlan(finished[0].k);
-  }
-  buildingId = a.id;
-  menuStamp = '';
-  hud();
-}
-function facilityOptions(a) {
-  const c = run.p[0].c;
-  if (a.k === 'hq') return entries.filter((d) => d.b && d.tab >= 0);
-  if (a.k === 'power') return [D.power, D.refinery, D.barracks];
-  if (a.k === 'refinery') return [D.miner, D.refinery, D.factory];
-  if (D[a.k].damage) return [D.turret, D.flak, D.sam, D.missile];
-  return entries.filter((d) => d.from === a.k && (d.exclusive === undefined || d.exclusive === c));
-}
-function buildingStatus(a) {
-  const p = run.p[0];
-  if (a.k === 'airfield') return '机位 ' + (AIRFIELD_CAP - run.airfieldSlots(a).free) + '/' + AIRFIELD_CAP;
-  if (a.k === 'power') return '供电 +' + D.power.power;
-  if (a.k === 'refinery') return '矿车 ×' + (p.owned.miner || 0);
-  if (a.k === 'oil') return '每秒 +12';
-  if (D[a.k].damage) return statPower(p) ? weaponText(p, a.k) : '缺电停机';
-  return Math.ceil(a.hp) + ' / ' + a.max;
-}
+let menuView = '';
 function updateHangar(field) {
   const wing = run.a.filter((a) => a.s === 0 && a.hp > 0 && a.homeId === field.id && D[a.k].air);
   const queue = run.p[0].queues[D.jet.tab];

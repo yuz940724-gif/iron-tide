@@ -8,3 +8,6 @@ tools/*.webp
 tools/*.so
 IronTide.html
 test-results/
+
+mini/project.private.config.json
+mini/.ide/

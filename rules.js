@@ -11,7 +11,6 @@ const NEUTRAL = 4,
   SY = [6640, 2000, 2000, 6640];
 const eastward = (s) => (SX[s] < W / 2 ? 1 : -1),
   southBank = (s) => SY[s] > H / 2;
-const $ = (id) => document.getElementById(id);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y),
   between = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;

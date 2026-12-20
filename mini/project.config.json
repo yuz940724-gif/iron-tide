@@ -1,0 +1,15 @@
+{
+  "appid": "touristappid",
+  "projectname": "iron-tide",
+  "description": "钢铁潮汐 · 横屏单机即时战略",
+  "compileType": "game",
+  "miniprogramRoot": "game/",
+  "libVersion": "latest",
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "uploadWithSourceMap": false
+  }
+}

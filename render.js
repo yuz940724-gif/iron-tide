@@ -14,17 +14,10 @@ let cam = { x: SX[0], y: SY[0], z: 1 },
   vw = 900,
   vh = 600,
   ratio = 1;
-const stage = $('field'),
-  ctx = stage.getContext('2d', { alpha: false }),
-  mini = $('radar').getContext('2d', { alpha: false });
-const mask = document.createElement('canvas'),
-  fog = mask.getContext('2d');
 const teamColors = ['#43caff', '#ff6855', '#ffb433', '#cd92ff', '#c7d2d9'];
 const healColor = '#68f7aa';
 const repairColor = FORMATION_ROLES.recovery[1];
-const repairTool = new Path2D(paths.repair);
 const aidColor = (k) => (k === 'medic' ? healColor : repairColor);
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const bank = {},
   art = {},
   landfill = [],
@@ -41,28 +34,6 @@ let terrain = null,
   visible = [],
   unitMarks = [],
   tagPos = null;
-const jsonFile = (p) =>
-  window.PACK
-    ? Promise.resolve(PACK[p])
-    : fetch(
-        p === 'art/units/manifest.json' ? p + '?v=10' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
-      ).then((r) => {
-        if (!r.ok) throw Error(p);
-        return r.json();
-      });
-function bitmap(p) {
-  if (!cache[p])
-    cache[p] = new Promise((res, rej) => {
-      const img = new Image();
-      img.onload = () => res(img);
-      img.onerror = () => {
-        delete cache[p];
-        rej(Error(p));
-      };
-      img.src = window.PACK ? PACK[p] : p;
-    });
-  return cache[p];
-}
 async function loadArt(id) {
   const metas = ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest'];
   if (!scenes) {
@@ -89,8 +60,7 @@ async function loadArt(id) {
           bitmap(url).then(async (img) => {
             // Decode during loading so the first tap or new unit doesn't have
             // to synchronously decompress an entire atlas for pixel reads.
-            bank[f] =
-              path !== 'land' && window.createImageBitmap ? await createImageBitmap(img).catch(() => img) : img;
+            bank[f] = await prepareAtlas(img,path);
             delete cache[url];
           })
         );
@@ -150,7 +120,7 @@ const flightLabels = {
 // Cache one directional strip on first use, rather than cloning both full
 // atlases. Comparing both original paint jobs preserves lights and metalwork.
 function paintStrip(m) {
-  const strip = document.createElement('canvas'),
+  const strip = makeCanvas(),
     w = (strip.width = m.w * (m.n || 1)),
     h = (strip.height = m.h),
     g = strip.getContext('2d', { willReadFrequently: true });
@@ -180,36 +150,9 @@ function drawSprite(g, m, f, x, y, w, h) {
     g.drawImage(m.strip, m.w * f, 0, m.w, m.h, x, y, w, h);
   } else g.drawImage(bank[m.file], m.x + m.w * f, m.y, m.w, m.h, x, y, w, h);
 }
-function portrait(k, s = 0) {
-  if (portraits[k + s]) return portraits[k + s];
-  const c = document.createElement('canvas');
-  c.width = 168;
-  c.height = 98;
-  const g = c.getContext('2d'),
-    m = art[k + s],
-    dir = m.n ? 2 : 0;
-  const size = Math.min(c.width / m.w, c.height / m.h) * 1.09;
-  const w = m.w * size,
-    h = m.h * size;
-  g.imageSmoothingQuality = 'high';
-  drawSprite(g, m, dir, (c.width - w) / 2, (c.height - h) / 2, w, h);
-  return (portraits[k + s] = c.toDataURL());
-}
 function sprite(m, x, y, f = 0, r = 1) {
   let s = r / m.scale;
   drawSprite(ctx, m, f, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
-}
-function resize() {
-  if (!run) return;
-  vw = stage.clientWidth;
-  vh = stage.clientHeight;
-  ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(4200000 / (vw * vh)));
-  stage.width = Math.round(vw * ratio);
-  stage.height = Math.round(vh * ratio);
-  mask.width = Math.ceil(vw / 4);
-  mask.height = Math.ceil(vh / 4);
-  bounded();
-  lastMini = lastFog = -10;
 }
 function bounded() {
   cam.z = clamp(cam.z, Math.max(0.45, vw / W, (vh * 2) / H), 2.35);
@@ -326,8 +269,8 @@ function fogOfWar() {
   fog.globalCompositeOperation = 'source-over';
 }
 // Markers, camera, orders and radar taps use the same world-to-canvas ratios.
-const miniX = (x) => (x * mini.canvas.width) / W;
-const miniY = (y) => (y * mini.canvas.height) / H;
+const miniX = (x) => (x * radarCanvas.width) / W;
+const miniY = (y) => (y * radarCanvas.height) / H;
 function minimapMark(a, command) {
   const x = Math.round(miniX(a.x)),
     y = Math.round(miniY(a.y)),
@@ -382,7 +325,7 @@ function routeLine(g, x, y, tx, ty, color) {
 function rallyFlag(g, x, y) {
   g.save();
   g.translate(Math.round(x), Math.round(y));
-  if (x > (g === mini ? mini.canvas.width : vw) - 23) g.scale(-1, 1);
+  if (x > (g === mini ? radarCanvas.width : vw) - 23) g.scale(-1, 1);
   if (g === mini && y < 25) g.scale(1, -1);
   g.lineWidth = 2;
   g.strokeStyle = '#211708';
@@ -403,62 +346,9 @@ function rallyFlag(g, x, y) {
   g.stroke();
   g.restore();
 }
-// The overview uses the same ground coordinates as radar and leaves all orders untouched.
-function mapPin(point, kind, color, label = '') {
-  return (
-    '<span class="mapPin ' +
-    kind +
-    '" style="left:' +
-    (100 * point.x) / W +
-    '%;top:' +
-    (100 * point.y) / H +
-    '%;--team:' +
-    color +
-    '">' +
-    label +
-    '</span>'
-  );
-}
-function startPins(size) {
-  return SX.slice(0, size)
-    .map((x, s) => mapPin({ x, y: SY[s] }, 'basePin', teamColors[s], s ? String(s) : '我'))
-    .join('');
-}
-function updateCameraFrame() {
-  const frame = $('cameraFrame');
-  if (!frame) return;
-  const width = vw / cam.z,
-    height = (2 * vh) / cam.z;
-  frame.style.left = (100 * (cam.x - width / 2)) / W + '%';
-  frame.style.top = (100 * (cam.y - height / 2)) / H + '%';
-  frame.style.width = (100 * width) / W + '%';
-  frame.style.height = (100 * height) / H + '%';
-}
-function overviewPins() {
-  const markers = [];
-  const scouts = run.a.filter((u) => u.s === 0 && u.hp > 0);
-  for (const node of run.ores) {
-    if (node.q <= 1) continue;
-    if (
-      scouts.some((a) => between(node, a) <= run.sight(a) ** 2) ||
-      run.scans.some((a) => a.s === 0 && between(node, a) < 790 ** 2)
-    )
-      markers.push(mapPin(node, 'orePin', node.gem ? '#81faff' : '#ffdc71'));
-  }
-  for (const a of run.a) {
-    if (a.hp <= 0 || !run.visible(a)) continue;
-    const color = teamColors[a.s];
-    if (a.k === 'mcv' || a.k === 'hq')
-      markers.push(mapPin(a, 'basePin', color, '<b>' + (a.s ? factions[run.p[a.s].c] : '我') + '</b>'));
-    else if (a.k === 'oil') markers.push(mapPin(a, 'oilPin', color));
-    else markers.push(mapPin(a, D[a.k].b ? 'structurePin' : 'unitPin', color));
-  }
-  markers.push('<span id="cameraFrame"></span>');
-  return markers.join('');
-}
 function minimap() {
   if (!run || !terrain) return;
-  const { width: w, height: h } = mini.canvas;
+  const { width: w, height: h } = radarCanvas;
   mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
   mini.fillStyle = '#06111672';
   mini.fillRect(0, 0, w, h);
@@ -713,7 +603,7 @@ function showHealing(a) {
   if (a.s !== 0 || !(a.amount > 0)) return;
   const patient = run.alive(a.id);
   if (patient?.s !== 0) return;
-  const now = performance.now(),
+  const now = nowMs(),
     previous = healingPulses.get(patient);
   if (previous && now - previous.at < 420) previous.amount += a.amount;
   else healingPulses.set(patient, { at: now, amount: a.amount, repair: a.k !== 'medic', pad: patient.pad });
@@ -746,7 +636,7 @@ function drawUnitMarks(nearby) {
   unitMarks = [];
   const bodies = [],
     gains = [],
-    now = performance.now(),
+    now = nowMs(),
     candidates = [];
   for (const a of nearby) {
     const d = D[a.k],
@@ -916,7 +806,7 @@ function drawUnitMarks(nearby) {
         ctx.translate(cx - 6, cy - 6);
         ctx.scale(0.55, 0.55);
         ctx.fillStyle = highlight ? '#2e113e' : repairColor;
-        ctx.fill(repairTool);
+        drawWrench();
       } else {
         ctx.fillStyle = highlight ? '#06452c' : healColor;
         ctx.fillRect(cx - 5, cy - 2, 10, 4);
@@ -943,21 +833,7 @@ function drawHealing({ gains, bodies }) {
       h: b.h + 10,
     }))
     .concat(unitMarks);
-  const buttons = $('zoom');
-  const controls = {
-    x: buttons.offsetLeft,
-    y: buttons.offsetTop,
-    w: buttons.offsetWidth,
-    h: buttons.offsetHeight,
-  };
-  blocked.push(controls);
-  const origin = stage.getBoundingClientRect();
-  for (const panel of [buildingMenu, $('commands')]) {
-    if (panel.hidden) continue;
-    const r = panel.getBoundingClientRect();
-    if (r.top < origin.bottom)
-      blocked.push({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height });
-  }
+  const controls = markObstacles(blocked);
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1010,8 +886,8 @@ function drawHealing({ gains, bodies }) {
 // squadron is away rearming. Draw it once per shared location on each map.
 function drawFlightRoutes(g, small, planes) {
   const preview = mode === 'patrol' && patrolPreview;
-  const sx = small ? g.canvas.width / W : cam.z;
-  const sy = small ? g.canvas.height / H : cam.z / 2;
+  const sx = small ? radarCanvas.width / W : cam.z;
+  const sy = small ? radarCanvas.height / H : cam.z / 2;
   const point = small ? (a) => ({ x: a.x * sx, y: a.y * sy }) : project;
   const centers = [],
     returns = new Set();
@@ -1091,8 +967,8 @@ function drawFlightRoutes(g, small, planes) {
 // legible on top of a tall structure. Never follow a target into the fog.
 function drawBombTargets(g, small = false) {
   if (!sel.size || plan || mode === 'patrol') return;
-  const sx = small ? g.canvas.width / W : cam.z,
-    sy = small ? g.canvas.height / H : cam.z / 2;
+  const sx = small ? radarCanvas.width / W : cam.z,
+    sy = small ? radarCanvas.height / H : cam.z / 2;
   const point = small ? (a) => ({ x: a.x * sx, y: a.y * sy }) : project;
   const targets = [];
   for (const plane of visible) {
@@ -1150,8 +1026,8 @@ function drawRanges(g, small = false) {
   const p = run.p[0],
     d = D[focus.k];
   const offline = d.b && p.out < p.use - (plan ? d.power : 0);
-  const scaleX = small ? g.canvas.width / W : 1;
-  const scaleY = small ? g.canvas.height / H : 0.5;
+  const scaleX = small ? radarCanvas.width / W : 1;
+  const scaleY = small ? radarCanvas.height / H : 0.5;
   const line = small ? 1.7 : 1 / cam.z;
   g.save();
   function rim(a, air, background = false) {
@@ -1387,7 +1263,7 @@ function drawEffects() {
 // Leave the well's permanent ownership and production label readable.
 function drawIncome(reserved) {
   if (!incomePulses.size) return;
-  const now = performance.now();
+  const now = nowMs();
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1421,12 +1297,6 @@ function drawIncome(reserved) {
 }
 // Sample only the visible part of the original terrain. Use this same
 // projection to repaint bridge decks above passing ships.
-function drawTerrain(x, y, w, h) {
-  const image = terrain.img;
-  const sx = image.naturalWidth / W;
-  const sy = (image.naturalHeight * 2) / H;
-  ctx.drawImage(image, x * sx, y * sy, w * sx, h * sy, x, y, w, h);
-}
 function draw() {
   if (!vw || !run || !terrain) return;
   const c = ctx,
@@ -1582,8 +1452,8 @@ function draw() {
       c.fill();
     }
   }
-  if (performance.now() - lastMini > 95) {
-    lastMini = performance.now();
+  if (nowMs() - lastMini > 95) {
+    lastMini = nowMs();
     minimap();
   }
 }

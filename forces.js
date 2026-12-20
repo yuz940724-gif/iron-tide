@@ -1,25 +1,4 @@
 'use strict';
-const ARMY_TAB = 5;
-let adding = false,
-  lastRoster = '',
-  lastUnit = 0;
-const producer = (a) => a?.s === 0 && ['barracks', 'factory', 'airfield', 'dock'].includes(a.k);
-const ownUnit = (a) => a?.s === 0 && a.hp > 0 && !D[a.k].b;
-function onScreen(a) {
-  const pt = project(a);
-  pt.y -= (D[a.k].air ? flightHeight(a) : 6) * cam.z;
-  return pt.x >= 0 && pt.x < vw && pt.y >= 0 && pt.y < vh;
-}
-function weaponText(p, k, compact = false) {
-  if (k === 'repairvan' || k === 'tender') return '维修半径 ' + D[k].healRange + ' · 每秒 +' + D[k].healAmount;
-  if (k === 'medic') return '治疗半径 ' + D.medic.healRange + ' · 每秒 +' + D.medic.healAmount;
-  if (k === 'jet') return '爆炸半径 ' + D.jet.splash;
-  const ground = weaponRange(p, k),
-    air = weaponRange(p, k, true);
-  return [ground ? (compact ? '地' : '对地 ') + ground : '', air ? (compact ? '空' : '对空 ') + air : '']
-    .filter(Boolean)
-    .join(' ');
-}
 function rangeCaption(p, k) {
   if (k === 'repairvan' || k === 'tender')
     return '<span style="color:#e2b4ff">维修 +' + D[k].healAmount + '/秒</span>';
@@ -32,72 +11,7 @@ function rangeCaption(p, k) {
     (a ? '<span class="airRange">空 ' + a + '</span>' : '')
   );
 }
-function flightStatus(a) {
-  if (isAirRepairing(a)) {
-    if (!statPower(run.p[a.s])) return a.flight === 'resupply' ? '缺电 · 补给维修暂停' : '缺电 · 维修暂停';
-    const state =
-      a.flight === 'resupply' ? '补给 ' + Math.ceil(a.refill) + 's' : a.k === 'heli' ? '待命' : '已装弹';
-    return state + ' · 维修 ' + Math.floor((100 * a.hp) / a.max) + '%';
-  }
-  if (a.flight === 'resupply')
-    return statPower(run.p[a.s]) ? '补给 ' + Math.ceil(a.refill) + ' 秒' : '缺电 · 补给暂停';
-  if (a.flight === 'stranded' || a.k === 'heli') return unitState(a);
-  return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + payload(a);
-}
-function unitState(a) {
-  if ((a.flight === 'resupply' || isAirRepairing(a)) && !statPower(run.p[a.s])) return '缺电';
-  if (isAirRepairing(a)) {
-    return a.flight === 'resupply' ? '补给维修' : '维修中';
-  }
-  if (D[a.k].air && a.flight) return flightLabels[a.flight];
-  if (isFieldSupport(a)) {
-    const repair = a.k !== 'medic';
-    if (a.healing) return repair ? '维修中' : '救治中';
-    if (a.hold) return repair ? '驻守维修' : '驻守救护';
-    if (a.order?.kind === 'escort') {
-      const lead = run.alive(a.order.id);
-      if (lead) return '跟随' + shortUnitName(lead.k);
-    }
-    if (a.tending) return repair ? '前往维修' : '前往救治';
-    if (!a.order) return a.guard ? '归位' : repair ? '自动维修' : '自动救护';
-  }
-  if (a.hold) return '驻守';
-  if (a.healing) return '维修';
-  if (a.mining) return '采矿';
-  if (a.returning) return '运矿';
-  if (a.order?.kind === 'attack') return '集火';
-  if (a.victim && run.alive(a.victim)) return a.moving ? '迎击' : '交火';
-  if (a.order?.kind === 'march') return '推进';
-  if (a.order?.kind === 'move') return isArmy(a) ? '强移' : '移动';
-  if (a.order?.kind === 'capture') return run.alive(a.order.id)?.k === 'oil' ? '前往进驻' : '前往维修';
-  if (a.guard) return '归位';
-  return isArmy(a) ? (D[a.k].inf ? '自动警戒' : '警戒') : '待命';
-}
-function selectTroops(list, additive = false, focus = false) {
-  if (!list.length) return;
-  const before = picked().filter(ownUnit);
-  const allSelected = list.every((a) => sel.has(a.id));
-  let next = list;
-  if (additive && before.length) {
-    const ids = new Set(list.map((a) => a.id));
-    next = before.filter((a) => !ids.has(a.id));
-    if (!allSelected) next.push(...list);
-  }
-  tab = ARMY_TAB;
-  choose(next);
-  if (focus && !additive && (allSelected || !list.some(onScreen))) locateSquad(list);
-}
-function locateSquad(list = picked().filter(ownUnit)) {
-  if (!list.length) return announce('点兵种卡片选中该类部队');
-  // Avoid centering a dispersed squad over empty ground between its members.
-  let center = { x: 0, y: 0 };
-  for (const a of list) {
-    center.x += a.x / list.length;
-    center.y += a.y / list.length;
-  }
-  const lead = list.reduce((a, b) => (between(a, center) <= between(b, center) ? a : b));
-  panTo({ ...lead, y: lead.y - (D[lead.k].air ? 2 * flightHeight(lead) : 26) });
-}
+
 function forcePanel(units) {
   const active = tab === ARMY_TAB;
   $('tray').hidden = active;

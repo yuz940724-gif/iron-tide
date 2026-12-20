@@ -218,7 +218,10 @@ const music = (() => {
   // Channels 0..4 are dry from left to right. Channel 5 feeds a filtered
   // dotted-eighth echo; its repeats cross the last-to-first bar boundary.
   function init() {
-    const Audio = window.AudioContext || window.webkitAudioContext;
+    const Audio =
+      typeof wxSoundContext === 'function'
+        ? wxSoundContext
+        : globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Audio) return;
     ctx = new Audio();
     const limiter = ctx.createDynamicsCompressor();
@@ -526,8 +529,9 @@ const music = (() => {
         clearInterval(clock);
         at = 0;
         init();
-        if (!ctx || ctx.state === 'closed') return;
+        if (!ctx || !master || ctx.state === 'closed') return;
       }
+      if (!master || !bank) return;
       clearTimeout(rest);
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
       if (playing) return;
@@ -544,7 +548,7 @@ const music = (() => {
     if (!playing) return;
     playing = false;
     clearInterval(clock);
-    if (!ctx || ctx.state === 'closed') return;
+    if (!ctx || !master || ctx.state === 'closed') return;
     master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.setTargetAtTime(0, ctx.currentTime, 0.025);
     rest = setTimeout(() => {

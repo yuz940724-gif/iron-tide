@@ -1,0 +1,30 @@
+{
+  "deviceOrientation": "landscape",
+  "showStatusBar": false,
+  "subpackages": [
+    {
+      "name": "fleet",
+      "root": "fleet/"
+    },
+    {
+      "name": "buildings",
+      "root": "buildings/"
+    },
+    {
+      "name": "scenery",
+      "root": "scenery/"
+    },
+    {
+      "name": "map0",
+      "root": "map0/"
+    },
+    {
+      "name": "map1",
+      "root": "map1/"
+    },
+    {
+      "name": "map2",
+      "root": "map2/"
+    }
+  ]
+}

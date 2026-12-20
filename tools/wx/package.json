@@ -1,0 +1,6 @@
+{
+  "name": "iron-tide-game-build",
+  "private": true,
+  "scripts": { "build": "node build.cjs" },
+  "dependencies": { "@napi-rs/canvas": "1.2.1", "esbuild": "0.25.12" }
+}

@@ -62,7 +62,10 @@ const sfx = (() => {
   function unlock() {
     try {
       if (!ac) {
-        const Audio = window.AudioContext || window.webkitAudioContext;
+        const Audio =
+          typeof wxSoundContext === 'function'
+            ? wxSoundContext
+            : globalThis.AudioContext || globalThis.webkitAudioContext;
         if (!Audio) return;
         ac = new Audio();
         limit = ac.createDynamicsCompressor();

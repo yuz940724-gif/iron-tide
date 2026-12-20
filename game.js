@@ -1,42 +1,4 @@
 'use strict';
-const storage = {
-  get(key, fallback) {
-    try {
-      return JSON.parse(localStorage.getItem('tide-' + key)) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  },
-  put(key, v) {
-    try {
-      localStorage.setItem('tide-' + key, JSON.stringify(v));
-      return true;
-    } catch {
-      return false;
-    }
-  },
-};
-const opt = storage.get('settings', { country: 0, diff: 1, map: 0 });
-if (![2, 3, 4].includes(opt.size)) opt.size = 4;
-const volume = {
-  effects: storage.get('effectsVolume', storage.get('sound', true) ? 30 : 0),
-  music: storage.get('musicVolume', 0),
-};
-let patrolPreview = null;
-let bombPreview = null;
-let enemyCursor = 0,
-  buildingId = 0,
-  modal = '',
-  previous = '',
-  loading = false,
-  toastUntil = 0,
-  trayKey = '',
-  hudKey = '',
-  supportKey = '';
-let controlsTime = 0,
-  lastTime = performance.now(),
-  acc = 0,
-  saveAt = 0;
 const btn = (a, t, i = '', cl = '') =>
   '<button data-a="' + a + '" class="' + cl + '">' + (i ? icon(i) : '') + t + '</button>';
 const flagText = (c) => flag(c) + factions[c];
@@ -48,7 +10,7 @@ function sounds(preview = false) {
     b.innerHTML = icon(volume.effects || volume.music ? 'sound' : 'muted');
     b.setAttribute('aria-label', '声音设置');
   });
-  if (volume.music && (preview || (run && !paused && run.result < 0))) music.play();
+  if (volume.music && (preview || (run && !paused && !commandPause && run.result < 0))) music.play();
   else music.stop();
 }
 function soundMenu() {
@@ -79,13 +41,6 @@ $('popup').addEventListener('input', (e) => {
 $('popup').addEventListener('change', (e) => {
   if (e.target.dataset.volume === 'effects') sfx.play('select');
 });
-function newBattle() {
-  const pool = factions.map((_, i) => i).filter((i) => i !== opt.country);
-  const enemies = [];
-  while (enemies.length < opt.size - 1)
-    enemies.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
-  return { ...opt, enemy: enemies[0], enemies };
-}
 function roster() {
   return (
     '<div class="roster">' +
@@ -191,137 +146,6 @@ function announce(text, tone, life = 2.7) {
   toastUntil = performance.now() + life * 1000;
   if (tone) sfx.play(tone);
 }
-// Keep a receipt readable for the same duration at every simulation speed.
-// Combine simultaneous payouts in the HUD. Each building displays its own contribution.
-const incomePulses = new Map();
-function recordIncome(a) {
-  const now = performance.now();
-  const add = (key) => {
-    let pulse = incomePulses.get(key);
-    if (!pulse || now - pulse.at >= 720) {
-      pulse = { x: a.x, y: a.y, oil: a.kind === 'oil', at: now, amount: 0 };
-      incomePulses.set(key, pulse);
-    }
-    pulse.amount += a.amount;
-    pulse.text = '+' + fmt(pulse.amount);
-    return pulse;
-  };
-  add(a.x + '/' + a.y);
-  const previous = incomePulses.get('hud');
-  const total = add('hud');
-  const gain = $('fundsGain');
-  gain.textContent = total.text;
-  if (total !== previous) {
-    for (const animation of gain.getAnimations()) animation.cancel();
-    gain.hidden = false;
-    const offset = reducedMotion.matches ? 0 : 4;
-    const animation = gain.animate(
-      [
-        { opacity: 0.6, transform: 'translateY(' + offset + 'px)' },
-        { opacity: 1, transform: 'none', offset: 0.13 },
-        { opacity: 1, transform: 'none', offset: 0.78 },
-        { opacity: 0, transform: 'none' },
-      ],
-      1200
-    );
-    animation.onfinish = () => {
-      if (!gain.getAnimations().length) gain.hidden = true;
-    };
-  }
-}
-function eventFX(type, a) {
-  if (type === 'heal') {
-    if (a.s === 0) showHealing(a);
-    return;
-  }
-  if (type === 'capture') {
-    if (a.s === 0) {
-      sel.delete(a.engineerId);
-      group = group.filter((id) => id !== a.engineerId);
-      for (const key of Object.keys(groups)) groups[key] = groups[key].filter((id) => id !== a.engineerId);
-      marker(a, '#ffda66');
-    }
-    return;
-  }
-  if (type === 'muster' || type === 'raid') {
-    const accelerated = SPEEDS[pace] > 1;
-    if (accelerated) pace = 0;
-    const country = factions[run.p[a.s].c];
-    const report =
-      type === 'muster'
-        ? country + '正在集结 · 约 ' + Math.ceil(a.departure - run.time) + ' 秒后出兵'
-        : country + '出动 ' + a.size + ' 个单位' + (a.air ? ' · 含 ' + a.air + ' 架飞机' : ' · 注意地面防御');
-    announce(report + (accelerated ? ' · 已回到 1×' : ''), null, 4.5);
-    return;
-  }
-  if (type === 'msg') {
-    announce(a.text, a.tone);
-    return;
-  }
-  if (type === 'finish') {
-    finish();
-    return;
-  }
-  if (type === 'order') {
-    sfx.play('build');
-    return;
-  }
-  if (type === 'warning') {
-    announce(a.s === 0 ? '战略导弹已发射' : '战略导弹来袭 · 注意红色落点', a.s === 0 ? 'ready' : 'alert', 5.5);
-    return;
-  }
-  const p = project(a),
-    seen = p.x > -80 && p.x < vw + 80 && p.y > -80 && p.y < vh + 80;
-  if (type === 'income') {
-    if (a.s === 0 && a.amount > 0) {
-      recordIncome(a);
-      if (seen && a.kind !== 'oil') sfx.play('money', 0.44);
-    }
-    return;
-  }
-  if (type === 'train') {
-    if (a.s === 0) sfx.play('ready', 0.44);
-    return;
-  }
-  if (!seen) return;
-  if (type === 'impact' ? !shotVisible(a) : a.k && !run.visible(a)) return;
-  let pan = clamp((p.x / vw - 0.5) * 1.6, -1, 1);
-  const distance = Math.hypot((2 * p.x) / vw - 1, (2 * p.y) / vh - 1);
-  if (type === 'build') particles('dust', { ...a, size: D[a.k].size * 0.65 }, 18);
-  if (type === 'fire') {
-    let d = D[a.k];
-    const rapid = a.k === 'flak' || a.k === 'flakcar';
-    sfx.play(rapid || d.damage < 40 ? 'light' : 'heavy', rapid ? 0.49 : 0.76, pan, distance);
-    let reach = a.k === 'sam' ? 23 : d.b ? 34 : d.size * 0.52;
-    particles('boom', {
-      x: a.x + Math.cos(a.dir) * reach,
-      y: a.y + Math.sin(a.dir) * reach,
-      z: a.k === 'sam' ? 66 : d.air ? 71 : d.b ? 33 : 18,
-      size: rapid || d.damage < 40 ? 7 : 14,
-      life: 0.13,
-    });
-  }
-  if (type === 'dead' || type === 'impact') {
-    let heavy = type === 'dead',
-      big = a.k === 'missile',
-      size = big ? 154 : heavy ? D[a.k].size * 0.64 : Math.min(32, 6 + a.damage * 0.18);
-    if (heavy || big) {
-      sfx.play('boom', 0.85, pan, distance);
-      shake = Math.max(shake, big ? 4 : Math.min(size / 30, 2));
-    }
-    particles('boom', { ...a, z: a.endZ || 9, size, life: big ? 1.8 : heavy ? 0.88 : 0.34 });
-    particles(
-      'debris',
-      { ...a, z: a.endZ || 9, size: size * 1.35, life: heavy ? 0.9 : 0.46 },
-      big ? 34 : heavy ? 12 : 3
-    );
-  }
-}
-function storeGame(show = false) {
-  if (!run || run.result !== -1) return;
-  const ok = storage.put('battle', { match: run.data(), cam, pace, group, tab, selected: [...sel] });
-  if (show) announce(ok ? '已保存到当前浏览器' : '存储空间不足，请不要关闭页面', ok ? 'ready' : 'error');
-}
 async function start(saved = null, chosen = null) {
   if (loading) return;
   loading = true;
@@ -340,44 +164,14 @@ async function start(saved = null, chosen = null) {
     '</p><progress></progress>';
   try {
     await loadArt(opts.map);
-    run = new Match(opts, scenes[opts.map], saved?.match);
-    run.notify = eventFX;
     $('game').hidden = false;
     $('lobby').hidden = true;
     $('veil').hidden = true;
     $('toast').hidden = true;
+    $('fundsGain').hidden = true;
+    restoreBattle(opts, saved);
     $('tip').hidden = true;
     modal = '';
-    paused = false;
-    group = saved?.group || [];
-    sel = new Set(saved?.selected || [base().id]);
-    tab = saved?.tab || 0;
-    mode = '';
-    patrolPreview = bombPreview = null;
-    box = hover = plan = null;
-    fx = [];
-    incomePulses.clear();
-    $('fundsGain').hidden = true;
-    shake = 0;
-    // Do not resume a battle at fast-forward before the player can react.
-    pace = SPEEDS[saved?.pace] === 0.5 ? saved.pace : 0;
-    pending = null;
-    enemyCursor = buildingId = lastUnit = 0;
-    lastRoster = '';
-    adding = false;
-    previous = '';
-    quickReset();
-    resize();
-    cam = saved?.cam || { x: SX[0], y: SY[0] - 35, z: clamp(Math.min(vw / 838, vh / 448), 0.82, 1.62) };
-    if (saved?.cam) {
-      const ratio = W / (saved.match.mapWidth || 4800);
-      cam = { ...cam, x: cam.x * ratio, y: cam.y * ratio };
-    }
-    bounded();
-    hudKey = trayKey = supportKey = '';
-    lastTime = performance.now();
-    acc = 0;
-    saveAt = run.time + 18;
     hud();
     draw();
     sounds();
@@ -642,6 +436,7 @@ function help() {
       '<p><b>交战</b>　步兵自动迎击视野内的敌人，守点时打完会归位。点空地沿路迎战，点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
       '<p><b>混编</b>　框选多种地面部队一起推进，坦克在前，步兵分列两翼，火箭兵和防空车居中，军医随队，远程炮兵压后。彩色标记显示各自的落位。</p>' +
       '<p><b>救护</b>　兵营训练战地军医。军医会走近伤员，绿色圈内每秒为一名己方步兵恢复 12 点生命。单选军医再点步兵可跟随并优先救治，点「停止」解除。驻守时只在原地治疗。不能自疗，治疗效果不叠加。</p>' +
+      '<p><b>触屏指挥</b>　点顶栏「指挥」可分选陆军、海军、空军或受损单位。选中部队后长按 1 至 4 保存编队，轻点选队，双击定位。补员按原兵种与缺额付费排产。可指定下一次训练 5 或 10 个，长按生产卡仍可撤单。战术暂停时可布置命令，点「继续」恢复。</p>' +
       '<p><b>随队维修</b>　战车工厂生产装甲维修车。单选维修车再点己方坦克等车辆可跟随，满耐久也会跟队。紫圈内每秒修复最多 24 点耐久。点「停止」解除跟随，「驻守」可原地维修。不能自修，维修效果不叠加。</p>' +
       '<p><b>机场机位</b>　每座机场有 4 个机位，直升机、战斗机与轰炸机共用。排队和出击中的飞机都占位，点机场可查看或选中每架飞机。失去机场后飞机优先转场，没有机位的生产订单自动退款。</p>' +
       '<p><b>舰队维修</b>　船坞可生产舰队维修船。和军舰一起点水面推进，维修船会列在后方。也可单选维修船再点一艘己方军舰跟随。每秒修复最多 32 点耐久，不能自修，效果不叠加。点「停止」解除跟随，「驻守」可原地维修。</p>' +
@@ -681,87 +476,6 @@ function studyMenu() {
     );
   popup('study', '技术研究院', html);
 }
-function openPlan(k) {
-  const pos = run.suggest(0, k, cam);
-  if (!pos) {
-    announce('附近没有合适位置，请调整建筑布局', 'error');
-    return;
-  }
-  toastUntil = 0;
-  mode = 'place';
-  plan = { ...pos, k };
-  hudKey = '';
-  if (
-    k === 'dock' ||
-    Math.abs(project(pos).x - vw / 2) > vw * 0.28 ||
-    Math.abs(project(pos).y - vh / 2) > vh * 0.24
-  )
-    panTo(pos);
-  hud();
-}
-function selectedAirfield() {
-  return picked().find((a) => a.s === 0 && a.k === 'airfield')?.id;
-}
-function productionHint(k, fieldId) {
-  const req = run.prerequisite(0, k);
-  if (!req && D[k].air && !run.airfieldFor(0, fieldId)) return '机位已满';
-  return req;
-}
-function giveOrder(k, cancel = false) {
-  if (!run || paused) return;
-  const p = run.p[0],
-    d = D[k],
-    q = p.queues[d.tab];
-  if (cancel) {
-    if (run.cancel(0, d.tab, k, d.air ? selectedAirfield() : undefined) && plan?.k === k) clearMode();
-    hud();
-    return;
-  }
-  if (mode === 'place') clearMode();
-  if (q[0]?.k === k && d.b) {
-    if (q[0].left === 0) openPlan(k);
-    else announce('还需 ' + Math.ceil(q[0].left) + ' 秒 · 长按可退款');
-  } else if (run.enqueue(0, k, picked().find((a) => a.s === 0 && a.k === d.from)?.id) && d.b)
-    announce(d.name + '开始建造');
-  hud();
-}
-function clearMode() {
-  patrolPreview = bombPreview = null;
-  mode = '';
-  box = null;
-  plan = null;
-  hudKey = '';
-}
-function choose(people, pan = false) {
-  clearMode();
-  buildingId = 0;
-  if (people.some((a) => ownUnit(a) && a.k !== 'mcv')) tab = ARMY_TAB;
-  else adding = false;
-  $('tip').hidden = true;
-  sel = new Set(people.map((a) => a.id));
-  if (pan && people.length) panTo(people[0]);
-  hud();
-  sfx.play('select');
-}
-function setMode(m) {
-  clearMode();
-  mode = m;
-  hud();
-}
-function ability(i) {
-  let m = mode === i ? '' : i;
-  setMode(m);
-}
-function deploy() {
-  let m = picked().find((a) => a.s === 0 && a.k === 'mcv');
-  if (m && run.deploy(m)) {
-    tab = 0;
-    choose([m], true);
-    zoomTo(Math.max(0.63, Math.min(cam.z, vw / 940, vh / 490)));
-    hud();
-  }
-}
-
 function hud() {
   if (!run) return;
   const p = run.p[0],
@@ -781,10 +495,14 @@ function hud() {
   $('power').classList.toggle('bad', !statPower(p));
   put('pop', icon('troop') + run.a.filter((a) => a.s === 0 && !D[a.k].b).length);
   put('time', clock(run.time));
-  put('speed', SPEEDS[pace] + '×');
+  put('speed', commandPause ? '继续' : SPEEDS[pace] + '×');
+  $('speed').classList.toggle('resumeBattle', commandPause);
+  $('speed').title = commandPause ? '结束战术暂停' : '调整全场速度';
   const job = p.queues[0][0],
     ready = p.queues.find((q) => q.length && D[q[0].k].b && q[0].left === 0)?.[0];
-  let goal = !p.owned.hq
+  let goal = commandPause
+    ? '战术暂停 · 仍可下令'
+    : !p.owned.hq
     ? '点基地车展开'
     : !statPower(p)
     ? '电力不足 · 补建电站'
@@ -814,7 +532,16 @@ function hud() {
   if (urgent) warning = factions[run.p[raid.s].c] + (remaining > 0 ? '出兵 ' + clock(remaining) : '正在集结');
   else if (active) warning = factions[run.p[incoming.s].c] + '来袭 · ' + incoming.size + ' 单位';
   else if (raid && !p.raids) warning = '首波出兵 ' + clock(remaining);
-  if (p.owned.barracks && !p.raids && !job && !ready && statPower(p) && !p.owned.turret && !p.queues[1].length)
+  if (
+    !commandPause &&
+    p.owned.barracks &&
+    !p.raids &&
+    !job &&
+    !ready &&
+    statPower(p) &&
+    !p.owned.turret &&
+    !p.queues[1].length
+  )
     goal = '在基地前方建炮塔';
   $('mission').classList.toggle('urgent', !!(urgent || active));
   put(
@@ -843,6 +570,7 @@ function hud() {
     badge.className = job.left ? '' : 'ready';
   }
   forcePanel(u);
+  deckHud();
   const cards = entries.filter((o) => o.tab === tab && (o.exclusive === undefined || o.exclusive === p.c));
   const tk = tab + '-' + p.c + '-' + !!p.up[2];
   if (trayKey !== tk) {
@@ -980,6 +708,7 @@ function hud() {
           btn('march', '推进', 'target', 'primary') +
           btn('move', '强移', 'forward') +
           btn('hold', '驻守', 'shield', holding ? 'on' : '');
+      if (soldiers.length) html += btn('retreat', '撤回', 'base');
       if (fighters.length && !other.length) html += btn('move', '强移', 'forward');
       if (ownUnit(a) && a.k !== 'mcv' && (!isFixedWing(a) || other.length)) html += btn('stop', '停止', 'stop');
       html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
@@ -1028,6 +757,11 @@ function hud() {
 function go(a) {
   if (loading) return;
   sfx.unlock();
+  if (a === 'deck' && run && !paused) {
+    $('deck').hidden = !$('deck').hidden;
+    deckHud();
+    return;
+  }
   if (a === 'full') {
     const e = document.documentElement;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1097,6 +831,7 @@ function go(a) {
     return;
   }
   if (!run) return;
+  if (a === 'speed' && commandPause && !paused) return toggleTactical();
   if (a === 'speed' && !paused) {
     const speeds = [...SPEEDS]
       .sort((a, b) => a - b)
@@ -1150,182 +885,7 @@ function go(a) {
     return;
   }
   if (paused) return;
-  let units = picked(),
-    u = units[0];
-  if (a.startsWith('tab')) {
-    tab = Number(a.at(-1));
-    if (tab !== ARMY_TAB) adding = false;
-    buildingId = 0;
-    clearMode();
-    $('tip').hidden = true;
-  } else
-    switch (a) {
-      case 'home':
-        panTo(base());
-        if (base() && !units.some(ownUnit)) choose([base()]);
-        break;
-      case 'ping': {
-        for (let i = 1; i < run.p.length; i++) {
-          enemyCursor = (enemyCursor % (run.p.length - 1)) + 1;
-          const target = base(enemyCursor);
-          if (!target) continue;
-          panTo(target);
-          announce(factions[run.p[enemyCursor].c] + ' · ' + D[target.k].name, null, 1.6);
-          break;
-        }
-        break;
-      }
-      case 'plus':
-      case 'minus':
-        zoomTo(cam.z * (a === 'plus' ? 1.24 : 1 / 1.24));
-        break;
-      case 'all': {
-        const soldiers = run.a.filter((v) => v.s === 0 && isArmy(v));
-        if (!soldiers.length) {
-          announce('还没有战斗部队');
-          break;
-        }
-        choose(soldiers);
-        announce('已选 ' + soldiers.length + ' · 点地面推进，点敌军集火', null, 1.5);
-        break;
-      }
-      case 'screen': {
-        const visibleArmy = run.a.filter((v) => ownUnit(v) && isArmy(v) && onScreen(v));
-        if (visibleArmy.length) selectTroops(visibleArmy, adding);
-        else announce('当前画面没有我方战斗部队');
-        break;
-      }
-      case 'multi':
-        adding = !adding;
-        if (adding) announce('点单位或兵种卡片加选，再点移出', null, 1.7);
-        break;
-      case 'locate':
-        locateSquad();
-        break;
-      case 'bomb': {
-        const jets = units.filter((v) => ownUnit(v) && v.k === 'jet');
-        if (!jets.length) break;
-        if (!jets.some(canBomb)) {
-          announce('轰炸机尚未就绪 · ' + flightStatus(jets[0]));
-          break;
-        }
-        ability('bomb');
-        if (mode === 'bomb') bombPreview = { x: cam.x, y: cam.y };
-        break;
-      }
-      case 'patrol':
-        if (units.some((v) => v.s === 0 && v.k === 'fighter')) {
-          ability('patrol');
-          if (mode === 'patrol') patrolPreview = { x: cam.x, y: cam.y };
-        }
-        break;
-      case 'return': {
-        const n = run.command(units.filter(ownUnit), cam, 'return');
-        const stranded = units.some((v) => ownUnit(v) && D[v.k].air && !v.homeId);
-        if (!n && !stranded) break;
-        clearMode();
-        announce(stranded ? '需要空闲机位才能返航' : '已召回 · 落地后自动补给维修', null, 1.7);
-        break;
-      }
-      case 'clearRally':
-        if (run.setRally(u, null)) announce('新部队将留在建筑附近');
-        clearMode();
-        break;
-      case 'hold': {
-        const combatants = units.filter((v) => ownUnit(v) && isArmy(v) && !isFixedWing(v));
-        if (!combatants.length) break;
-        const active = combatants.every((v) => v.hold);
-        run.command(combatants, cam, active ? 'stop' : 'hold');
-        const staff = combatants.every(isFieldSupport);
-        const action = combatants.every((a) => a.k === 'repairvan' || a.k === 'tender')
-          ? '维修'
-          : combatants.every((a) => a.k === 'medic')
-          ? '救护'
-          : '支援';
-        announce(
-          staff
-            ? active
-              ? '恢复自动' + action
-              : '驻守 · 原地' + action
-            : active
-            ? '解除驻守 · 恢复警戒'
-            : '原地驻守 · 只打射程内的敌人',
-          null,
-          1.6
-        );
-        clearMode();
-        break;
-      }
-      case 'select':
-      case 'deselect':
-        choose([]);
-        break;
-      case 'deploy':
-        deploy();
-        break;
-      case 'research':
-        studyMenu();
-        break;
-      case 'stop':
-        run.command(
-          units.filter((v) => v.s === 0),
-          cam,
-          'stop'
-        );
-        clearMode();
-        break;
-      case 'repair':
-        if (u && u.s === 0 && D[u.k].b) {
-          u.repair = u.hp < u.max && !u.repair;
-          announce(u.hp >= u.max ? '建筑完好' : u.repair ? '维修中，每秒消耗 21 资金' : '已停止维修');
-        }
-        break;
-      case 'sellYes':
-        run.sell(u);
-        choose([]);
-        break;
-      case 'ready': {
-        const j = run.p[0].queues.find((q) => q[0] && D[q[0].k].b && !q[0].left)?.[0];
-        if (j) openPlan(j.k);
-        break;
-      }
-      case 'place':
-        if (plan && run.place(0, plan.k, plan)) {
-          clearMode();
-          buildingId = 0;
-          sel.clear();
-        }
-        break;
-      case 'refund':
-        if (plan) run.cancel(0, D[plan.k].tab, plan.k);
-        clearMode();
-        break;
-      case 'cancel':
-        clearMode();
-        break;
-      case 'assign':
-        group = [...sel];
-        announce('已编入快速小队 · ' + group.length);
-        break;
-      case 'recall':
-        choose(
-          run.a.filter((a) => group.includes(a.id)),
-          true
-        );
-        break;
-      case 'scan':
-      case 'nuke':
-      case 'sell':
-      case 'march':
-      case 'move':
-      case 'box':
-      case 'rally':
-        if (a === 'rally' && !producer(u)) break;
-        if (['move', 'march'].includes(a) && !units.some(ownUnit)) break;
-        ability(a);
-        break;
-    }
-  hud();
+  battleOrder(a);
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
@@ -1335,14 +895,8 @@ function frame(now) {
   const delta = clamp((now - lastTime) / 1000, 0, 0.14);
   lastTime = now;
   if (run && !paused && !loading) {
-    acc += delta * SPEEDS[pace];
-    let count = 0;
     moveCamera(delta);
-    while (acc >= STEP && count < 9 && run.result === -1) {
-      run.tick();
-      acc -= STEP;
-      count++;
-    }
+    advanceBattle(delta);
     if (now - controlsTime > 155) {
       controlsTime = now;
       hud();
@@ -1358,6 +912,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 window.addEventListener('resize', () => {
+  resetFieldInput();
   resize();
   if (run && paused) draw();
   if (run && modal === 'overview') updateCameraFrame();
@@ -1365,6 +920,7 @@ window.addEventListener('resize', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    resetFieldInput();
     music.stop();
     if (run && !paused) pauseMenu();
   }

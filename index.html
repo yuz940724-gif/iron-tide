@@ -24,7 +24,7 @@ window.addEventListener('error', event => {
 </script>
 <link rel="icon" href="art/mark.svg" type="image/svg+xml">
 <link rel="preload" href="./art/cover.webp" as="image">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <main id="lobby">
@@ -54,17 +54,28 @@ window.addEventListener('error', event => {
  <div id="topbar">
   <button class="brand" data-a="home" title="定位基地"><img src="art/mark.svg" alt="">钢铁潮汐</button>
   <div id="funds" data-icon="funds"></div><div id="power" data-icon="power"></div><div id="pop" data-icon="troop"></div>
-  <div id="time"></div><button id="speed" data-a="speed" title="调整全场速度">1×</button><button data-a="sound" title="声音设置" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
+  <div id="time"></div><button id="commandButton" data-a="deck">指挥</button><button id="speed" data-a="speed" title="调整全场速度">1×</button><button data-a="sound" title="声音设置" class="wide"></button><button data-a="full" title="全屏" class="wide" data-icon="full"></button><button data-a="pause" aria-label="暂停" data-icon="pause"></button>
  </div>
  <div id="arena">
   <canvas id="field"></canvas>
   <div id="mission"></div>
   <div id="toast" hidden></div>
   <div id="support"></div>
+  <div id="teamRail" hidden aria-label="快捷编队"></div>
+  <button data-a="danger" id="contact" hidden></button>
   <div id="zoom"><button data-a="overview" title="战术地图 (V)">全图</button><button data-a="plus" aria-label="放大">+</button><button data-a="minus" aria-label="缩小">−</button></div>
   <div id="modeHint" hidden></div>
   <div id="buildingMenu" role="group" aria-label="建筑操作" hidden></div>
  </div>
+  <aside id="deck" hidden aria-label="触屏指挥">
+    <div class="deckHead"><b>战术指挥</b><button data-a="deck" aria-label="关闭指挥栏">×</button></div>
+    <div class="slotRow"></div>
+    <p>长按编队 · 轻点选队 · 双击定位</p>
+    <div class="branches"></div>
+    <div class="deckPair"><button data-a="tactical">战术暂停</button><button data-a="retreat">撤回所选</button></div>
+    <button data-a="replenish"></button>
+    <div class="batchRow"><span>下次训练</span><button data-batch="1">×1</button><button data-batch="5">×5</button><button data-batch="10">×10</button></div>
+  </aside>
  <div id="mini"><canvas id="radar" width="400" height="240"></canvas><button data-a="ping" title="依次定位敌军" aria-label="依次定位敌军" data-icon="aim"></button></div>
  <nav id="tabs"></nav>
  <div id="tray"></div>
@@ -83,6 +94,6 @@ window.addEventListener('error', event => {
 </main>
 <div id="tip" hidden></div>
 <div id="veil" hidden><div id="popup" class="steel" role="dialog" aria-modal="true"></div></div>
-<script src="rules.js?v=10"></script><script src="world.js?v=10"></script><script src="match.js?v=10"></script><script src="audio.js?v=10"></script><script src="music.js?v=10"></script>
-<script src="icons.js?v=10"></script><script src="render.js?v=10"></script><script src="forces.js?v=10"></script><script src="game.js?v=10"></script><script src="buildings.js?v=10"></script><script src="controls.js?v=10"></script>
+<script src="rules.js?v=11"></script><script src="world.js?v=11"></script><script src="match.js?v=11"></script><script src="audio.js?v=11"></script><script src="music.js?v=11"></script>
+<script src="icons.js?v=11"></script><script src="browser.js?v=11"></script><script src="render.js?v=11"></script><script src="orders.js?v=11"></script><script src="gestures.js?v=11"></script><script src="teams.js?v=11"></script><script src="forces.js?v=11"></script><script src="deck.js?v=11"></script><script src="game.js?v=11"></script><script src="buildings.js?v=11"></script><script src="controls.js?v=11"></script>
 </body></html>

@@ -600,7 +600,7 @@ class Match {
         const sources = this.own(s, d.from);
         const from = sources.find((a) => a.id === j.sourceId) || sources[0];
         const a = this.spawn(s, j.k, from);
-        if (a) this.notify('train', a);
+        if (a) this.notify('train', a, j.squad);
         else {
           p.money += j.cost;
           this.msg(s, '机位不足 · 生产费用已返还', 'cancel');
@@ -1570,6 +1570,7 @@ class Match {
     b.hp -= h;
     b.hit = this.time;
     b.attacker = shot.source;
+    if (b.s === 0) this.notify('attacked', b);
     if (b.s === 0 && D[b.k].b && this.time - this.lastHit > 9) {
       this.lastHit = this.time;
       this.msg(0, '基地遇袭 · ' + D[b.k].name, 'alert', b);

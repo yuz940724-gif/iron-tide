@@ -2241,3 +2241,177 @@ header span {
   #popup:has(#strategicMap) h2 {margin-bottom:5px;padding:0;border:0;font-size:16px}
   #popup:has(#strategicMap) .mapLegend {margin:6px 0 3px}
 }
+
+/* Touch command deck. Its target sizes are independent of the map zoom. */
+#commandButton {
+  color: #ffdb8f;
+  min-width: 44px;
+  padding: 0 6px;
+}
+#deck,
+#teamRail,
+#contact {
+  position: absolute;
+  z-index: 6;
+  left: 8px;
+  touch-action: none;
+}
+#deck {
+  top: calc(var(--head) + 6px);
+  left: calc(env(safe-area-inset-left) + 8px);
+  max-height: calc(100% - var(--head) - var(--sb) - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  width: min(292px, calc(100% - 16px));
+  padding: 8px;
+  background: linear-gradient(145deg, #203542, #0e1d28);
+  border: 1px solid #71909e;
+  border-radius: 6px;
+  box-shadow: 0 8px 25px #0007;
+  z-index: 15;
+}
+#deck button,
+#teamRail button {
+  letter-spacing: 0;
+  min-height: 38px;
+  font-size: 13px;
+  padding: 0 5px;
+}
+#deck p {
+  font-size: 11px;
+  text-align: center;
+  margin: 5px 0;
+  color: #b3ccda;
+}
+#deck > div,
+#teamRail {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+#deck > div button,
+#teamRail button {
+  flex: 1;
+}
+#deck .deckHead {
+  justify-content: space-between;
+  color: #fadd8d;
+  font-size: 14px;
+  margin-bottom: 5px;
+  padding-left: 3px;
+}
+#deck .deckHead button {
+  flex: none;
+  width: 38px;
+  min-height: 30px;
+  font-size: 20px;
+}
+#deck .deckPair,
+#deck .batchRow {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #b3ccda;
+}
+#deck button[data-a="replenish"] {
+  margin-top: 5px;
+  width: 100%;
+  color: #ffda86;
+}
+#deck .slotRow button,
+#teamRail button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  border-color: #627f91;
+  touch-action: none;
+}
+#teamRail {
+  top: 65px;
+  gap: 3px;
+}
+#teamRail button {
+  width: 43px;
+  flex: none;
+  background: #102433e6;
+  padding: 1px 2px;
+}
+#teamRail button.on,
+#deck button.on,
+#commandButton.on {
+  background: #244859;
+  border-color: #7bd7ef;
+  color: #a2edff;
+}
+#deck b,
+#teamRail b {
+  color: #ffcf70;
+}
+#deck small,
+#teamRail small {
+  color: #d1efff;
+  font-size: 11px;
+}
+#deck .pressing::after,
+#teamRail .pressing::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  height: 3px;
+  background: #ffcf70;
+  animation: remember 0.42s linear forwards;
+}
+@keyframes remember {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+#contact {
+  top: 110px;
+  min-height: 32px;
+  color: #ffdbbb;
+  border: 1px solid #d46f50;
+  background: #5b211be6;
+  font-size: 12px;
+  padding: 2px 9px;
+}
+@media (orientation: portrait) {
+  #teamRail {
+    top: auto;
+    bottom: 9px;
+  }
+  #contact {
+    top: auto;
+    bottom: 53px;
+  }
+}
+@media (max-width: 374px) and (orientation: portrait) {
+  #topbar #time {
+    display: none;
+  }
+}
+@media (max-height: 370px) and (orientation: landscape) {
+  #deck button {
+    min-height: 32px;
+  }
+  #deck .deckHead {
+    margin-bottom: 3px;
+  }
+  #teamRail {
+    top: 57px;
+  }
+}
+
+#speed.resumeBattle {
+  background: #eeb451;
+  color: #161e22;
+  border-color: #fbd78e;
+  min-width: 43px;
+  padding: 0 4px;
+}
