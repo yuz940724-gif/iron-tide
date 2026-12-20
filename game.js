@@ -461,9 +461,9 @@ function help() {
       '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
       '<p><b>建设</b>　点基地车展开，先建发电站。建造和防御各排 6 项。连续点建筑卡片下单，再点「预选位置」，拖到绿色格子并逐栋确认。选好后完工自动放置，下一栋自动开工。可点「调整位置」重选，未选址的建筑完工后等你手动放置。长按或右键从最后一单开始退款，失去前置的订单也会退回。缺电会减慢生产，防御塔与支援停机。</p>' +
       '<p><b>地形</b>　陡壁和沟壑会挡住部队，地面部队上坡会减速。松岭、赤岩以陆空作战为主。雪岬双港可造船，点全图查看航道。脚印、车辙和履带印会逐渐消退。</p>' +
-      '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
-      '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
-      '<p><b>交战</b>　步兵自动迎击视野内的敌人，守点时打完会归位。点空地沿路迎战，点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
+      '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车会自动绕路、换矿和交矿。选中后可点矿脉指定目标，或点「自动采矿」重选路线。</p>' +
+      '<p><b>选兵</b>　点「本屏」选画面里的战斗部队。点单位或名称可单选，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
+      '<p><b>交战</b>　步兵自动迎击视野内的敌人，守点时打完会归位。点空地沿路迎战，点敌人集中火力。点「集火」可拖动瞄准，松开锁定红框内的敌人。也可先点敌人，再点「本屏集火」派出画面里的可用火力，战斗机和轰炸机单独指挥。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
       '<p><b>混编</b>　框选多种地面部队一起推进，坦克在前，步兵分列两翼，火箭兵和防空车居中，军医随队，远程炮兵压后。彩色标记显示各自的落位。</p>' +
       '<p><b>救护</b>　兵营训练战地军医。军医会走近伤员，绿色圈内每秒为一名己方步兵恢复 12 点生命。单选军医再点步兵可跟随并优先救治，点「停止」解除。驻守时只在原地治疗。不能自疗，治疗效果不叠加。</p>' +
       '<p><b>地形</b>　陡崖、深沟与冰裂谷不能通行或建造，陆军会绕行山口，上坡时车辆减速更明显。步兵留下脚印，坦克压出履带纹，轮式车辆留下双道车辙。雪地最容易辨认，草地恢复最快。</p>' +
@@ -479,7 +479,7 @@ function help() {
       '<p><b>防空</b>　选中单位或放置防御塔时，<span class="landRange">金色实线</span>代表对地射程，<span class="airRange">蓝色虚线</span>代表对空射程。防空阵列速射近防，建雷达后可造远程导弹阵地。搭配防空车护送部队，护卫舰保护船队。</p>' +
       '<p><b>经济与科技</b>　精炼厂附带矿车。矿石会采空，蓝晶矿采集更快。选工程师点油井，每座进驻一人，进驻后每秒 +12。维修己方建筑不会消耗工程师。雷达可定点侦察，点研究院升级科技。</p>' +
       '<p><b>视角</b>　单指拖地图，双指缩放。拖动小地图，点准星依次查看各国基地。点「全图」或按 V 暂停查看战场，点地图定位并继续。鼠标滚轮缩放，中键拖动或 WASD 移视角，空格回基地。</p>' +
-      '<p><b>快捷键</b>　左键框选，Shift 加选，右键下令。Q 全军，E 本屏，R 集结，M 推进，F 强移，H 驻守，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p>' +
+      '<p><b>快捷键</b>　左键框选，Shift 加选，右键下令。Q 全军，E 本屏，R 集结，C 集火，M 推进，F 强移，H 驻守，X 停止，Ctrl + 数字编队，数字选队，Esc 暂停或取消指令。</p>' +
       '<p><b>存档</b>　每 18 秒自动保存一份战局至当前浏览器。新局会替换旧存档。</p>' +
       btn('back', '了解', 'ok', 'big gold')
   );
@@ -686,6 +686,8 @@ function hud() {
         ? buildingStatus(a)
         : d.air && a.flight && a.s === 0
         ? flightStatus(a)
+        : a.k === 'miner' && ownUnit(a)
+        ? unitState(a) + ' · ' + Math.floor(a.cargo || 0)
         : a.k === 'lab' && p.study
         ? '研究 ' + Math.ceil(p.study.left) + 's'
         : Math.ceil(a.hp) + ' / ' + a.max;
@@ -719,7 +721,7 @@ function hud() {
     patrol: '点战场或小地图划定巡逻区 · 可拖动预览',
     bomb: '点敌军或小地图指定落点 · 拖动预览爆炸范围',
     sell: '再点一次确认回收',
-    attack: '请选择进攻目标',
+    attack: '点敌军集火 · 可拖动瞄准，松开下令',
   };
   $('modeHint').hidden = !!queuedPreview || (!mode && !held?.longPress);
   put('modeHint', held?.longPress ? '拖动框选，松开选中' : hints[mode] || '');
@@ -732,6 +734,7 @@ function hud() {
     mode,
     suggestPower(p),
     holding,
+    u.some(canFocus),
     !!a?.rally,
     ...u.map((b) => b.id),
     a?.k,
@@ -755,6 +758,10 @@ function hud() {
       html += btn('cancel', plan?.batch ? '退出选址' : '取消', 'close');
     } else {
       if (u.some((m) => m.s === 0 && m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
+      if (u.some(canFocus)) html += btn('attack', '集火', 'aim', 'primary');
+      if (enemyTarget(a)) html += btn('screenAttack', '本屏集火', 'aim', 'primary');
+      if (u.some((v) => ownUnit(v) && v.k === 'miner'))
+        html += btn('resumeMine', '自动采矿', 'funds', 'primary');
       if (siteLabel) html += btn('sites', siteLabel, 'flag', siteLabel === '预选位置' ? 'primary' : '');
       if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
       if (suggestPower(p)) html += btn('generator', '建发电站', 'power', 'primary');
@@ -776,7 +783,14 @@ function hud() {
           btn('hold', '驻守', 'shield', holding ? 'on' : '');
       if (soldiers.length) html += btn('retreat', '撤回', 'base');
       if (fighters.length && !other.length) html += btn('move', '强移', 'forward');
-      if (ownUnit(a) && a.k !== 'mcv' && (!isFixedWing(a) || other.length)) html += btn('stop', '停止', 'stop');
+      if (
+        ownUnit(a) &&
+        a.k !== 'mcv' &&
+        (a.k !== 'miner' || soldiers.length) &&
+        (!isFixedWing(a) || other.length)
+      )
+        html += btn('stop', '停止', 'stop');
+      if (!soldiers.length) html += btn('screen', '本屏', 'troop');
       html += btn('all', '全军', 'troop') + btn('box', '框选', 'box') + btn('home', '基地', 'base');
       if (a) html += btn('deselect', '取消', 'close');
       if (a && a.s === 0 && !d.b) html += btn('assign', '编队', 'rank');

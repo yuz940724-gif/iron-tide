@@ -669,7 +669,52 @@ function weldingBurst(x, y, age) {
   ctx.stroke();
   ctx.restore();
 }
+// Brackets are drawn above models in screen pixels. Only nearby, visible
+// enemies enter this pass, including when a target leaves vision mid-order.
+function drawFocus(nearby) {
+  if (!sel.size) return;
+  const aiming = mode === 'attack';
+  const team = picked().filter(canFocus);
+  if (!team.length) return;
+  const target = aiming
+    ? held
+      ? held.pressed?.id
+      : hover
+    : team.find((a) => a.order?.kind === 'attack')?.order.id;
+  if (!aiming && !target) return;
+  let marked;
+  ctx.save();
+  for (const a of nearby) {
+    if (!enemyTarget(a) || (!aiming && target !== a.id) || !team.some((v) => run.canFire(v, a))) continue;
+    const active = target === a.id;
+    const p = project(a),
+      d = D[a.k],
+      scale = cam.z * actorScale(a);
+    const w = Math.max(15, d.size * scale * 0.51);
+    const h = Math.max(12, w * (d.b ? 0.83 : 0.65));
+    const x = Math.round(p.x),
+      y = Math.round(p.y - flightHeight(a) * cam.z - (d.b ? d.size * 0.16 : d.inf ? 11 : 9) * scale);
+    const leg = active ? Math.min(w * 0.55, 14) : 6;
+    ctx.beginPath();
+    for (const dx of [-1, 1])
+      for (const dy of [-1, 1]) {
+        ctx.moveTo(x + dx * (w - leg), y + dy * h);
+        ctx.lineTo(x + dx * w, y + dy * h);
+        ctx.lineTo(x + dx * w, y + dy * (h - leg));
+      }
+    ctx.strokeStyle = '#230c0ba6';
+    ctx.lineWidth = active ? 5 : 3;
+    ctx.stroke();
+    ctx.strokeStyle = active ? '#ff634a' : '#ffac87';
+    ctx.lineWidth = active ? 3 : 1.5;
+    ctx.stroke();
+    if (active) marked = a;
+  }
+  ctx.restore();
+  return marked;
+}
 function drawUnitMarks(nearby) {
+  const locked = drawFocus(nearby);
   unitMarks = [];
   const bodies = [],
     gains = [],
@@ -705,7 +750,7 @@ function drawUnitMarks(nearby) {
       } else healingPulses.delete(a);
     }
     const active = sel.has(a.id),
-      detail = hover === a.id || (active && sel.size === 1);
+      detail = locked === a || hover === a.id || (active && sel.size === 1);
     candidates.push({
       a,
       p,
@@ -715,7 +760,7 @@ function drawUnitMarks(nearby) {
       hw,
       active,
       detail,
-      priority: detail ? 0 : active ? 1 : a.s === 0 ? 2 : 3,
+      priority: locked === a ? -1 : detail ? 0 : active ? 1 : a.s === 0 ? 2 : 3,
     });
   }
   if (!candidates.length) return;
@@ -737,7 +782,11 @@ function drawUnitMarks(nearby) {
     const role = active && a.s === 0 && plane(a.k) === 0 && a.order?.slot?.role;
     const rank = role && FORMATION_ROLES[role];
     const name =
-      flight || (detail && a.s === 0 && ((D[a.k].inf && isArmy(a)) || isFieldSupport(a)))
+      locked === a
+        ? (mode === 'attack' ? '瞄准·' : '集火·') + shortUnitName(a.k)
+        : flight ||
+          (a.s === 0 &&
+            (a.mineIssue || (detail && (a.k === 'miner' || (D[a.k].inf && isArmy(a)) || isFieldSupport(a)))))
         ? shortUnitName(a.k) + '·' + unitState(a)
         : detail && rank
         ? shortUnitName(a.k) + '·' + rank[0]
@@ -790,7 +839,11 @@ function drawUnitMarks(nearby) {
     }
     const team = teamColors[a.s],
       color =
-        flight && !repairing && ['return', 'resupply', 'stranded'].includes(a.flight)
+        a.s === 0 && a.mineIssue
+          ? '#ffd580'
+          : locked === a
+          ? '#ff9173'
+          : flight && !repairing && ['return', 'resupply', 'stranded'].includes(a.flight)
           ? '#ffcd64'
           : support && a.s === 0
           ? aidColor(a.k)

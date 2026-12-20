@@ -69,7 +69,7 @@
   // Keep the preview tiles in sync with the packaged collision map.
   class PreviewImage extends Image {
     set src(url) {
-      super.src = url + '?v=16';
+      super.src = url + '?v=17';
     }
     get src() {
       return super.src;
@@ -85,7 +85,7 @@
     createImage: () => new PreviewImage(),
     getFileSystemManager: () => ({
       readFile: ({ filePath, success, fail }) =>
-        fetch(filePath + '?v=16')
+        fetch(filePath + '?v=17')
           .then((r) => {
             if (!r.ok) throw Error(filePath);
             return r.arrayBuffer();

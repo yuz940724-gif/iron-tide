@@ -13,7 +13,7 @@ function drawWrench() {
   ctx.fill(repairTool);
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=16' : p);
+const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=17' : p);
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
@@ -34,7 +34,7 @@ async function modelBytes() {
     for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
     return data.buffer;
   }
-  const response = await fetch('art/models.bin?v=16');
+  const response = await fetch('art/models.bin?v=17');
   if (!response.ok) throw Error('模型文件 ' + response.status);
   return response.arrayBuffer();
 }

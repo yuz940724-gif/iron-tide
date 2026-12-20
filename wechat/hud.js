@@ -278,7 +278,9 @@ function tabCard(k, x, y, w, h) {
   const tall = h > 49;
   const name = army ? shortUnitName(k) + ' ×' + members.length : shortUnitName(k);
   const label = army
-    ? members.length === 1
+    ? k === 'miner'
+      ? miningSummary(members)
+      : members.length === 1
       ? unitState(members[0])
       : '选中同类'
     : job && d.b
@@ -392,6 +394,7 @@ function sidebar() {
 }
 const modeTitles = {
   place: '绿格可建 · 拖动对齐，点预览确认',
+  attack: '点敌军集火 · 拖动瞄准，松开下令',
   march: '点目标推进，沿途迎战',
   move: '强制移动，途中不开火',
   box: '拖动框选',
@@ -421,6 +424,9 @@ function ordersFor(list) {
   const ready = readyProject(p),
     siteLabel = siteButton(p);
   if (list.some((v) => v.k === 'mcv' && ownUnit(v))) add('deploy', '展开基地', 'primary');
+  if (list.some(canFocus)) add('attack', '集火', 'primary');
+  if (enemyTarget(a)) add('screenAttack', '本屏集火', 'primary');
+  if (list.some((v) => ownUnit(v) && v.k === 'miner')) add('resumeMine', '自动采矿', 'primary');
   if (siteLabel) add('sites', siteLabel, siteLabel === '预选位置' ? 'primary' : 'on');
   if (ready) add('ready', '放置' + shortUnitName(ready.k), 'primary');
   if (suggestPower(p)) add('generator', '建发电站', 'primary');
@@ -444,11 +450,11 @@ function ordersFor(list) {
     add('hold', '驻守', regular.every((v) => v.hold) ? 'on' : '');
   }
   if (troops.some(isArmy)) add('retreat', '撤回');
-  if (troops.some((v) => !isFixedWing(v) && v.k !== 'mcv')) add('stop', '停止');
-  if (a) add('deselect', '取消');
-  add('box', '框选');
-  add('all', '全军');
+  if (troops.some((v) => !isFixedWing(v) && v.k !== 'mcv' && v.k !== 'miner')) add('stop', '停止');
   add('screen', '本屏');
+  add('box', '框选');
+  if (a) add('deselect', '取消');
+  add('all', '全军');
   add('multi', '加选', adding ? 'on' : '');
   for (const [k, id, name] of [
     ['radar', 'scan', '侦察'],
@@ -709,8 +715,8 @@ function showSheet() {
       [
         '展开基地车，点建发电站。可接着排精炼厂、兵营。',
         '点「预选位置」，拖到绿格逐个确认，完工自动放置。点「调整位置」可重选，长按卡片退款。',
-        '拖地图，双指缩放。长按空地拖出选框，双击单位选同类。',
-        '点兵营设集结点。点地面推进，点敌军集火。雷达可下令。',
+        '拖地图，双指缩放。长按拖动框选，双击选同类。「本屏」选画面里的战斗部队。',
+        '点地面推进。「集火」可拖动瞄准，松开下令。也可先点敌军，再点「本屏集火」。',
         '指挥可编队、补员。战术暂停期间可下令。左右滑动切换命令。',
       ].forEach((s, i) => line(s, i, i % 2 ? muted : ink));
       break;

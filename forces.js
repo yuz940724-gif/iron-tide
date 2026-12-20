@@ -68,8 +68,9 @@ function forcePanel(units) {
     if (card.querySelector('i').textContent !== count) card.querySelector('i').textContent = count;
     card.style.setProperty('--hp', hp + '%');
     card.style.setProperty('--hpColor', hp < 32 ? '#ff7259' : hp < 60 ? '#ffd46a' : '#78dd9b');
-    if (k === 'jet') {
-      const label = members.filter((a) => a.flight === 'ready').length + ' 架待命';
+    if (k === 'jet' || k === 'miner') {
+      const label =
+        k === 'miner' ? miningSummary(members) : members.filter((a) => a.flight === 'ready').length + ' 架待命';
       const small = card.querySelector('small');
       if (small.textContent !== label) small.textContent = label;
     }

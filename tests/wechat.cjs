@@ -11,6 +11,14 @@ globalThis.probe={
     groups,slots:run&&squadUnits(1).length,army:run&&run.a.filter(ownUnit).map(a=>({k:a.k,order:a.order,flight:a.flight})),fail:loadFailure}),
   at:k=>{const a=run.own(0,k)[0],p=project(a);return {x:safeX+p.x,y:barH+p.y-cam.z*(D[k].b?17:7)};},
   advance:k=>{for(let i=0;i<(typeof k==='number'?k:D[k].time+1)/STEP&&run.result<0;i++)run.tick();paint();},
+  stageTarget:()=>{
+    const a=run.own(0,'rifle')[0];
+    const b=run.add('rifle',1,a.x+140,a.y);
+    panTo(b);lastFog=-1;paint();
+    const p=project(b);
+    return {x:safeX+p.x+31,y:barH+p.y-9*cam.z,id:b.id};
+  },
+  clearTarget:id=>{run.a=run.a.filter(v=>v.id!==id);lastFog=-1;paint();},
   hide:suspendGame,show:resumeGame,
   focus:k=>{panTo(run.own(0,k)[0]);paint();},
   hit:(k,d)=>{run.hurt(run.own(0,k)[0],d,{source:-1,s:1});paint();},
@@ -176,6 +184,26 @@ async function check(browser, width, height, full) {
     const frozen = await state();
     assert(frozen.commandPause && frozen.time === time);
     assert(frozen.army.some((a) => a.k === 'rifle' && a.order?.kind === 'march'));
+    const foe = await page.evaluate(() => probe.stageTarget());
+    await press('attack');
+    assert.equal((await state()).mode, 'attack');
+    await page.touchscreen.tap(...point(foe));
+    await waitPaint();
+    const locked = await state();
+    assert.equal(locked.mode, '');
+    assert.equal(locked.army.filter((a) => a.order?.kind === 'attack' && a.order.id === foe.id).length, 5);
+    assert(!locked.army.find((a) => a.k === 'miner').order);
+    await shot('focus');
+    await page.evaluate((id) => probe.clearTarget(id), foe.id);
+    const truck = await page.evaluate(() => {
+      probe.focus('miner');
+      return probe.at('miner');
+    });
+    await page.touchscreen.tap(...point(truck));
+    await waitPaint();
+    await press('resumeMine');
+    assert.deepEqual((await state()).selected, ['miner']);
+    await press('team1');
     await press('tactical');
     await press('home');
     await shot('soldiers');
@@ -198,7 +226,7 @@ async function check(browser, width, height, full) {
       'PASS',
       width,
       height,
-      'lobby, selection, deployment, plan, train ×5, team, tactical, radar, hide, resume',
+      'lobby, selection, deployment, plan, train ×5, team, tactical, radar, focus, automatic mining, hide, resume',
       full ? 'and air support' : '',
     );
   } catch (e) {

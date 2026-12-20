@@ -195,6 +195,7 @@ window.onkeydown = (e) => {
     q: 'all',
     v: 'overview',
     x: 'stop',
+    c: 'attack',
     m: 'march',
     f: 'move',
     h: 'hold',

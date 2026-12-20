@@ -190,7 +190,14 @@ class Match {
     let t = plane(a.k),
       w = this.world;
     if (!w.free(t, ix(a.x, a.y))) {
-      let q = center(w.nearest(t, a));
+      // When a foundation displaces a truck, use the same exit check
+      // as production rather than parking it in a one-cell recess.
+      const foundation =
+        a.k === 'miner' &&
+        this.a.find(
+          (b) => D[b.k].b && b.hp > 0 && gridDistance(center(ix(a.x, a.y)), b) < foundationRadius(b.k) + 24
+        );
+      const q = foundation ? w.minerExit(a, foundation) : center(w.nearest(t, a));
       a.x = q.x;
       a.y = q.y;
     }
@@ -768,7 +775,7 @@ class Match {
       const facing = { x: from.x + dx * f, y: from.y + dy * f };
       if (this.world.free(t, ix(facing.x, facing.y))) dest = facing;
     }
-    const pos = center(this.world.nearest(t, dest));
+    const pos = k === 'miner' ? this.world.minerExit(dest, from) : center(this.world.nearest(t, dest));
     let a = this.add(k, s, pos.x, pos.y);
     if (D[k].air) a.homeId = from.id;
     if (k === 'jet') {
@@ -1099,8 +1106,9 @@ class Match {
         units = [pool.reduce((a, b) => (between(a, target) <= between(b, target) ? a : b))];
       } else units = units.filter((a) => a.s === target.s && target.hp < target.max);
     }
-    const list = units.filter((a) => !D[a.k].b && a.hp > 0);
     const moving = mode === 'move' || mode === 'march';
+    const combatMove = moving && units.some(isArmy);
+    const list = units.filter((a) => !D[a.k].b && a.hp > 0 && !(combatMove && a.k === 'miner'));
     const regular = list.filter((a) => !isFixedWing(a));
     const focus = mode === 'attack' && target;
     const eligible = focus ? regular.filter((a) => this.canFire(a, focus)) : regular;
@@ -1153,6 +1161,11 @@ class Match {
       }
       a.route = [];
       delete a.goal;
+      if (a.k === 'miner') {
+        this.world.hauls.delete(a);
+        delete a.mineIssue;
+        delete a.trafficPriorityUntil;
+      }
       if (cover || mode === 'escort') {
         // A focus order attaches support to allies, never to an enemy.
         const lead = cover
@@ -1491,52 +1504,112 @@ class Match {
     }
     return false;
   }
+  planHaul(a, region, avoid) {
+    const w = this.world,
+      unloading = !!a.returning;
+    const trip = { region, unloading, x: a.x, y: a.y, since: this.time };
+    w.hauls.set(a, trip);
+    let cost = Infinity,
+      available = false;
+    const sites = unloading ? this.own(a.s, 'refinery') : this.ores;
+    const traffic = new Map();
+    if (!unloading)
+      for (const b of this.own(a.s, 'miner')) {
+        if (b !== a && !b.returning && !b.order) traffic.set(b.ore, (traffic.get(b.ore) || 0) + 1);
+      }
+    for (const site of sites) {
+      if (!unloading && site.q <= 0) continue;
+      available = true;
+      // Respect a designated vein while reachable. Spread new arrivals
+      // across neighboring ore rather than stacking on a single point.
+      let score = between(a, site);
+      if (!unloading) {
+        if (site.id === a.ore) score = -1;
+        else if (traffic.get(site.id) >= 2) score += 160 ** 2;
+      }
+      if (site === avoid) score += 440 ** 2;
+      if (score >= cost) continue;
+      const point = w.servicePoint(a, site, region);
+      if (!point) continue;
+      trip.site = site;
+      trip.point = point;
+      cost = score;
+    }
+    if (!trip.site) {
+      a.route = [];
+      delete a.goal;
+      if (!unloading && a.cargo) {
+        a.returning = true;
+        return this.planHaul(a, region);
+      }
+      a.mineIssue = available ? 'blocked' : unloading ? 'refinery' : 'empty';
+      trip.retry = this.time + 2;
+    } else {
+      delete a.mineIssue;
+      if (!unloading) a.ore = trip.site.id;
+      // Old saves and manual orders may carry a route to a different
+      // destination, even within the same grid cell.
+      if (a.route.length && dist(a.route[a.route.length - 1], trip.point) > 1) {
+        a.route = [];
+        delete a.goal;
+      }
+    }
+    return trip;
+  }
   harvest(a, dt) {
-    if (a.returning) {
-      const ref = this.own(a.s, 'refinery').sort((u, v) => dist(a, u) - dist(a, v))[0];
-      if (!ref) return;
-      const edge = Math.abs(a.x - ref.x) + Math.abs(a.y - ref.y);
-      if (edge < 280) {
-        const p = this.p[a.s],
-          amount = Math.round(a.cargo);
-        p.money += amount;
-        p.earned += amount;
-        this.notify('income', { s: a.s, x: ref.x, y: ref.y, amount, kind: 'ore' });
-        a.returning = false;
-        a.cargo = 0;
-        a.goal = null;
-      } else this.walk(a, ref, dt);
+    const w = this.world;
+    const region = w.landRegion(w.nearest(0, a));
+    let trip = w.hauls.get(a);
+    if (
+      !trip ||
+      trip.region !== region ||
+      trip.unloading !== !!a.returning ||
+      (!trip.site
+        ? this.time >= trip.retry
+        : a.returning
+        ? trip.site.hp <= 0
+        : trip.site.q <= 0 || trip.site.id !== a.ore)
+    ) {
+      trip = this.planHaul(a, region);
+    }
+    const site = trip.site;
+    if (!site) return;
+    if (a.returning ? gridDistance(a, site) >= 280 : dist(a, site) > 70) {
+      if (between(a, trip) > 32 ** 2) {
+        trip.x = a.x;
+        trip.y = a.y;
+        trip.since = this.time;
+      }
+      if (this.time - trip.since > 1.8) {
+        a.route = [];
+        delete a.goal;
+        a.trafficPriorityUntil = this.time + 1.5;
+        trip = this.planHaul(a, region, site);
+      }
+      if (trip.point) this.walk(a, trip.point, dt);
       return;
     }
-    let o = this.ores[a.ore];
-    if (!o || o.q <= 0) {
-      let cost = Infinity;
-      for (let z of this.ores) {
-        if (z.q <= 0) continue;
-        let score = between(a, z);
-        if (score < cost) {
-          o = z;
-          cost = score;
-        }
-      }
-      if (!o || !o.q) {
-        a.returning = !!a.cargo;
-        return;
-      }
-      a.ore = o.id;
-    }
-    if (dist(a, o) > 70) {
-      this.walk(a, o, dt);
+    if (a.returning) {
+      const p = this.p[a.s],
+        amount = Math.round(a.cargo);
+      p.money += amount;
+      p.earned += amount;
+      this.notify('income', { s: a.s, x: site.x, y: site.y, amount, kind: 'ore' });
+      a.returning = false;
+      a.cargo = 0;
+      a.goal = null;
+      a.route = [];
       return;
     }
     a.mining = true;
-    a.dir = Math.atan2(o.y - a.y, o.x - a.x);
-    let n = Math.min(o.q, dt * (o.gem ? 200 : 121));
-    o.q -= n;
+    a.dir = Math.atan2(site.y - a.y, site.x - a.x);
+    const n = Math.min(site.q, dt * (site.gem ? 200 : 121));
+    site.q -= n;
     a.cargo = (a.cargo || 0) + n;
-    if (a.cargo >= 480 || (!o.q && a.cargo > 250)) {
+    if (a.cargo >= 480 || (!site.q && a.cargo > 250)) {
       a.returning = true;
       a.goal = null;
+      a.route = [];
     }
   }
   // One oil order commits one engineer, even when an entire squad is selected.
@@ -2152,6 +2225,9 @@ class Match {
               [b, -1],
             ]) {
               if (u.hold) continue;
+              // After a standstill let one loaded/approaching truck squeeze
+              // through friendly traffic. Terrain and enemy collisions remain.
+              if (a.s === b.s && u.trafficPriorityUntil > this.time) continue;
               let x = clamp(u.x + dx * n * sg, 12, W - 12),
                 y = clamp(u.y + dy * n * sg, 16, H - 16);
               if (this.world.free(t, ix(x, y))) {

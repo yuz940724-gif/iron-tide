@@ -445,6 +445,29 @@ function battleOrder(a) {
         else announce('当前画面没有我方战斗部队');
         break;
       }
+      case 'attack':
+        if (units.some(canFocus)) ability(a);
+        break;
+      case 'screenAttack': {
+        if (!enemyTarget(u) || !run.visible(u)) break;
+        const troops = run.a.filter((v) => canFocus(v) && onScreen(v) && run.canFire(v, u));
+        if (!troops.length) {
+          announce(isFlying(u) ? '本屏没有可对空的部队' : '本屏没有可攻击该目标的部队');
+          break;
+        }
+        adding = false;
+        choose(troops);
+        usePoint(u, u);
+        break;
+      }
+      case 'resumeMine': {
+        const miners = units.filter((v) => ownUnit(v) && v.k === 'miner');
+        if (!miners.length) break;
+        run.command(miners, cam, 'stop');
+        clearMode();
+        announce(miners.some((v) => v.cargo) ? '先交矿，再自动找矿' : '重新寻找可达的矿脉', null, 1.4);
+        break;
+      }
       case 'multi':
         adding = !adding;
         if (adding) announce('点单位或兵种卡片加选，再点移出', null, 1.7);
@@ -598,6 +621,8 @@ let adding = false,
   lastUnit = 0;
 const producer = (a) => a?.s === 0 && ['barracks', 'factory', 'airfield', 'dock'].includes(a.k);
 const ownUnit = (a) => a?.s === 0 && a.hp > 0 && !D[a.k].b;
+const canFocus = (a) => ownUnit(a) && D[a.k].damage > 0 && !isFixedWing(a) && a.flight !== 'stranded';
+const enemyTarget = (a) => a?.hp > 0 && a.s !== 0 && a.s !== NEUTRAL && a.k !== 'oil';
 function onScreen(a) {
   const pt = project(a);
   pt.y -= (D[a.k].air ? flightHeight(a) : 6) * cam.z;
@@ -625,7 +650,26 @@ function flightStatus(a) {
   if (a.flight === 'stranded' || a.k === 'heli') return unitState(a);
   return flightLabels[a.flight] + ' · 弹 ' + a.ammo + '/' + payload(a);
 }
+function miningSummary(trucks) {
+  if (trucks.length === 1) return unitState(trucks[0]);
+  const stopped = trucks.filter((a) => a.mineIssue);
+  if (
+    stopped.length &&
+    stopped.every((a) => a.mineIssue === stopped[0].mineIssue && a.returning === stopped[0].returning)
+  ) {
+    return (stopped.length === trucks.length ? '' : stopped.length + '辆') + unitState(stopped[0]);
+  }
+  return stopped.length
+    ? stopped.length + '辆停工'
+    : '采运中 ' + trucks.filter((a) => !a.order).length + '/' + trucks.length;
+}
 function unitState(a) {
+  if (a.k === 'miner' && !a.order) {
+    if (a.mineIssue === 'empty') return '矿脉已采完';
+    if (a.mineIssue === 'refinery') return '缺精炼厂';
+    if (a.mineIssue === 'blocked') return a.returning ? '交矿路被堵' : '采矿路被堵';
+    return a.returning ? '运矿回厂' : a.mining ? '采矿中' : '前往矿区';
+  }
   if ((a.flight === 'resupply' || isAirRepairing(a)) && !statPower(run.p[a.s])) return '缺电';
   if (isAirRepairing(a)) {
     return a.flight === 'resupply' ? '补给维修' : '维修中';

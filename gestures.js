@@ -47,15 +47,15 @@ function onSprite(m, frame, dx, dy) {
   }
   return pixels[4 * (y * w + x) + 3] >= 125;
 }
-function hitTest(x, y, isTouch = true) {
+function hitTest(x, y, isTouch = true, accept = null) {
   const tag = unitMarkAt(x, y);
-  if (tag && tag.hp > 0) return tag;
+  if (tag && tag.hp > 0 && (!accept || accept(tag))) return tag;
   let front = null,
     depth = -Infinity,
     closest = null,
     cost = Infinity;
   for (const u of visible) {
-    if (u.hp <= 0) continue;
+    if (u.hp <= 0 || (accept && !accept(u))) continue;
     const p = project(u),
       d = D[u.k],
       dx = (x - p.x) / cam.z,
@@ -72,7 +72,7 @@ function hitTest(x, y, isTouch = true) {
       }
     }
     const size = d.size * cam.z * boost;
-    const r = Math.max(isTouch ? 23 : 11, size * (d.b ? 0.47 : 0.53));
+    const r = Math.max(accept ? (isTouch ? 40 : 22) : isTouch ? 26 : 12, size * (d.b ? 0.47 : 0.53));
     const score = Math.hypot(dx, (dy + (d.b ? d.size * 0.16 : d.inf ? 11 : 9)) * (d.b ? 1.3 : 1.1)) * cam.z;
     if (score < r && score < cost) {
       cost = score;
@@ -80,6 +80,12 @@ function hitTest(x, y, isTouch = true) {
     }
   }
   return front || closest;
+}
+// In focus mode the whole touch radius belongs to valid hostile targets.
+// A friendly nameplate or the roof of a nearby structure cannot intercept it.
+function focusAt(p, touch) {
+  const squad = picked().filter(canFocus);
+  return hitTest(p.x, p.y, touch, (u) => enemyTarget(u) && squad.some((a) => run.canFire(a, u)));
 }
 function marker(p, color = '#93ffad') {
   particles('order', { ...p, size: 29 / cam.z, life: 0.66, color });
@@ -95,6 +101,21 @@ function flagAt(from, loc) {
 function usePoint(loc, u, force = false, onPreview = false) {
   const a = picked(),
     team = a.filter((z) => z.s === 0 && !D[z.k].b);
+  if (
+    mode === 'attack' &&
+    (!enemyTarget(u) || !run.visible(u) || !team.some((a) => canFocus(a) && run.canFire(a, u)))
+  ) {
+    announce(
+      enemyTarget(u)
+        ? isFlying(u)
+          ? '所选部队无法对空'
+          : '所选部队无法攻击该目标'
+        : '未锁定 · 请点红色标记附近',
+      null,
+      1.4
+    );
+    return;
+  }
   if (mode === 'bomb') {
     const target = u && u.s !== 0 && u.s !== NEUTRAL && u.k !== 'oil' ? u : null;
     if (target && isFlying(target)) {
@@ -220,7 +241,18 @@ function usePoint(loc, u, force = false, onPreview = false) {
       return;
     }
     choose([u]);
-    if (u.k === 'miner') announce('自动采矿中 · 可点矿脉指定目标');
+    if (u.k === 'miner')
+      announce(
+        unitState(u) +
+          ' · ' +
+          (u.mineIssue === 'refinery'
+            ? '重建后自动交矿'
+            : u.mineIssue === 'empty'
+            ? '可派工程师进驻油井'
+            : u.mineIssue === 'blocked'
+            ? '通路恢复后自动重试'
+            : '点矿脉可指定目标')
+      );
     else if (u.k === 'medic') announce('自动救治附近伤员 · 点己方步兵跟随');
     else if (u.k === 'tender') announce('自动维修附近舰艇 · 点己方军舰跟随');
     else if (u.k === 'repairvan') announce('自动维修附近车辆 · 点己方车辆跟随');
@@ -236,20 +268,29 @@ function usePoint(loc, u, force = false, onPreview = false) {
     } else choose([]);
     return;
   }
+  if (adding && !force && !mode && !u) {
+    announce('加选中 · 点己方单位增减，再点「加选」结束');
+    return;
+  }
   if (!mode && u?.k === 'oil') {
     announce('选中工程师后点油井即可占领');
     return;
   }
   let order = mode === 'move' || !team.some(isArmy) ? 'move' : 'march',
     goal = null;
-  if (u && u.s !== 0 && u.s !== NEUTRAL && !mode) {
+  if (enemyTarget(u) && (!mode || mode === 'march' || mode === 'attack')) {
     order = 'attack';
     goal = u;
-  } else if (!mode && team.some((a) => a.k === 'miner')) {
-    let ore = run.ores.find((a) => a.q > 0 && dist(loc, a) < 72 / cam.z);
-    if (ore) {
-      order = 'mine';
+  } else if (!mode && team.every((a) => a.k === 'miner')) {
+    const pointer = project(loc);
+    let nearest = Math.max(36, cam.z * 20);
+    for (const ore of run.ores) {
+      if (ore.q <= 0) continue;
+      const distance = dist(pointer, project(ore));
+      if (distance >= nearest) continue;
+      nearest = distance;
       goal = ore;
+      order = 'mine';
     }
   }
   if (!goal && team.every((v) => plane(v.k) === 0)) {
@@ -274,6 +315,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
   }
   if (order === 'attack' && team.every((a) => a.k === 'jet'))
     announce(accepted + ' 架出击 · 投弹后自动返航', null, 1.6);
+  else if (order === 'attack') announce('已锁定 · ' + shortUnitName(u.k), null, 1.05);
   if (order === 'march' && team.every((a) => a.k === 'fighter'))
     announce('已指定巡逻区 · 补给后自动复飞', null, 1.6);
   adding = false;
@@ -313,7 +355,7 @@ function fieldDown(e, p) {
   let select = mode === 'box' || (mouse && e.button === 0 && !mode && !keys.has(' ') && !inTag(p));
   // An aircraft can cross several tap targets before a finger lifts at 3×.
   // Remember what was under the finger, but never act until a tap is confirmed.
-  const pressed = mode ? null : hitTest(p.x, p.y, !mouse);
+  const pressed = mode === 'attack' ? focusAt(p, !mouse) : mode ? null : hitTest(p.x, p.y, !mouse);
   held = { p, cam: { ...cam }, mouse, drag: false, select, placing, button: e.button, pressed };
   if (!mouse && !mode && !inTag(p)) {
     const press = held;
@@ -329,7 +371,7 @@ function fieldDown(e, p) {
 function fieldMove(e, p) {
   if (paused || !run) return;
   if (e.pointerType === 'mouse' && !held) {
-    hover = hitTest(p.x, p.y, false)?.id;
+    hover = (mode === 'attack' ? focusAt(p, false) : hitTest(p.x, p.y, false))?.id;
     setCursor(p);
     if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
     if (mode === 'bomb') bombPreview = locate(p.x, p.y);
@@ -348,11 +390,12 @@ function fieldMove(e, p) {
     return;
   }
   if (!held) return;
-  if (dist(p, held.p) > (held.mouse ? 5 : 9)) held.drag = true;
+  if (dist(p, held.p) > (held.mouse ? 5 : held.pressed && !held.select ? 14 : 9)) held.drag = true;
   if (!held.drag) return;
   let dx = p.x - held.p.x,
     dy = p.y - held.p.y;
-  if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
+  if (mode === 'attack') held.pressed = focusAt(p, !held.mouse);
+  else if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
   else if (mode === 'bomb') bombPreview = locate(p.x, p.y);
   else if (held.select) box = { ...held.p, w: dx, h: dy };
   else if (held.placing && plan) movePlan(locate(p.x, p.y));
@@ -381,12 +424,14 @@ function fieldUp(e, p) {
       y0 = Math.min(p.y, h.p.y) - margin,
       y1 = Math.max(p.y, h.p.y) + margin;
     let units = run.a.filter((a) => {
-      if (a.s !== 0 || D[a.k].b) return false;
+      if (!ownUnit(a)) return false;
       let v = project(a);
       v.y -= (D[a.k].air ? flightHeight(a) + 8 * actorScale(a) : 10 * actorScale(a)) * cam.z;
-      return v.x >= x0 && v.y >= y0 && v.x <= x1 && v.y <= y1;
+      // Count the inner body, not only the unit pivot or its whole shadow.
+      const pad = Math.min(13, D[a.k].size * cam.z * actorScale(a) * 0.28);
+      return v.x + pad >= x0 && v.y + pad >= y0 && v.x - pad <= x1 && v.y - pad <= y1;
     });
-    if (units.some(isArmy)) units = units.filter((a) => a.k !== 'miner' && a.k !== 'mcv');
+    if (units.some(isArmy)) units = units.filter(isArmy);
     if (units.length) selectTroops(units, keys.has('Shift') || adding);
     else {
       clearMode();
@@ -394,15 +439,20 @@ function fieldUp(e, p) {
     }
     return;
   }
-  if ((h.drag && mode !== 'patrol' && mode !== 'bomb') || h.button === 1) return;
-  if (h.button === 2 && mode && !['march', 'move', 'rally', 'patrol', 'bomb'].includes(mode)) {
+  if ((h.drag && !['attack', 'patrol', 'bomb'].includes(mode)) || h.button === 1) return;
+  if (h.button === 2 && mode && !['attack', 'march', 'move', 'rally', 'patrol', 'bomb'].includes(mode)) {
     closeSitePlan();
     hud();
     return;
   }
   if (!h.button && !mode && inTag(p) && inTag(h.p)) return deploy();
   if (!mode && h.pressed && (!run.alive(h.pressed.id) || !run.visible(h.pressed))) return;
-  const target = mode ? hitTest(p.x, p.y, !h.mouse) : h.pressed;
+  const target =
+    mode === 'attack'
+      ? h.pressed || hitTest(p.x, p.y, !h.mouse)
+      : mode
+      ? hitTest(p.x, p.y, !h.mouse)
+      : h.pressed;
   const preview = h.placing && plan && !previewError();
   usePoint(locate(p.x, p.y), target, h.button === 2, preview);
 }

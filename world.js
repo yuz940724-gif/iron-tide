@@ -44,6 +44,7 @@ class World {
       this.mask[1][i] = v.wet;
     }
     this.blocks = new Uint8Array(N);
+    this.regions = new RouteIndex(N);
     this.refresh([]);
   }
   start(side) {
@@ -101,6 +102,9 @@ class World {
   refresh(army) {
     this.buildRevision = (this.buildRevision || 0) + 1;
     this.paths.clear();
+    this.regions.fill(0);
+    this.regionSizes = new Map();
+    this.hauls = new WeakMap();
     this.blocks.fill(0);
     for (let a of army)
       if (D[a.k].b && a.hp > 0) {
@@ -137,6 +141,73 @@ class World {
   }
   free(t, i) {
     return t === 2 || (this.mask[t][i] && !this.blocks[i]);
+  }
+  // Label a connected land mass once, on demand. All trucks reuse it until
+  // the next building actually enters or leaves the movement grid.
+  landRegion(i) {
+    if (!this.free(0, i)) return 0;
+    if (this.regions[i]) return this.regions[i];
+    const region = i + 1;
+    let head = 0,
+      tail = 1;
+    this.list[0] = i;
+    this.regions[i] = region;
+    while (head < tail) {
+      const v = this.list[head++],
+        exits = this.exits[0][v];
+      for (let d = 0; d < 4; d++) {
+        if (!(exits & (1 << d))) continue;
+        const j = v + dirs[d];
+        if (this.regions[j]) continue;
+        this.regions[j] = region;
+        this.list[tail++] = j;
+      }
+    }
+    this.regionSizes.set(region, tail);
+    return region;
+  }
+  // A fresh truck can roll out on another side of the same building if
+  // the usual door is inside a tiny pocket between foundations.
+  minerExit(p, building) {
+    const i = this.nearest(0, p),
+      region = this.landRegion(i);
+    if ((this.regionSizes.get(region) || 0) >= 64) return center(i);
+    return this.servicePoint(p, building, 0) || center(i);
+  }
+  servicePoint(from, target, region) {
+    const depot = !!D[target.k]?.b;
+    const limit = depot ? 266 : 60,
+      distance = depot ? gridDistance : dist;
+    const cell = ix(target.x, target.y);
+    if (!depot && this.free(0, cell)) return this.landRegion(cell) === region ? target : null;
+    // Retain the usual approach (and round-trip timing) on clear roads.
+    if (region) {
+      const door = this.nearest(0, target);
+      if (this.landRegion(door) === region && distance(target, center(door)) <= limit) return center(door);
+    }
+    // Leave room for the movement controller's stopping distance. Never use
+    // the generic nearest fallback beyond the actual collection/unload range.
+    let best = null,
+      cost = Infinity;
+    const r = Math.ceil(limit / CELL),
+      cx = cell % NX,
+      cy = Math.floor(cell / NX);
+    for (let y = Math.max(0, cy - r); y <= Math.min(NY - 1, cy + r); y++) {
+      for (let x = Math.max(0, cx - r); x <= Math.min(NX - 1, cx + r); x++) {
+        const i = x + y * NX;
+        if (!this.free(0, i)) continue;
+        const v = center(i);
+        if (distance(target, v) > limit) continue;
+        const area = this.landRegion(i);
+        if (region ? area !== region : this.regionSizes.get(area) < 64) continue;
+        const score = between(from, v);
+        if (score < cost) {
+          best = v;
+          cost = score;
+        }
+      }
+    }
+    return best;
   }
   nearest(t, p, reachable) {
     const i = ix(p.x, p.y);
