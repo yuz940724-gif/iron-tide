@@ -63,7 +63,8 @@ function hitTest(x, y, isTouch = true) {
     if (Math.abs(dx) > 150 || Math.abs(dy) > 160) continue;
     const [m, f] = unitArt(u);
     const boost = actorScale(u);
-    if (onSprite(m, f, dx / boost, dy / boost)) {
+    const model = modelTiles.get(u);
+    if (model ? onModel(model, dx / boost, dy / boost) : onSprite(m, f, dx / boost, dy / boost)) {
       const z = u.y + (d.air ? H : d.water && !d.b ? -H : 0);
       if (z >= depth) {
         front = u;

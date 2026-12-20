@@ -107,6 +107,7 @@ async function check(browser, width, height, full) {
       'buildings',
       'fleet',
       'map' + (full ? 4 : 3),
+      'models',
     ]);
     assert.deepEqual(s.selected, ['mcv']);
     assert.equal(s.opt.country, 1);

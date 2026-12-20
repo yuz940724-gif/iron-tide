@@ -35,6 +35,8 @@ let terrain = null,
   unitMarks = [],
   tagPos = null;
 async function loadArt(id) {
+  modelSleep = false;
+  warmModels();
   const metas = ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest', 'land/atlas'];
   if (!scenes) {
     const [m, p, b, u, fields] = await Promise.all(metas.map((s) => jsonFile('art/' + s + '.json')));
@@ -168,7 +170,7 @@ function sprite(m, x, y, f = 0, r = 1) {
   drawSprite(ctx, m, f, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
 }
 function bounded() {
-  cam.z = clamp(cam.z, Math.max(0.45, vw / W, (vh * 2) / H), 2.35);
+  cam.z = clamp(cam.z, Math.max(0.45, vw / W, (vh * 2) / H), 3.4);
   cam.x = clamp(cam.x, vw / (2 * cam.z), W - vw / (2 * cam.z));
   cam.y = clamp(cam.y, vh / cam.z, H - vh / cam.z);
 }
@@ -421,9 +423,15 @@ function drawActor(a) {
     scale = actorScale(a),
     [m, f] = unitArt(a);
   const up = flightHeight(a);
+  const tile = modelTiles.get(a);
+  const vertical = tile ? tile.lift / 0.8660254 : 1;
+  const roof = ((m.ay * scale) / m.scale) * Math.max(1, vertical);
   const focus = sel.has(a.id),
     selected = focus || hover === a.id;
-  if (d.air)
+  if (
+    d.air &&
+    !drawModel(tile?.airShadow, x + up * 0.41, (isParked(a) ? y : terrainY(a.x, a.y)) + up * 0.1, scale)
+  )
     circle(
       x + 1 + up * 0.115,
       (isParked(a) ? y : terrainY(a.x, a.y)) + 3,
@@ -461,8 +469,8 @@ function drawActor(a) {
     }
   }
   if (isFixedWing(a) && a.moving && !isParked(a) && !reducedMotion.matches) {
-    // Follow the sprite's quantized heading and single or twin engine nozzles.
-    const angle = (f / m.n) * Math.PI * 2,
+    // Align the engine trails with the current airframe.
+    const angle = tile ? tile.pose.yaw : (f / m.n) * Math.PI * 2,
       bomber = a.k === 'jet';
     ctx.save();
     ctx.translate(x, y - up - (bomber ? 8 : 6.5) * scale);
@@ -491,14 +499,14 @@ function drawActor(a) {
     ctx.beginPath();
     ctx.rect(x - 150, y + 64, 300, -235 * (p + 0.1));
     ctx.clip();
-    sprite(m, x, y, f);
+    if (!drawModel(tile, x, y, scale)) sprite(m, x, y, f);
     ctx.restore();
     if (p < 0.85) {
       ctx.fillStyle = '#ffcd6cbb';
       ctx.fillRect(x - d.size * 0.46, y + 43 - 200 * p, d.size * 0.92, 2);
     }
-  } else sprite(m, x, y - up, f, scale);
-  if (a.k === 'heli') {
+  } else if (!drawModel(tile, x, y - up, scale)) sprite(m, x, y - up, f, scale);
+  if (a.k === 'heli' && !modelTiles.has(a)) {
     ctx.save();
     ctx.translate(x, y - up - 23);
     ctx.scale(1, 0.5);
@@ -510,7 +518,8 @@ function drawActor(a) {
     ctx.restore();
   }
   if (d.b && lighting[a.k] && Math.sin(t * 4 + a.id) > 0) {
-    const [dx, dy] = lighting[a.k];
+    const [dx, height] = lighting[a.k],
+      dy = height * vertical;
     circle(x + dx, y + dy, 4, '#ff43206a');
     circle(x + dx, y + dy, 1.7, '#ffad6d');
   }
@@ -519,7 +528,7 @@ function drawActor(a) {
       for (let i = 0; i < 5; i++) {
         const p = (i * 0.2 + t * 0.6 + a.id * 0.17) % 1;
         ctx.globalAlpha = (1 - p) * 0.32;
-        circle(x + dx + 12 * p + 3 * Math.sin(7 * p + dy), y + dy - p * 28, 2 + p * 9, '#dbded7');
+        circle(x + dx + 12 * p + 3 * Math.sin(7 * p + dy), y + dy * vertical - p * 28, 2 + p * 9, '#dbded7');
       }
     ctx.globalAlpha = 1;
   }
@@ -538,7 +547,7 @@ function drawActor(a) {
     }
   }
   if ((a.healing && !isFieldSupport(a)) || a.repair)
-    label(x - 26 / cam.z, y - up - (m.ay * scale) / m.scale - 10 / cam.z, '✚', '#87ff9f', 15);
+    label(x - 26 / cam.z, y - up - roof - 10 / cam.z, '✚', '#87ff9f', 15);
   if (a.k === 'miner' && a.cargo && focus)
     label(x, y + 30, '矿 ' + Math.min(100, Math.floor(a.cargo / 4.8)) + '%', '#ffdc77', 11);
   if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {
@@ -547,7 +556,7 @@ function drawActor(a) {
     const ww = clamp(d.size * 0.68 * cam.z, gauge ? 30 : 22, 89) / cam.z,
       h = 4 / cam.z,
       xx = x - ww / 2,
-      yy = y - up - (m.ay * scale) / m.scale - (gauge ? 11 : 5) / cam.z;
+      yy = y - up - roof - (gauge ? 11 : 5) / cam.z;
     ctx.fillStyle = '#091218d9';
     ctx.fillRect(xx - 1, yy - 1, ww + 2, h + 2);
     ctx.fillStyle =
@@ -1412,6 +1421,7 @@ function draw() {
     lastFog = run.tickID;
   }
   let nearby = visible.filter((a) => near(a, 190));
+  prepareModels(nearby);
   drawRanges(ctx);
   drawOrders();
   let ships = nearby.filter((a) => D[a.k].water && !D[a.k].b);

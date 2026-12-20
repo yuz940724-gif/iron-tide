@@ -218,6 +218,7 @@ async function start(saved = null, chosen = null) {
 function exit() {
   if (run?.result < 0) storeGame();
   run = null;
+  releaseModels();
   modal = '';
   paused = false;
   music.stop();
@@ -927,6 +928,7 @@ function frame(now) {
   const delta = clamp((now - lastTime) / 1000, 0, 0.14);
   lastTime = now;
   if (run && !paused && !loading) {
+    modelFrame(delta);
     moveCamera(delta);
     advanceBattle(delta);
     if (now - controlsTime > 155) {

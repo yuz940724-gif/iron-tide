@@ -15,6 +15,10 @@
       "root": "scenery/"
     },
     {
+      "name": "models",
+      "root": "models/"
+    },
+    {
       "name": "map0",
       "root": "map0/"
     },

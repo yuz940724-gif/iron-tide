@@ -21,7 +21,14 @@ struct V {
 using C=V;
 using Path=vector<V>;
 C rgb(int n){return {double(n>>16),double((n>>8)&255),double(n&255)};}
-struct Tri {V a,b,c;C color;};
+#ifndef TIDE_MODELS
+void joint(int, double=0, double=0) {}
+#endif
+struct Tri {V a,b,c;C color;
+#ifdef TIDE_MODELS
+ Joint part=currentJoint;
+#endif
+};
 vector<Tri> tris;
 void tri(V a,V b,V c,C co){tris.push_back({a,b,c,co});}
 void quad(V a,V b,V c,V d,C co){tri(a,b,c,co);tri(c,d,a,co);}
@@ -244,6 +251,7 @@ void tank(bool large){
  }
  slab(l*.235,0,z-.29,4.1,5.52,1.6,dark,.66);
  slab(l*.259,0,z+.85,2,4.9,.67,neon,.18);
+ joint(1,-.5);
  double rt=large?10:8;
  cyl(-.5,0,z-.41,rt,1.78,charcoal,14);
  cyl(-.5,0,z+1.25,rt-.5,.76,steel,14);
@@ -326,11 +334,13 @@ void scout(){
  louver(14,0,10.59,8.81,9.41,5,iron);
  slab(20.4,0,4.2,2.31,18.25,1.82,steel,.56);
  headlights(20.3,6.3,8.2);
+ joint(1,-1);
  cyl(-1.,0,16.19,4.82,1.,charcoal);
  cyl(-1.,0,16.98,3.92,1.51,blue,10,3.2);
  slab(.55,0,18.2,6.15,3.25,2.64,iron,.41);
  along(3.13,0,19.41,10.05,.83,charcoal);
  along(12.67,0,19.41,1.85,1.02,steel);
+ joint(0);
  antenna(-14.22,6.1,12.96,10.13);
 }
 void miner(bool full){
@@ -425,6 +435,7 @@ void siege(){
  hull({{8,17,5,11.68},{21.,16.,4.1,8.09,13}},blue);
  hatch(10.,-5.11,11.4,3.1,steel);
  louver(-14.47,0,11.71,8.84,12.8,5,iron);
+ joint(1,-5.42);
  cyl(-5.42,0,11.48,9.,2.52,charcoal);
  slab(-6.,0,13.,21.,20.51,4.,steel,.78,1.09);
  for(double i:{-1.,1.}){
@@ -432,9 +443,11 @@ void siege(){
   slab(-14,i*7.22,16.36,4.1,8.65,6.1,dark,1.04);
   slab(-7.,i*7.22,23.42,2.77,5.1,.36,white);
   cyl(-3.,i*8.72,23.1,1.07,1.39,gold);
+  joint(0);
   starLamp(20.5,i*8.01,7.6);
   slab(-21.2,i*8.,4.57,3.4,6.57,7.36,iron,.51);
   rod({-22.72,i*9.11,4.22},{-18.7,i*9.11,12.81},1.13,silver);
+  joint(1,-5.42);
  }
  antenna(-12,9.21,22.03,10.74);
  rod({-13.75,0,18},{40.5,0,34.8},2.37,steel,12,1.12);
@@ -453,6 +466,7 @@ void flakcar(){
  headlights(24.5,9.88,12.41);
  louver(14.4,-4.8,20.86,5.87,7.24,4,iron);
  hatch(14.4,4.2,20.84,3.43,dark);
+ joint(1,-8);
  cyl(-8,0,12.36,10.7,2.89,steel);
  slab(-9,0,14.54,16.7,15.62,8.54,blue,1.7,2);
  for(double i:{-1.,1.}){
@@ -559,6 +573,7 @@ void volley(){
   cyl(-29.5,i*13.,10.,1.98,2.67,gold);
   rod({-5.,i*9.1,15.},{2.81,i*9.1,32.71},1.31,steel);
  }
+ joint(1,-11);
  cyl(-11.,0,15.,12.12,3.18,iron);
  cyl(-11.,0,18.,10.56,1.48,steel);
  slab(-12.,0,17.9,16.,18.,8.,blue,2.,3.);
@@ -633,6 +648,18 @@ void heli(){
  cyl(0,0,25.41,2.41,1.28,steel);
  ball(20.,0,4.43,3,3,2.69,charcoal);
  along(20.78,0,4.1,9.92,.83,iron);
+#ifdef TIDE_MODELS
+ joint(4);
+ for(int k=0;k<4;k++){
+  double a=k*PI*.5;
+  V d{cos(a),sin(a),0},s{-d.y,d.x,0},p{0,0,26.16};
+  auto blade=[&](double lo,double hi,C paint){
+   plate({p+d*lo-s*1.15,p+d*hi-s*1.6,p+d*hi+s*.82,p+d*lo+s*1.28},.47,paint);
+  };
+  blade(1.4,33.7,charcoal);blade(33.7,35.2,gold);blade(35.2,37.5,steel);
+ }
+ cyl(0,0,26.1,1.84,1.6,light);
+#endif
 }
 void jet(){
  // Twin-fin swept wing strike aircraft.
@@ -736,6 +763,7 @@ void shipBody(double n,double b,double h,C deck){
  cyl(n*.86,0,h+.34,1.47,1.72,iron);
 }
 void deckGun(double x,double y,double z,double r,int dir,bool twin){
+ joint(dir>0?1:2,x,y);
  cyl(x,y,z,r,1.92,iron,12,r*.92);
  slab(x,y,z+1.45,r*1.87,r*1.94,r*1.26,blue,r*.41,r*.34);
  slab(x-r*.24,y,z+1.28+r*1.26,r*.63,r*.71,.74,steel,.21);
@@ -745,6 +773,7 @@ void deckGun(double x,double y,double z,double r,int dir,bool twin){
   rod({x+dir*r*.54,u,z+r*.75},{x+dir*r*1.43,u,z+r*.92},r*.23,silver,8,r*.19);
   rod({x+dir*r*2.66,u,z+r*1.16},{x+dir*r*3.09,u,z+r*1.24},r*.16,charcoal,8);
  }
+ joint(0);
 }
 void bridge(double x,double z,double w){
  slab(x,0,z,13,w,4.2,steel,1.26,2.19);
@@ -904,6 +933,7 @@ void soldier(int role,int step){
  C cloth=eng?steel:dark,skin=rgb(0xd39669);
  double hop=step?.63:0,hip=11.38+hop;
  for(double i:{-1.,1.}){
+  joint(i>0?5:6);
   double stride=step?step*i*4.95:-i*1.75,up=step&&stride<0?1.36:.0;
   V a{0,i*1.64,hip},b{stride*.46+1.11,i*2.39,hip-4.7},c{stride,i*2.42,2.67+up};
   rod(a,b,1.82,cloth,8,1.44);rod(b,c,1.37,cloth,8,1.18);
@@ -912,6 +942,7 @@ void soldier(int role,int step){
   slab(stride+.63,i*2.4,up+.05,4.34,2.88,2.41,rubber,.78,.61);
   slab(stride+.68,i*2.4,up+.05,4.55,2.89,.58,iron,.19);
  }
+ joint(0);
  double z=hip+1.16;
  cyl(0,0,hip-1.74,3.12,2.42,cloth);
  cyl(0,0,hip+.08,3.44,1.31,charcoal);

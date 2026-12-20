@@ -12,7 +12,7 @@ const put = (name, data) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!fs.existsSync(file) || !fs.readFileSync(file).equals(Buffer.from(data))) fs.writeFileSync(file, data);
 };
-const packNames = ['fleet', 'buildings', 'scenery', 'map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
+const packNames = ['fleet', 'buildings', 'scenery', 'models', 'map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
 function settings() {
   const subpackages = packNames.map((name) => ({ name, root: name + '/' }));
   for (const pkg of subpackages) put(pkg.root + 'game.js', "'use strict';\n");
@@ -97,6 +97,7 @@ function bundle() {
     'audio.js',
     'music.js',
     'render.js',
+    'models.js',
     'art/land/plans.js',
     'mapguide.js',
     'relief.js',
@@ -126,6 +127,7 @@ function bundle() {
 }
 async function main() {
   settings();
+  put('models/tide.bin', fs.readFileSync(path.join(root, 'art/models.bin')));
   if (!process.argv.includes('--code')) await media();
   bundle();
   const sizes = { main: 0 };

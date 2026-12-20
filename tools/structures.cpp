@@ -58,7 +58,14 @@ void raster(V a,V b,V c,float l,C base){
   }
  }
 }
+#ifndef TIDE_MODELS
+void joint(int,float=0,float=0) {}
+#endif
 void tri(V a,V b,V c,C base){
+#ifdef TIDE_MODELS
+ modelFace(a,b,c,base);
+ return;
+#endif
  V n=(b-a).cross(c-a).unit();if(n.dot(camera)<0)n=n*-1;
  float direct=max(0.f,n.dot(key));
  float light=.575f+.19f*n.z+direct*.50f+.28f*powf(max(0.f,n.dot((sun+camera).unit())),18.f);
@@ -418,4 +425,6 @@ void power(){
 #include "structures-works.inc"
 #include "structures-infrastructure.inc"
 #include "structures-defense.inc"
+#ifndef TIDE_MODELS
 #include "structures-main.inc"
+#endif

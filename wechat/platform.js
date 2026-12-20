@@ -123,6 +123,17 @@ function loadPackage(name) {
 const loadProgress = {};
 const jsonFile = (p) => assetMetadata[p];
 const prepareAtlas = (img) => img;
+async function modelBytes() {
+  await loadPackage('models');
+  const fs = wx.getFileSystemManager();
+  return new Promise((resolve, reject) =>
+    fs.readFile({
+      filePath: 'models/tide.bin',
+      success: (result) => resolve(result.data),
+      fail: reject,
+    })
+  );
+}
 function fileImage(file) {
   return new Promise((resolve, reject) => {
     const img = wx.createImage();
@@ -165,6 +176,7 @@ function drawTerrain(x, y, w, h) {
   }
 }
 function releaseTemporaryArt() {
+  releaseModels(!!run);
   hitMasks.clear();
   releaseRelief();
   for (const sprite of Object.values(art)) if (sprite.strip) delete sprite.strip;

@@ -1,6 +1,6 @@
 # 钢铁潮汐 · Iron Tide
 
-[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=13) · [横屏小游戏界面试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=13) · [微信测试工程](mini/)
+[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=14) · [横屏小游戏界面试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=14) · [微信测试工程](mini/)
 
 原创单机即时战略遭遇战。选择国家、地图、参战规模和难度后直接开战。默认四国混战，也可选三国混战或 1 对 1。每国一辆基地车和 10,000 初始资金。至多三名电脑对手随机使用不同的国家，独立建造、生产并互相交战。网页版和微信小游戏共用对战规则、战场渲染与手势逻辑。网页版直接打开即可游玩，两个版本的原创资源都随项目提供。
 
@@ -134,6 +134,14 @@
 - 步兵留下交替脚印，轻车和矿车压出轮迹，装甲车辆留下履带印。痕迹随战局时间淡出，雪地保留更久。暂停时冻结，读档不保留痕迹。
 - v12 存档在原战场上启用立体地形，保留位置、建筑、舰队和进度。v11 及更早的河道存档继续沿用旧地图。开始新战局会覆盖当前存档。
 
+## 近景模型
+
+在战场双指张开或滚动滚轮，最大可放到 3.4 倍。试着点选重坦后让它转火，或让战斗机巡逻。炮塔跟车身分开转动，战机转弯会压低一侧机翼，起降时改变俯仰。雪岬双港能看到舰炮转向、舰桥、甲板和维修船吊臂。雷达天线在供电时旋转。
+
+- 20 种兵种和 14 种建筑使用原创三维网格，矿车另有满载模型。战斗保持固定方位的斜俯视镜头。近景使用 WebGL 深度测试，触控按同一套变换后的三角面判定。移动、寻路、伤害和存档数据不依赖渲染。
+- 远景和超出绘制预算的单位使用预渲染图集，优先绘制已选单位。相同型号、阵营与姿态可共用一次绘制。网格缓冲区按需上传，上限 4.2 MB。模型画布按需扩展，最大 1024 × 896 像素。连续慢帧会降低近景精度，恢复流畅后逐步解除限制。
+- 微信模型分包约 1.94 MB，在开战时异步加载。缺少 WebGL、模型包失败或收到内存告警时仍可用原图集继续玩。内存告警会释放模型数据和缓冲区，下局重新尝试加载。
+
 ## 手机指挥
 
 - 选好单位，打开「指挥」并长按 1 至 4 号队约半秒保存。以后轻点选队，双击把镜头移回部队。再次长按可以覆盖队伍。「陆军」「海军」「空军」按兵种所在区域筛选，「受损」选出受伤的己方单位。
@@ -178,7 +186,7 @@ node tools/wx/build.cjs
 node tools/wx/test.cjs
 ```
 
-`wechat/` 负责小游戏画布、界面、触控和生命周期。公共逻辑位于根目录的 `rules.js`、`world.js`、`match.js`、`orders.js`、`teams.js`、`gestures.js`、`render.js` 和音频脚本。只改代码时可运行 `node tools/wx/build.cjs --code`。离线测试通过模拟微信接口验证启动、分包重试、触摸、建造和存档。请在发布前另做开发者工具编译和真机测试。
+`wechat/` 负责小游戏画布、界面、触控和生命周期。近景渲染由 `models.js` 负责。公共逻辑位于根目录的 `rules.js`、`world.js`、`match.js`、`orders.js`、`teams.js`、`gestures.js`、`render.js` 和音频脚本。只改代码时可运行 `node tools/wx/build.cjs --code`。离线测试通过模拟微信接口验证启动、分包重试、触摸、建造和存档。请在发布前另做开发者工具编译和真机测试。
 
 ## 本地运行与测试
 
@@ -243,7 +251,25 @@ node tests/render.cjs IronTide.html
 node tests/audio.cjs
 ```
 
+在本地服务器上验证模型和性能时，可以运行以下测试。最后一项用 Chrome 模拟 844 × 390 横屏和两倍像素密度，在加载微信工程的页面上测试 96 人混编行军和 12 人最大近景。记录预热后的 180 个浏览器帧间隔。微信客户端仍需真机测试。
+
+```sh
+node tests/models.cjs http://127.0.0.1:8000/
+node tests/models.cjs http://127.0.0.1:8000/mini/
+node tests/model-load.cjs http://127.0.0.1:8000/mini/
+```
+
 ## 原创素材
+
+三维模型沿用 `tools/units.cpp` 和 `tools/structures.cpp` 的几何定义。`tools/units-detail.inc` 补充近景装甲、翼面和甲板细节。`tools/models.cpp` 分开活动部件，剔除内部面并预计算环境遮蔽。修改模型后执行以下命令同步到微信和离线包。
+
+```sh
+c++ -O3 -std=c++17 tools/models.cpp -o /tmp/tide-models
+/tmp/tide-models art/models.bin
+node tools/wx/build.cjs --code
+python3 tools/standalone.py IronTide.html
+```
+
 
 - `tools/battlefields.json` 保存设计图上的路径、山体、水域和资源点。修改后先运行 `node tools/wx/terrain.cjs` 生成通行网格、标注和缩略图，然后运行 `node tools/wx/landform.cjs` 重建高程、坡度和材质，最后构建横屏版。新图使用 3 至 5 号资源包，旧图使用 0 至 2 号。
 

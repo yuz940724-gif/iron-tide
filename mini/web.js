@@ -69,7 +69,7 @@
   // Keep the preview tiles in sync with the packaged collision map.
   class PreviewImage extends Image {
     set src(url) {
-      super.src = url + '?v=13';
+      super.src = url + '?v=14';
     }
     get src() {
       return super.src;
@@ -83,6 +83,15 @@
       return screen;
     },
     createImage: () => new PreviewImage(),
+    getFileSystemManager: () => ({
+      readFile: ({ filePath, success, fail }) =>
+        fetch(filePath + '?v=14')
+          .then((r) => {
+            if (!r.ok) throw Error(filePath);
+            return r.arrayBuffer();
+          })
+          .then((data) => success({ data }), fail),
+    }),
     createWebAudioContext: () => new (window.AudioContext || window.webkitAudioContext)(),
     getStorageSync: (key) => localStorage.getItem('wx-preview-' + key),
     setStorageSync: (key, value) => localStorage.setItem('wx-preview-' + key, value),

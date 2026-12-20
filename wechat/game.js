@@ -271,6 +271,7 @@ function frame() {
   lastTime = now;
   if (!hidden) {
     if (run && !paused && !loading) {
+      modelFrame(dt);
       advanceBattle(dt);
       if (now - controlsTime > 155) {
         controlsTime = now;

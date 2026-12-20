@@ -16,6 +16,7 @@ void batteryBase(){
 }
 void turret(){
  batteryBase();
+ joint(1);
  C tint=hi;
  float a=(directionIndex<0?7.f:directionIndex)*pi/4-pi*.25f;
  V D(cosf(a),sinf(a),0),U=D.cross(Z),o(0,0,21.5);
@@ -42,6 +43,7 @@ void turret(){
 }
 void flak(){
  batteryBase();
+ joint(1);
  float a=(directionIndex<0?1.f:directionIndex)*pi/4-pi*.25f;
  V D(cosf(a),sinf(a),0),U=D.cross(Z),O(0,0,24);
  V A=(D*.56f+Z*.85f).unit(),T=A.cross(U);
@@ -112,6 +114,7 @@ void sam(){
   float a=i*pi/8;
   cyl(12*cosf(a),12*sinf(a),23.7,.78,.44,silver,-1,6);
  }
+ joint(1);
  float a=directionIndex*pi/4-pi*.25f;
  V D(cosf(a),sinf(a)),U=D.cross(Z),O(0,0,32);
  V A=(D*.56f+Z*.83f).unit(),B=U.cross(A);

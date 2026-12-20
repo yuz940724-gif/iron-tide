@@ -18,5 +18,5 @@ extern "C" void draw(const char* name,int teamId,int angle,int ss,int width,int 
  const char* infantry[]={"rifle","rocket","engineer","medic"};
  for(int k=0;k<4;k++)if(id.find(infantry[k])==0)
     soldier(k,id.back()=='A'?1:id.back()=='B'?-1:0);
- render(dst,width,height,ax,ay,angle,ss,id!="heli"&&id!="jet"&&id!="fighter"&&id!="frigate"&&id!="ship"&&id!="boat"&&id!="tender");
+ if(dst)render(dst,width,height,ax,ay,angle,ss,id!="heli"&&id!="jet"&&id!="fighter"&&id!="frigate"&&id!="ship"&&id!="boat"&&id!="tender");
 }
