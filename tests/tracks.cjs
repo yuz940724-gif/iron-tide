@@ -1,5 +1,5 @@
 'use strict';
-// Run with node tests/tracks.cjs <web URL or offline build> [v11 offline build].
+// Run with node tests/tracks.cjs <web URL or offline build> [v11 or v12 offline build].
 const { chromium } = require('playwright-core');
 const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
@@ -31,7 +31,7 @@ const target = url(process.argv[2] || 'IronTide.html');
         storeGame();
         return localStorage.getItem('tide-battle');
       });
-      assert(!JSON.parse(snapshot).match.battlefield);
+      const atlas = JSON.parse(snapshot).match.battlefield;
       await p.goto(target);
       await p.evaluate((s) => localStorage.setItem('tide-battle', s), snapshot);
       await p.reload();
@@ -48,7 +48,8 @@ const target = url(process.argv[2] || 'IronTide.html');
           run.world.free(1, ix(ship.x, ship.y)),
         ];
       });
-      assert.deepEqual(legacy, [2, true, 1000, 6501, true]);
+      if (atlas) assert.deepEqual(legacy, [5, false, Math.round((152 * 7200) / 1254), 6501, true]);
+      else assert.deepEqual(legacy, [2, true, 1000, 6501, true]);
       console.log('PASS old save with dock, ship, base and money');
     } else await p.goto(target);
     for (let id = 0; id < 3; id++) {

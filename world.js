@@ -5,7 +5,7 @@ const CELL = 40,
   N = NX * NY;
 const ix = (x, y) => clamp(Math.floor(x / CELL), 0, NX - 1) + NX * clamp(Math.floor(y / CELL), 0, NY - 1);
 const center = (i) => ({ x: (i % NX) * CELL + CELL * 0.5, y: Math.floor(i / NX) * CELL + CELL * 0.5 });
-// The height codes refer to the visible surface, after terrain projection.
+// Grades sample the ground mesh in world space before camera projection.
 // A..M and a..h are passable grades, # and ~ denote rock faces and ravines.
 const ROCK = 100,
   RAVINE = -100;
@@ -296,6 +296,29 @@ function fieldData(map, index, slots = 2) {
         scale: (rock ? 0.46 : 0.64) + random() * 0.47,
       });
     }
+    // Plant small stands around the forest seeds. No trees may migrate onto
+    // a build pad, a road, the sea or the inside of a cliff.
+    const grove = roll(12981 + index);
+    if (index !== 1)
+      for (const tree of decoration.slice()) {
+        if (tree.prop === 'rock' || grove() < 0.38) continue;
+        const count = 1 + Math.floor(4 * grove());
+        for (let j = 0; j < count; j++) {
+          const a = grove() * Math.PI * 2,
+            r = 32 + grove() * 76,
+            p = { x: tree.x + Math.sin(a) * r, y: tree.y + Math.cos(a) * r };
+          if (p.x < 0 || p.x >= W || p.y < 0 || p.y >= H) continue;
+          const i = ix(p.x, p.y);
+          if (
+            map.flora[Math.floor(i / NX)][i % NX] === '0' ||
+            map.starts.some((t) => between(t, p) < 555 ** 2) ||
+            oils.some((t) => between(t, p) < 145 ** 2) ||
+            ores.some((t) => between(t, p) < 85 ** 2)
+          )
+            continue;
+          decoration.push({ ...p, prop: tree.prop, seed: grove() * 0.56, scale: 0.4 + grove() * 0.52 });
+        }
+      }
     return { ores, decoration, oils };
   }
   const point = (s, dx, dy) => ({

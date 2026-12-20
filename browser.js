@@ -13,7 +13,7 @@ function drawWrench() {
   ctx.fill(repairTool);
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=12' : p);
+const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=13' : p);
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
@@ -100,7 +100,7 @@ function updateCameraFrame() {
   const width = vw / cam.z,
     height = (2 * vh) / cam.z;
   frame.style.left = (100 * (cam.x - width / 2)) / W + '%';
-  frame.style.top = (100 * (cam.y - height / 2)) / H + '%';
+  frame.style.top = (100 * (unprojectY(cam.x, cam.y * 0.5) - height / 2)) / H + '%';
   frame.style.width = (100 * width) / W + '%';
   frame.style.height = (100 * height) / H + '%';
 }

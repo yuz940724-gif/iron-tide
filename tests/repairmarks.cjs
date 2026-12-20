@@ -64,7 +64,7 @@ const input = process.argv[2] || 'IronTide.html';
         cam.z = zoom;
         bounded();
         frame();
-        checks['own range ' + zoom] = rings.some((r) => r.x === van.x && r.y === van.y / 2);
+        checks['own range ' + zoom] = rings.some((r) => r.x === van.x && r.y === groundY(van));
         checks['link ' + zoom] = lines === 1;
         checks['tool ' + zoom] = wrenches === 1;
         const badge = unitMarks.find((m) => m.actor === van);

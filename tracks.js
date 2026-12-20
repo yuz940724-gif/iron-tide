@@ -139,6 +139,7 @@ class GroundTracks {
       const mark = this.marks[this.head] ?? (this.marks[this.head] = {});
       mark.x = x;
       mark.y = y / 2;
+      mark.height = groundHeight(x, y);
       mark.at = match.time;
       mark.u = (heading % 12) * MARK_W;
       mark.v = ((form + (rd ? PRINTS.length : 0)) * 2 + Math.floor(heading / 12)) * MARK_H;
@@ -165,11 +166,12 @@ class GroundTracks {
     g.save();
     for (let i = 0; i < this.count; i++, j = (j + 1) % TRACK_CAP) {
       const m = this.marks[j];
-      if (m.x < left || m.x > right || m.y < top || m.y > bottom) continue;
+      const ground = m.y - m.height * riseFactor();
+      if (m.x < left || m.x > right || ground < top || ground > bottom) continue;
       const age = (now - m.at) / m.life;
       if (age >= 1) continue;
       g.globalAlpha = m.strength * (1 - age * age);
-      g.drawImage(this.atlas, m.u, m.v, MARK_W, MARK_H, m.x - 27.5, m.y - 13.75, 55, 27.5);
+      g.drawImage(this.atlas, m.u, m.v, MARK_W, MARK_H, m.x - 27.5, ground - 13.75, 55, 27.5);
     }
     g.restore();
   }

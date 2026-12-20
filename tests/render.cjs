@@ -69,7 +69,11 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
       const regions = [];
       const drawImage = ctx.drawImage.bind(ctx);
       ctx.drawImage = (image, ...args) => {
-        if (image === terrain.img) regions.push(args);
+        if (
+          image === terrain.img ||
+          (terrain.relief && image instanceof HTMLCanvasElement && image !== mask && !regions.length)
+        )
+          regions.push(args);
         drawImage(image, ...args);
       };
       const aligned = ([u, v, sw, sh, x, y, w, h]) => {
@@ -84,9 +88,14 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
         panTo({ x: W, y: H });
         regions.length = 0;
         draw();
-        const [, , , , x, y, w, h] = regions[0];
+        const [x, y, w, h] = regions[0].slice(-4);
         results['full terrain at far corner ' + map] =
-          terrain.id === map + 3 && aligned(regions[0]) && x + w >= W && y + h >= H / 2;
+          terrain.id === map + 3 &&
+          terrain.relief.peak > 150 &&
+          x + w >= W &&
+          y + h >= H / 2 &&
+          Math.abs(x + 3 / cam.z - (W - vw / cam.z)) < 0.01 &&
+          Math.abs(y + 3 / cam.z - (H / 2 - vh / cam.z)) < 0.01;
         results['new map has no river crossings ' + map] =
           run.world.map.atlas === map + 1 && !run.world.map.bridges.length;
         // Legacy saves still need the original shoreline and deck occlusion.

@@ -1,6 +1,5 @@
 'use strict';
-// The tactical view is a single clean plate. The battle camera additionally
-// resolves fine soil grain, turf and scree at world scale, underneath the tracks.
+// Small props on the relief mesh and extra soil grain on 2D-only devices.
 const GRAIN = 768;
 function makeGroundMaterial(biome) {
   const random = roll(7810 + biome),
@@ -8,7 +7,7 @@ function makeGroundMaterial(biome) {
   tile.width = tile.height = GRAIN;
   const g = tile.getContext('2d');
   // This layer never samples the screen canvas (important for WeChat).
-  if (g.createImageData && g.putImageData) {
+  if (terrain.relief?.software && g.createImageData && g.putImageData) {
     const pixels = g.createImageData(GRAIN, GRAIN),
       rgba = pixels.data;
     const noise = new Float32Array(GRAIN * GRAIN);
@@ -50,9 +49,39 @@ function makeGroundMaterial(biome) {
   }
   // A strip of 24 distinct foreground clusters, reused sparsely across the level.
   const props = makeCanvas();
-  props.width = 4 * 128;
-  props.height = 6 * 90;
+  const detail = 2;
+  props.width = 4 * 128 * detail;
+  props.height = 6 * 90 * detail;
   const brush = props.getContext('2d');
+  brush.scale(detail, detail);
+  function pebble(x, y, s) {
+    const palette = [
+      ['#19221979', '#42443d', '#727160', '#a19978', '#cbc59c'],
+      ['#54220d77', '#78391c', '#9b552f', '#c98852', '#f1bc7f'],
+      ['#26384d59', '#394d60', '#657882', '#a7b9c9', '#f1f8ff'],
+    ][biome];
+    const face = (shade, ...pts) => {
+      brush.beginPath();
+      brush.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) brush.lineTo(pts[i], pts[i + 1]);
+      brush.closePath();
+      brush.fillStyle = palette[shade];
+      brush.fill();
+    };
+    brush.save();
+    brush.translate(x, y);
+    brush.scale(s * (0.69 + random() * 0.62), s * (0.46 + random() * 0.63));
+    const u = random() * 0.57 - 0.38,
+      h = 0.51 + random() * 0.67,
+      a = 0.53 + random() * 0.39;
+    brush.rotate((random() - 0.5) * 0.52);
+    face(0, -1, 0, 0, -0.51, 1.92, 0, 2.28, 0.37, 0.55, 0.61, -0.84, 0.28);
+    face(1, -1, 0, -0.65, -h * 0.61, u, -h, a, -0.58 * h, 1, 0.1, 0.24, 0.36, -0.66, 0.22);
+    face(2, -0.94, 0, -0.62, -h * 0.6, u, -h, u + 0.14, 0.08, -0.62, 0.18);
+    face(3, -0.68, -h * 0.61, u, -h, a, -0.58 * h, u + 0.2, -h * 0.31);
+    face(4, -0.68, -h * 0.61, u, -h, a, -0.58 * h, u, -h * 0.65, -0.55, -h * 0.36);
+    brush.restore();
+  }
   const line = (x, y, u, v, color, width) => {
     brush.strokeStyle = color;
     brush.lineWidth = width;
@@ -81,7 +110,7 @@ function makeGroundMaterial(biome) {
         }
       }
     }
-    for (let n = 0; n < (outcrop ? 18 : 9); n++) {
+    for (let n = 0; n < (outcrop ? 12 : 8); n++) {
       const r = 36 * random(),
         t = random() * Math.PI * 2,
         x = Math.cos(t) * r,
@@ -97,11 +126,9 @@ function makeGroundMaterial(biome) {
           if (k % 7 === 2 && j < 2) line(u, v, u + 2, v - 1, '#f7d259cf', 2.2);
         }
       } else {
-        const s = (outcrop ? 7 : 3) * random() + 1;
-        const dark = ['#353c27a8', '#713011ad', '#3f5673b5'][biome],
-          light = ['#cfc29cbd', '#ffdb9ed9', '#ffffff'][biome];
-        line(x - s * 0.35, y + 1, x + s * 1.4, y + s * 0.29, dark, 0.68 * s);
-        line(x - s * 0.54, y, x + s * 0.45, y - 0.25 * s, light, 0.51 * s);
+        const s = (outcrop ? 5.4 : 1.9) * Math.pow(random(), 2) + 0.73;
+        pebble(x, y, s);
+        if (outcrop) pebble(x - 4 - random() * 7, y + random() * 4, s * 0.38);
       }
     }
     brush.restore();
@@ -116,10 +143,17 @@ function makeGroundMaterial(biome) {
       if (v >= H || u >= W) continue;
       const i = ix(u, v);
       if (run.world.mask[1][i]) continue;
-      const rock = run.world.steep(i);
+      if (run.world.steep(i) || run.world.map.roads[Math.floor(i / NX)][i % NX] === '1') continue;
+      const rock = run.world.height[i] > 5 && random() < 0.43;
       if (!rock && random() < (biome === 2 ? 0.74 : 0.46)) continue;
       const key = rock ? 16 + Math.floor(random() * 8) : Math.floor(random() * 16);
-      row.push({ x: u, y: v / 2, key, scale: (0.45 + random() * 0.63) * (rock ? 1.25 : 1) });
+      row.push({
+        x: u,
+        y: v / 2,
+        height: groundHeight(u, v),
+        key,
+        scale: (0.45 + random() * 0.63) * (rock ? 1.25 : 1),
+      });
     }
     rows.push(row);
   }
@@ -131,24 +165,25 @@ function drawSurface(g, x, y, w, h) {
   g.save();
   const size = GRAIN * 0.8;
   g.globalAlpha = Math.min(1, 0.36 + cam.z * 0.63);
-  for (let j = Math.floor(y / size); j * size < y + h; j++)
-    for (let i = Math.floor(x / size); i * size < x + w; i++)
-      g.drawImage(tile, i * size, j * size, size + 0.4, size + 0.4);
+  if (terrain.relief?.software)
+    for (let j = Math.floor(y / size); j * size < y + h; j++)
+      for (let i = Math.floor(x / size); i * size < x + w; i++)
+        g.drawImage(tile, i * size, j * size, size + 0.4, size + 0.4);
   g.globalAlpha = 0.81;
   const start = Math.max(0, Math.floor((y - 65) / 48)),
-    end = Math.min(rows.length, Math.ceil((y + h + 65) / 48));
+    end = Math.min(rows.length, Math.ceil((y + h + 140) / 48));
   for (let i = start; i < end; i++)
     for (const p of rows[i]) {
       if (p.x < x - 80 || p.x > x + w + 80) continue;
       const s = p.scale;
       g.drawImage(
         props,
-        (p.key % 4) * 128,
-        Math.floor(p.key / 4) * 90,
-        128,
-        90,
+        (p.key % 4) * 256,
+        Math.floor(p.key / 4) * 180,
+        256,
+        180,
         p.x - 64 * s,
-        p.y - 45 * s,
+        p.y - p.height * riseFactor() - 45 * s,
         128 * s,
         90 * s
       );

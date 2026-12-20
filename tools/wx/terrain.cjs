@@ -1,6 +1,6 @@
 'use strict';
 // Compile the approved 1254-square battlefield drawings into navigation,
-// elevation, scenery and road grids. The clean terrain plates are game assets.
+// gradients, scenery and road grids. Drawings only feed these grids and radar.
 // Run after editing tools/battlefields.json. No hand-placed paths at runtime.
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -60,7 +60,7 @@ function rows(data) {
   return Array.from({ length: ny }, (_, y) => data.slice(y * nx, (y + 1) * nx).join(''));
 }
 async function compile(m, id) {
-  const image = await loadImage(path.join(art, id + 3 + '.webp'));
+  const image = await loadImage(path.join(__dirname, 'drafts', id + 3 + '.webp'));
   const mini = createCanvas(640, 640),
     ctx = mini.getContext('2d');
   ctx.imageSmoothingQuality = 'high';

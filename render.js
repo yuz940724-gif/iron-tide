@@ -69,12 +69,22 @@ async function loadArt(id) {
     await Promise.all(loads);
     scenes = m.concat(fields);
   }
+  if (terrain?.id === id && thumbs[id]) return;
   if (terrain && terrain.id !== id) {
+    releaseRelief();
     delete cache['art/land/' + terrain.id + '.webp'];
     terrain = null;
   }
-  const img = await bitmap('art/land/' + id + '.webp');
-  terrain = { img, id };
+  const elevation = 'art/land/height' + id + '.png';
+  const [img, profile] = await Promise.all([
+    bitmap('art/land/' + id + '.webp'),
+    id >= 3 ? bitmap(elevation) : null,
+  ]);
+  try {
+    terrain = { img, id, relief: profile ? readRelief(profile) : null };
+  } finally {
+    delete cache[elevation];
+  }
   thumbs[id] = await bitmap('art/land/thumb' + id + '.webp');
 }
 function unitArt(a) {
@@ -99,13 +109,16 @@ function actorScale(a) {
   return 1;
 }
 // Use the same elevation for artwork, labels, targeting and box selection.
+function flightPhase(a) {
+  if (isParked(a)) return 0;
+  const climb = a.liftOff == null ? 1 : clamp((run.time - a.liftOff) / 0.6, 0, 1);
+  const phase = a.flight === 'return' ? Math.min(a.landing ?? 1, climb) : climb;
+  return phase * phase * (3 - 2 * phase);
+}
 function flightHeight(a) {
   if (!D[a.k].air) return 0;
   const cruise = 52 + Math.sin(run.time * 3 + a.id) * 2;
-  if (isParked(a)) return 3;
-  const climb = a.liftOff == null ? 1 : clamp((run.time - a.liftOff) / 0.6, 0, 1);
-  const phase = a.flight === 'return' ? Math.min(a.landing ?? 1, climb) : climb;
-  return 3 + (cruise - 3) * phase * phase * (3 - 2 * phase);
+  return 3 + (cruise - 3) * flightPhase(a);
 }
 const flightLabels = {
   patrol: '巡逻',
@@ -162,23 +175,23 @@ function bounded() {
 function panTo(a) {
   if (a) {
     cam.x = a.x;
-    cam.y = a.y;
+    cam.y = 2 * groundY(a);
     bounded();
   }
 }
 function project(p) {
-  return { x: (p.x - cam.x) * cam.z + vw / 2, y: (p.y - cam.y) * cam.z * 0.5 + vh / 2 };
+  return { x: (p.x - cam.x) * cam.z + vw / 2, y: (groundY(p) - cam.y * 0.5) * cam.z + vh / 2 };
 }
 function locate(x, y) {
-  return { x: cam.x + (x - vw / 2) / cam.z, y: cam.y + ((y - vh / 2) * 2) / cam.z };
+  const wx = cam.x + (x - vw / 2) / cam.z;
+  return { x: wx, y: unprojectY(wx, cam.y * 0.5 + (y - vh / 2) / cam.z) };
 }
 function zoomTo(z, x = vw / 2, y = vh / 2) {
   const a = locate(x, y);
   cam.z = z;
   bounded();
-  const b = locate(x, y);
-  cam.x += a.x - b.x;
-  cam.y += a.y - b.y;
+  cam.x = a.x - (x - vw / 2) / cam.z;
+  cam.y = 2 * (groundY(a) - (y - vh / 2) / cam.z);
   bounded();
 }
 function base(s = 0) {
@@ -227,7 +240,7 @@ function particles(type, a, n = 1) {
     fx.push({
       type,
       x: a.x,
-      y: a.y / 2 - (a.z || 0),
+      y: groundY(a) - (a.z || 0),
       at: run.time,
       r: Math.random(),
       angle: Math.random() * 6.28,
@@ -260,11 +273,12 @@ function fogOfWar() {
     if (a.s !== 0) continue;
     let r = a.k ? run.sight(a) : 790;
     if (a.x < left - r || a.x > right + r || a.y < top - r || a.y > bottom + r) continue;
-    let gr = fog.createRadialGradient(a.x, a.y, r * 0.69, a.x, a.y, r * 1.14);
+    const yy = 2 * groundY(a);
+    let gr = fog.createRadialGradient(a.x, yy, r * 0.69, a.x, yy, r * 1.14);
     gr.addColorStop(0, '#000');
     gr.addColorStop(1, '#0000');
     fog.fillStyle = gr;
-    fog.fillRect(a.x - r * 1.15, a.y - r * 1.15, r * 2.3, r * 2.3);
+    fog.fillRect(a.x - r * 1.15, yy - r * 1.15, r * 2.3, r * 2.3);
   }
   fog.globalCompositeOperation = 'source-over';
 }
@@ -370,7 +384,7 @@ function minimap() {
     ry = miniY((vh * 2) / cam.z);
   mini.lineWidth = 2.5;
   mini.strokeStyle = '#f6ffe7';
-  mini.strokeRect(miniX(cam.x) - rx / 2, miniY(cam.y) - ry / 2, rx, ry);
+  mini.strokeRect(miniX(cam.x) - rx / 2, miniY(unprojectY(cam.x, cam.y / 2)) - ry / 2, rx, ry);
   const rally = rallyBuilding();
   if (rally) {
     const { x, y } = rally.rally;
@@ -402,14 +416,22 @@ const lighting = {
 function drawActor(a) {
   const t = run.time,
     x = a.x,
-    y = a.y * 0.5,
+    y = groundY(a),
     d = D[a.k],
     scale = actorScale(a),
     [m, f] = unitArt(a);
   const up = flightHeight(a);
   const focus = sel.has(a.id),
     selected = focus || hover === a.id;
-  if (d.air) circle(x + 1 + up * 0.115, y + 3, a.k === 'fighter' ? 24 * scale : 32, '#11191c5b', null, 10);
+  if (d.air)
+    circle(
+      x + 1 + up * 0.115,
+      (isParked(a) ? y : terrainY(a.x, a.y)) + 3,
+      a.k === 'fighter' ? 24 * scale : 32,
+      '#11191c5b',
+      null,
+      10
+    );
   if (d.water && a.moving) {
     ctx.strokeStyle = '#defaff88';
     ctx.lineWidth = 1.3;
@@ -571,7 +593,7 @@ function drawMapLabels(nearby) {
     const oil = a.k === 'oil';
     if (!oil && (a.s === 0 || (a.k !== 'hq' && a.k !== 'mcv'))) continue;
     const m = art[a.k + a.s],
-      y = a.y * 0.5 - m.ay / m.scale - (a.repair ? 27 : 13) / cam.z;
+      y = groundY(a) - m.ay / m.scale - (a.repair ? 27 : 13) / cam.z;
     if (a.s === NEUTRAL) label(a.x, y, '油井', '#ffdc75', 12);
     else {
       const text = factions[run.p[a.s].c] + (oil ? ' +12/s' : ' · ' + D[a.k].name);
@@ -606,7 +628,13 @@ function showHealing(a) {
   const now = nowMs(),
     previous = healingPulses.get(patient);
   if (previous && now - previous.at < 420) previous.amount += a.amount;
-  else healingPulses.set(patient, { at: now, amount: a.amount, repair: a.k !== 'medic', pad: patient.pad });
+  else
+    healingPulses.set(patient, {
+      at: now,
+      amount: a.amount,
+      repair: a.k !== 'medic',
+      pad: patient.pad && { ...patient.pad, apron: patient.homeId },
+    });
 }
 // A brief welding burst follows its recipient. Paint before
 // labels so the spark never covers a name or changes its touch target.
@@ -1041,7 +1069,15 @@ function drawRanges(g, small = false) {
     if (!reach) return;
     const color = heal ? aidColor(a.k) : offline ? '#ffa382' : air ? '#60e2ff' : '#ffcb63';
     g.beginPath();
-    g.ellipse(a.x * scaleX, a.y * scaleY, reach * scaleX, reach * scaleY, 0, 0, Math.PI * 2);
+    g.ellipse(
+      a.x * scaleX,
+      small ? a.y * scaleY : groundY(a),
+      reach * scaleX,
+      reach * scaleY,
+      0,
+      0,
+      Math.PI * 2
+    );
     g.setLineDash(air ? [7 * line, 5 * line] : []);
     g.fillStyle = color + (background ? '08' : small ? '2b' : '0d');
     g.fill();
@@ -1148,11 +1184,12 @@ function drawFallingBomb(b, p) {
   // Keep horizontal velocity after release. Vertical velocity increases until
   // impact, so the nose of the bomb pitches down along its actual trajectory.
   const dx = b.x - b.sx,
-    dy = (b.y - b.sy) / 2,
+    start = shotY(b.sx, b.sy, true),
+    dy = groundY(b) - start,
     fall = b.z - (b.endZ || 0),
     x = b.sx + dx * p,
-    ground = b.sy / 2 + dy * p,
-    y = ground - b.z + fall * p * p;
+    ground = terrainY(x, b.sy + (b.y - b.sy) * p),
+    y = start + dy * p - b.z + fall * p * p;
   circle(x, ground, 9, '#12141aa6', null, 4);
   ctx.save();
   ctx.translate(x, y);
@@ -1183,13 +1220,13 @@ function drawEffects() {
       continue;
     }
     let x = b.sx + (b.x - b.sx) * p,
-      y = (b.sy + (b.y - b.sy) * p) / 2 - b.z * (1 - p) - (b.endZ || 0) * p;
+      y = (shotY(b.sx, b.sy, D[b.k]?.air) - b.z) * (1 - p) + (shotY(b.x, b.y, b.endZ > 60) - (b.endZ || 0)) * p;
     let arc = b.k === 'missile' ? 620 : ['siege', 'ship', 'volley', 'frigate'].includes(b.k) ? 105 : 6;
     y -= arc * 4 * p * (1 - p);
     if (b.k === 'missile') {
-      circle(b.x, b.y * 0.5, 348, '#f9301828', '#ff7343', 174);
-      circle(b.x, b.y * 0.5, 348 * (1 - p), null, '#ffe5ac', 174 * (1 - p));
-      label(b.x, b.y * 0.5, '导弹落点  ' + Math.ceil(b.duration - b.t), '#ffbea4', 16);
+      circle(b.x, groundY(b), 348, '#f9301828', '#ff7343', 174);
+      circle(b.x, groundY(b), 348 * (1 - p), null, '#ffe5ac', 174 * (1 - p));
+      label(b.x, groundY(b), '导弹落点  ' + Math.ceil(b.duration - b.t), '#ffbea4', 16);
     }
     if (b.endZ > 60) {
       const interceptor = b.k === 'sam' || b.k === 'fighter';
@@ -1261,7 +1298,7 @@ function drawEffects() {
   for (let s of run.scans)
     if (s.s === 0) {
       const r = (790 * ((s.until - run.time) % 2)) / 2;
-      circle(s.x, s.y / 2, r, '#68deff0e', '#7cd7dcaa', r * 0.5);
+      circle(s.x, groundY(s), r, '#68deff0e', '#7cd7dcaa', r * 0.5);
     }
 }
 // Screen-space labels retain their size and travel distance at every zoom.
@@ -1300,8 +1337,8 @@ function drawIncome(reserved) {
   }
   ctx.restore();
 }
-// Sample only the visible part of the original terrain. Use this same
-// projection to repaint bridge decks above passing ships.
+// Render the raised terrain and all sprite feet in the same projected space.
+// Old saves retain the original flat river crossings and bridge decks.
 function draw() {
   if (!vw || !run || !terrain) return;
   const c = ctx,
@@ -1311,7 +1348,8 @@ function draw() {
     t = run.time;
   let x = cam.x - halfX,
     y = cam.y * 0.5 - halfY;
-  const near = (a, p = 128) => Math.abs(a.x - cam.x) < halfX + p && Math.abs((a.y - cam.y) * 0.5) < halfY + p;
+  const near = (a, p = 128) =>
+    Math.abs(a.x - cam.x) < halfX + p && Math.abs(groundY(a) - cam.y * 0.5) < halfY + p;
   const kick = reducedMotion.matches ? 0 : clamp(shake, 0, 2.4);
   shake = kick * 0.68;
   c.setTransform(
@@ -1323,7 +1361,12 @@ function draw() {
     -y * z * ratio + (Math.random() - 0.5) * kick
   );
   const margin = 3 / z;
-  drawTerrain(x - margin, y - margin, 2 * (halfX + margin), 2 * (halfY + margin));
+  (terrain.relief ? drawRelief : drawTerrain)(
+    x - margin,
+    y - margin,
+    2 * (halfX + margin),
+    2 * (halfY + margin)
+  );
   drawSurface(c, x, y, 2 * halfX, 2 * halfY);
   groundTracks.get(run)?.draw(c, x, y, 2 * halfX, 2 * halfY);
   c.lineWidth = 1.4 / z;
@@ -1347,10 +1390,10 @@ function draw() {
   for (let o of run.ores)
     if (o.q > 1 && near(o, 68)) {
       const list = o.gem ? props.gem : props.gold;
-      sprite(list[Math.floor(o.seed * list.length)], o.x, o.y * 0.5, 0, 0.5 + 0.54 * Math.min(1, o.q / 510));
+      sprite(list[Math.floor(o.seed * list.length)], o.x, groundY(o), 0, 0.5 + 0.54 * Math.min(1, o.q / 510));
       if (Math.sin(t * 3 + o.id * 12) > 0.965) {
         let xx = o.x - 9 + 18 * o.seed,
-          yy = o.y * 0.5 - 14;
+          yy = groundY(o) - 14;
         c.fillStyle = '#fffac6';
         c.fillRect(xx - 4, yy, 9, 1);
         c.fillRect(xx, yy - 4, 1, 9);
@@ -1361,7 +1404,7 @@ function draw() {
     for (let a of run.a)
       if (a.s === 0 && D[a.k].b && a.k !== 'oil') {
         const r = d.water ? run.world.dockReach : a.k === 'hq' ? 620 : 455;
-        circle(a.x, a.y / 2, r, '#53e6990b', '#afefd483', r / 2);
+        circle(a.x, groundY(a), r, '#53e6990b', '#afefd483', r / 2);
       }
   }
   if (lastFog !== run.tickID || lastFog < 0) {
@@ -1393,7 +1436,7 @@ function draw() {
       const list = props[a.prop];
       if (nearby.some((b) => !D[b.k].b && Math.abs(a.x - b.x) < 40 && b.y < a.y && b.y > a.y - 135))
         c.globalAlpha = 0.32;
-      sprite(list[Math.floor(a.seed * list.length)], a.x, a.y / 2, 0, a.scale);
+      sprite(list[Math.floor(a.seed * list.length)], a.x, groundY(a), 0, a.scale);
       c.globalAlpha = 1;
     } else drawActor(a);
   for (let a of nearby) if (D[a.k].air) drawActor(a);
@@ -1404,7 +1447,7 @@ function draw() {
   drawMapLabels(nearby);
   if (plan) {
     let x = plan.x,
-      y = plan.y / 2,
+      y = groundY(plan),
       bad = run.checkSite(0, plan.k, plan),
       d = D[plan.k],
       color = bad ? '#ff5734' : '#69ffb3';

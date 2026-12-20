@@ -50,7 +50,7 @@ const input = process.argv[2] || 'IronTide.html';
         draw();
         const pulse = labels[0];
         checks['range ' + zoom] = circles.some(
-          (c) => c.x === medic.x && c.y === medic.y / 2 && c.rx === D.medic.healRange && c.ry === c.rx / 2,
+          (c) => c.x === medic.x && c.y === groundY(medic) && c.rx === D.medic.healRange && c.ry === c.rx / 2,
         );
         checks['connection ' + zoom] = lines.some((n) => n > 0);
         checks['last dose ' + zoom] = labels.length === 1 && pulse.text === '+5' && patient.hp === patient.max;

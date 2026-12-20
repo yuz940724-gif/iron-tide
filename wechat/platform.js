@@ -134,7 +134,9 @@ function fileImage(file) {
 function bitmap(p) {
   if (!cache[p]) {
     const file = p.replace(/^art\/(land|units|structures)\//, '');
-    const load = /^\d\.webp$/.test(file)
+    const load = /^height\d\.png$/.test(file)
+      ? fileImage('map' + file[6] + '/height.png')
+      : /^\d\.webp$/.test(file)
       ? Promise.all([0, 1, 2, 3].map((n) => fileImage('map' + file[0] + '/' + n + '.jpg')))
       : fileImage(file.replace(/\.webp$/, '.jpg'));
     cache[p] = load.catch((e) => {
@@ -164,6 +166,7 @@ function drawTerrain(x, y, w, h) {
 }
 function releaseTemporaryArt() {
   hitMasks.clear();
+  releaseRelief();
   for (const sprite of Object.values(art)) if (sprite.strip) delete sprite.strip;
   if (!run && !loading && terrain) {
     delete cache['art/land/' + terrain.id + '.webp'];
@@ -198,7 +201,9 @@ function resize() {
   uiRatio = clamp(Math.min(info.pixelRatio || 1, Math.sqrt(2300000 / (sw * sh))), 1, 2);
   display.width = Math.round(sw * uiRatio);
   display.height = Math.round(sh * uiRatio);
-  ratio = Math.min(1.6, uiRatio);
+  // Preserve a 1:1 pixel copy from the field to the phone display. The
+  // uiRatio budget already bounds the total number of pixels on tablets.
+  ratio = uiRatio;
   stage.width = Math.round(vw * ratio);
   stage.height = Math.round(vh * ratio);
   mask.width = Math.ceil(vw / 4);

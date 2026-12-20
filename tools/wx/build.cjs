@@ -62,8 +62,10 @@ async function media() {
   }
   // Keep legacy packages for saved games. Only one terrain is loaded per battle.
   for (let i = 0; i < 6; i++) {
-    const cw = i >= 3 ? 627 : 1600,
-      ch = i >= 3 ? 627 : 960;
+    const cw = i >= 3 ? 1440 : 1600,
+      ch = i >= 3 ? 1728 : 960;
+    if (i >= 3)
+      put('map' + i + '/height.png', fs.readFileSync(path.join(root, 'art/land/height' + i + '.png')));
     const img = await loadImage(path.join(root, 'art/land/' + i + '.webp'));
     for (let y = 0; y < 2; y++)
       for (let x = 0; x < 2; x++) {
@@ -81,7 +83,7 @@ async function media() {
           cw,
           ch,
         );
-        put('map' + i + '/' + (y * 2 + x) + '.jpg', c.toBuffer('image/jpeg', i >= 3 ? 96 : 87));
+        put('map' + i + '/' + (y * 2 + x) + '.jpg', c.toBuffer('image/jpeg', i >= 3 ? 84 : 87));
       }
   }
   put('manifest.js', 'module.exports=' + JSON.stringify(manifests) + ';\n');
@@ -97,6 +99,7 @@ function bundle() {
     'render.js',
     'art/land/plans.js',
     'mapguide.js',
+    'relief.js',
     'surface.js',
     'tracks.js',
     'orders.js',

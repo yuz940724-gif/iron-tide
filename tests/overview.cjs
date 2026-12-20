@@ -115,7 +115,9 @@ if (!url.includes('://')) url = pathToFileURL(url).href;
       assert(await page.evaluate(() => !paused && !modal));
       const after = await page.evaluate(() => ({ cam, selection: [...sel], order: base().order }));
       assert(Math.abs(after.cam.x / 7200 - 0.73) < 1.5 / rect.width);
-      assert(Math.abs(after.cam.y / 8640 - 0.68) < 1.5 / rect.height);
+      // Camera y is measured on the projected surface. An elevated target
+      // must appear at the viewport center after jumping from the map.
+      assert(await page.evaluate(() => Math.abs(project({ x: cam.x, y: H * 0.68 }).y - vh / 2) < 18));
       assert.deepEqual(after.selection, initial.selection);
       assert.deepEqual(after.order, initial.order);
       assert.deepEqual(errors, []);

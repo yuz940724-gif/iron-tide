@@ -15,6 +15,7 @@ for file in sorted((root/'art').rglob('*')):
     name=file.relative_to(root).as_posix()
     if name in ['art/cover.webp','art/mark.svg']:continue
     if file.suffix=='.json':data[name]=json.loads(read(name))
+    if file.suffix=='.png':data[name]=binary(name,'image/png')
     if file.suffix=='.webp':data[name]=binary(name,'image/webp')
 html=re.sub(r'(\.(?:css|js))\?v=[a-z0-9.-]+(?=")', r'\1', read('index.html'))
 css=read('style.css').replace("art/cover.webp",binary("art/cover.webp","image/webp"))

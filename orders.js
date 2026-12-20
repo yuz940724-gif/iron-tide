@@ -153,7 +153,9 @@ function storeGame(show = false) {
   if (!run || run.result !== -1) return;
   const ok = storage.put('battle', {
     match: run.data(),
-    cam,
+    // Persist the point on the ground. This also works across clients with
+    // different projection angles, and v12 saves already use these coordinates.
+    cam: { ...cam, y: unprojectY(cam.x, cam.y / 2) },
     pace,
     group,
     groups,
@@ -194,10 +196,12 @@ function restoreBattle(opts, saved) {
   // the bottom commands on short screens. Existing saves keep their camera.
   const openingZoom = clamp(Math.min(vw / 1080, vh / 832), vw < 480 ? 0.64 : 0.56, 1.12);
   const lead = Math.max(0, Math.min(vh * 0.11, vh / 2 - 117));
-  cam = saved?.cam || { x: base().x, y: base().y - (2 * lead) / openingZoom, z: openingZoom };
+  cam = saved?.cam || { x: base().x, y: base().y, z: openingZoom };
+  if (!saved?.cam) cam.y = 2 * (groundY(base()) - lead / openingZoom);
   if (saved?.cam) {
     const ratio = W / (saved.match.mapWidth || 4800);
     cam = { ...cam, x: cam.x * ratio, y: cam.y * ratio };
+    cam.y = 2 * groundY(cam);
   }
   bounded();
   hudKey = trayKey = supportKey = '';
@@ -206,7 +210,7 @@ function restoreBattle(opts, saved) {
   saveAt = run.time + 18;
 }
 function openPlan(k) {
-  const pos = run.suggest(0, k, cam);
+  const pos = run.suggest(0, k, locate(vw / 2, vh / 2));
   if (!pos) {
     announce('附近没有合适位置，请调整建筑布局', 'error');
     return;
@@ -352,13 +356,13 @@ function battleOrder(a) {
           break;
         }
         ability('bomb');
-        if (mode === 'bomb') bombPreview = { x: cam.x, y: cam.y };
+        if (mode === 'bomb') bombPreview = locate(vw / 2, vh / 2);
         break;
       }
       case 'patrol':
         if (units.some((v) => v.s === 0 && v.k === 'fighter')) {
           ability('patrol');
-          if (mode === 'patrol') patrolPreview = { x: cam.x, y: cam.y };
+          if (mode === 'patrol') patrolPreview = locate(vw / 2, vh / 2);
         }
         break;
       case 'return': {

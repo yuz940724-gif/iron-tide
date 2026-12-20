@@ -75,7 +75,7 @@ const input = process.argv[2] || 'IronTide.html';
       panTo({ x: x + 57, y });
       for (const zoom of [0.45, 1.1, 2.35]) {
         frame(zoom);
-        checks['tender radius ' + zoom] = rings.some((r) => r.x === tender.x && r.y === tender.y / 2);
+        checks['tender radius ' + zoom] = rings.some((r) => r.x === tender.x && r.y === groundY(tender));
         checks['link and welding ' + zoom] = lines === 1 && sparks === 1;
         checks['tappable wrench ' + zoom] = wrenches === 1 && tappable(tender);
         checks['ship repair ' + zoom] =

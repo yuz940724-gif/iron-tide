@@ -1,6 +1,6 @@
 # 钢铁潮汐 · Iron Tide
 
-[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=12) · [横屏小游戏界面试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=12) · [微信测试工程](mini/)
+[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=13) · [横屏小游戏界面试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=13) · [微信测试工程](mini/)
 
 原创单机即时战略遭遇战。选择国家、地图、参战规模和难度后直接开战。默认四国混战，也可选三国混战或 1 对 1。每国一辆基地车和 10,000 初始资金。至多三名电脑对手随机使用不同的国家，独立建造、生产并互相交战。网页版和微信小游戏共用对战规则、战场渲染与手势逻辑。网页版直接打开即可游玩，两个版本的原创资源都随项目提供。
 
@@ -129,9 +129,10 @@
 | 主峰隔开东西，沿北鞍口和南麓林场绕行。东坡草甸适合坦克展开。 | 西部干沟可以迂回。盐滩没有固定通道，中央蓝晶矿缺乏掩护。 | 山路串起南岸与北岬，四处港湾连通外海。舰艇绕过礁石进港，船坞在港湾深水区建造。 |
 
 - 三图沿用 7,200 × 8,640 地面坐标。全图按方形设计稿显示，战斗镜头使用斜俯视投影。四方独立开局，双人用前两个位置，三国再加入第三处。
+- 战斗画面使用三维地形。双指放大时视角随之降低，可以看到松岭的岩面、赤岩西侧的沟壁和雪岬的山坡。山体有方向光和投影，单位、车辙及触控按地表高度定位。飞机会提前爬升越过山脊。缺少 WebGL 时，客户端用同一份高程数据以固定角度绘制地形。
 - 高山和深沟限制行军与建造，上坡对车辆影响更大。山脊可以阻挡直射武器，曲射炮、海军和空中单位可越过。内陆图停用船坞与舰船，英国在精炼厂后可直接建雷达。
 - 步兵留下交替脚印，轻车和矿车压出轮迹，装甲车辆留下履带印。痕迹随战局时间淡出，雪地保留更久。暂停时冻结，读档不保留痕迹。
-- 继续旧存档会加载原战场，保留位置、建筑、舰队和进度。开始新战局使用新地图并覆盖当前存档。
+- v12 存档在原战场上启用立体地形，保留位置、建筑、舰队和进度。v11 及更早的河道存档继续沿用旧地图。开始新战局会覆盖当前存档。
 
 ## 手机指挥
 
@@ -167,11 +168,12 @@
 - `mini/index.html` 和 `mini/web.js` 在小游戏运行目录外。浏览器用这两个文件提供触摸、画布、音频和本地存储接口，执行同一个 `mini/game/game.js`。手机竖屏打开会旋转画面。浏览器预览不能验证微信客户端的分包下载、权限和真机性能。
 - 主网页版沿用原来的本地存档。横屏浏览器试玩、微信端和离线单文件各自保存进度。设备间没有云同步。
 
-仓库已包含构建产物。仅在改动源码后需要重新打包。使用 Node.js 20.1 或更高版本，在仓库根目录执行以下命令。
+仓库已包含构建产物。仅在改动源码后需要重新打包。使用 Node.js 20.1 或更高版本。重新生成地形时还需 C++17 编译器，默认使用 `c++`，也可以用环境变量 `CXX` 指定。
 
 ```sh
 npm ci --prefix tools/wx
 node tools/wx/terrain.cjs
+node tools/wx/landform.cjs
 node tools/wx/build.cjs
 node tools/wx/test.cjs
 ```
@@ -229,6 +231,7 @@ node tests/navalsupport-ui.cjs IronTide.html
 node tests/airrepair-ui.cjs IronTide.html
 node tests/tendermarks.cjs IronTide.html
 node tests/overview.cjs IronTide.html
+node tests/relief.cjs IronTide.html
 node tests/capture.cjs IronTide.html
 node tests/income.cjs IronTide.html
 node tests/airwing.cjs IronTide.html
@@ -242,8 +245,8 @@ node tests/audio.cjs
 
 ## 原创素材
 
-- `tools/battlefields.json` 保存设计图上的路径、山体、水域和资源点。修改后运行 `node tools/wx/terrain.cjs` 重新生成通行网格、标注和缩略图，再构建横屏版。新图使用 3 至 5 号资源包，旧图使用 0 至 2 号。
+- `tools/battlefields.json` 保存设计图上的路径、山体、水域和资源点。修改后先运行 `node tools/wx/terrain.cjs` 生成通行网格、标注和缩略图，然后运行 `node tools/wx/landform.cjs` 重建高程、坡度和材质，最后构建横屏版。新图使用 3 至 5 号资源包，旧图使用 0 至 2 号。
 
-- `art/cover.webp` 为本项目生成的原创主菜单插画。三张新战场采用原创地形概念图，叠加游戏实时绘制的地表、植被、矿脉和痕迹。建筑、兵种与界面由独立代码绘制，未使用商业游戏的安装文件或贴图。
+- `art/cover.webp` 为本项目生成的原创主菜单插画。选图和战术全图使用 `tools/wx/drafts` 的原创地形设计稿。战斗视图由 `tools/wx/relief.cpp` 生成地形和光照数据，`relief.js` 按相机范围绘制可见网格。每张地图有 721 × 865 个高程采样点。建筑、兵种与界面由独立代码绘制，未使用商业游戏的安装文件或贴图。
 - `tools/structures.py` 和 `tools/units.py` 调用项目内的 C++17 软件渲染器生成多方向图集，`tools/land.py` 用于旧档的三张河道地图。重新生成需要 Python 3、Pillow、NumPy、C++17 编译器及 cwebp。
 - `music.js` 的原创配乐《防波堤》和 `audio.js` 的指令声与爆炸声由浏览器 Web Audio 实时合成。

@@ -338,7 +338,7 @@ function fieldMove(e, p) {
   points.set(e.pointerId, p);
   if (pinch && points.size >= 2) {
     let z = twoPointers();
-    zoomTo((z.d / pinch.d) * pinch.zoom, z.x, z.y);
+    zoomTo((z.d / pinch.d) * pinch.zoom, pinch.x, pinch.y);
     cam.x += (pinch.x - z.x) / cam.z;
     cam.y += ((pinch.y - z.y) * 2) / cam.z;
     pinch.x = z.x;

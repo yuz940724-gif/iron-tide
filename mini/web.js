@@ -69,7 +69,7 @@
   // Keep the preview tiles in sync with the packaged collision map.
   class PreviewImage extends Image {
     set src(url) {
-      super.src = url + '?v=12';
+      super.src = url + '?v=13';
     }
     get src() {
       return super.src;
