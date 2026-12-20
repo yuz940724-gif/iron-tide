@@ -124,8 +124,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
   }
   if (mode === 'place') {
     if (!plan) return;
-    if (u?.s === 0 && D[u.k].b && !onPreview) return openBuilding(u);
-    if (!onPreview) Object.assign(plan, loc);
+    if (!onPreview) movePlan(loc);
     go('place');
     return;
   }
@@ -309,7 +308,8 @@ function fieldDown(e, p) {
       plan &&
       e.button === 0 &&
       Math.abs(project(plan).x - p.x) <= Math.max(24, D[plan.k].size * cam.z * 0.5) &&
-      Math.abs(project(plan).y - p.y) <= Math.max(28, D[plan.k].size * cam.z * 0.44);
+      Math.abs(project(plan).y - p.y) <=
+        Math.max(28, D[plan.k].size * cam.z * 0.44, (D[plan.k].size * cam.z) / 4 + 16);
   let select = mode === 'box' || (mouse && e.button === 0 && !mode && !keys.has(' ') && !inTag(p));
   // An aircraft can cross several tap targets before a finger lifts at 3×.
   // Remember what was under the finger, but never act until a tap is confirmed.
@@ -333,7 +333,7 @@ function fieldMove(e, p) {
     setCursor(p);
     if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
     if (mode === 'bomb') bombPreview = locate(p.x, p.y);
-    if (mode === 'place' && plan) Object.assign(plan, locate(p.x, p.y));
+    if (mode === 'place' && plan) movePlan(locate(p.x, p.y));
   }
   if (!points.has(e.pointerId)) return;
   points.set(e.pointerId, p);
@@ -355,7 +355,7 @@ function fieldMove(e, p) {
   if (mode === 'patrol') patrolPreview = locate(p.x, p.y);
   else if (mode === 'bomb') bombPreview = locate(p.x, p.y);
   else if (held.select) box = { ...held.p, w: dx, h: dy };
-  else if (held.placing && plan) Object.assign(plan, locate(p.x, p.y));
+  else if (held.placing && plan) movePlan(locate(p.x, p.y));
   else {
     cam.x = held.cam.x - dx / cam.z;
     cam.y = held.cam.y - (dy * 2) / cam.z;

@@ -383,7 +383,7 @@ function tree() {
     .map((k, i) => {
       let state = run ? (run.p[0].owned[k] ? 'learned' : run.prerequisite(0, k) ? 'waiting' : 'available') : '';
       const short = {
-        power: '电站',
+        power: '发电站',
         factory: '车厂',
         refinery: '精炼厂',
         barracks: '兵营',
@@ -459,7 +459,7 @@ function help() {
     '<p><b>开局布防</b>　首波最早出兵时间为新兵 04:30、标准 03:30、精锐 02:30，最多派 3、4、6 个地面单位。先造精炼厂、兵营和炮塔，留些兵力守基地。后续会有飞机和远程火力。</p>' +
       '<p><b>速度与预警</b>　点右上角的倍速可切换到 0.5× 慢速。倍速会同时影响所有国家。敌军集结时提前约 30 秒提醒，若在快进会恢复至 1×。主动进攻敌方基地会遭到反击。</p>' +
       '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
-      '<p><b>建设</b>　点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览建成。长按或右键点生产栏卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p>' +
+      '<p><b>建设</b>　点基地车展开，先建发电站。可连续点卡片排队，建造和防御各排 6 项。完工后点「放置」，拖到绿色格子上再确认，下一项自动开工。长按或右键从最后一单开始退款，失去前置的订单也会退回。缺电会减慢生产，防御塔与支援停机。</p>' +
       '<p><b>地形</b>　陡壁和沟壑会挡住部队，地面部队上坡会减速。松岭、赤岩以陆空作战为主。雪岬双港可造船，点全图查看航道。脚印、车辙和履带印会逐渐消退。</p>' +
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
@@ -529,20 +529,21 @@ function hud() {
   put('speed', commandPause ? '继续' : SPEEDS[pace] + '×');
   $('speed').classList.toggle('resumeBattle', commandPause);
   $('speed').title = commandPause ? '结束战术暂停' : '调整全场速度';
-  const job = p.queues[0][0],
+  const construction = constructionHint(p),
     ready = p.queues.find((q) => q.length && D[q[0].k].b && q[0].left === 0)?.[0];
-  let goal = commandPause
+  const queuedPreview = plan && visibleConstructionQueue();
+  let goal = queuedPreview
+    ? p.out < p.use - D[plan.k].power
+      ? '建造后缺电 · 防御停机'
+      : D[plan.k].damage
+      ? '绿格可建 · ' + rangeCaption(p, plan.k)
+      : '绿格可建 · 拖动对齐'
+    : commandPause
     ? '战术暂停 · 仍可下令'
     : !p.owned.hq
     ? '点基地车展开'
-    : !statPower(p)
-    ? '电力不足 · 补建电站'
-    : ready
-    ? '点指挥中心放置' + D[ready.k].name
-    : job
-    ? D[job.k].name + ' ' + Math.ceil(job.left) + ' 秒'
-    : !p.owned.power
-    ? '建造涡轮电站'
+    : construction
+    ? construction
     : !p.owned.refinery
     ? '建造矿石精炼厂'
     : !p.owned.barracks
@@ -567,8 +568,7 @@ function hud() {
     !commandPause &&
     p.owned.barracks &&
     !p.raids &&
-    !job &&
-    !ready &&
+    !construction &&
     statPower(p) &&
     !p.owned.turret &&
     !p.queues[1].length
@@ -640,12 +640,18 @@ function hud() {
     const count = q.filter((j) => j.k === k).length,
       done = cur && !cur.left,
       price = costs(p.c, k);
-    b.className = 'card' + (req ? ' locked' : '') + (done ? ' done' : '');
+    b.className =
+      'card' +
+      (req && !count ? ' locked' : '') +
+      (done ? ' done' : '') +
+      (k === 'power' && suggestPower(p) ? ' starter' : '');
     const lock = b.querySelector('svg');
-    lock.style.display = req ? 'block' : 'none';
+    lock.style.display = req && !count ? 'block' : 'none';
     const hint = b.querySelector('span');
     hint.textContent = done
-      ? '点击放置'
+      ? '放置' + (count > 1 ? ' ×' + count : '')
+      : o.b && !count && !req && run.prerequisite(0, k)
+      ? '可排队 $' + price
       : req
       ? req.replace('请先展开基地车', '展开基地车')
       : '$ ' + fmt(price);
@@ -656,7 +662,13 @@ function hud() {
     const num = b.querySelector('i');
     num.hidden = !count || done;
     if (count && !done)
-      num.textContent = (count > 1 ? '×' + count + ' ' : '') + (cur ? Math.ceil(cur.left) + 's' : '排队');
+      num.textContent = o.b
+        ? buildingJobHint(
+            q.find((j) => j.k === k),
+            !!cur,
+            count
+          )
+        : (count > 1 ? '×' + count + ' ' : '') + (cur ? Math.ceil(cur.left) + 's' : '排队');
   }
   let title = '',
     small = '';
@@ -688,11 +700,11 @@ function hud() {
   );
   let hints = {
     place:
-      plan && D[plan.k].damage
-        ? p.out < p.use - D[plan.k].power
-          ? '<span style="color:#ffa382">建造后将缺电，防御停机</span>'
-          : rangeCaption(p, plan.k) + ' · 拖动调整，点绿色预览建造'
-        : '点绿色预览建造 · 拖动可调整位置',
+      plan && p.out < p.use - D[plan.k].power
+        ? '<span style="color:#ffa382">建造后将缺电，防御停机</span>'
+        : plan && D[plan.k].damage
+        ? rangeCaption(p, plan.k) + ' · 绿格可建，拖动对齐'
+        : '绿格可建 · 拖动对齐，点预览确认',
     box: '拖动框选部队',
     march: '点战场或小地图推进，沿途迎战',
     move: '点战场或小地图强制移动，途中不开火',
@@ -704,16 +716,24 @@ function hud() {
     sell: '再点一次确认回收',
     attack: '请选择进攻目标',
   };
-  $('modeHint').hidden = !mode && !held?.longPress;
+  $('modeHint').hidden = !!queuedPreview || (!mode && !held?.longPress);
   put('modeHint', held?.longPress ? '拖动框选，松开选中' : hints[mode] || '');
   const soldiers = u.filter((v) => v.s === 0 && isArmy(v));
   const fighters = soldiers.filter((v) => v.k === 'fighter');
   const bombers = soldiers.filter((v) => v.k === 'jet');
   const other = soldiers.filter((v) => !isFixedWing(v));
   const holding = other.length && other.every((v) => v.hold);
-  let key = [mode, holding, !!a?.rally, ...u.map((b) => b.id), a?.k, a?.repair, ready?.k, group.length].join(
-    ','
-  );
+  let key = [
+    mode,
+    suggestPower(p),
+    holding,
+    !!a?.rally,
+    ...u.map((b) => b.id),
+    a?.k,
+    a?.repair,
+    ready?.k,
+    group.length,
+  ].join(',');
   if (key !== hudKey) {
     const orders = $('orders');
     let html = '';
@@ -725,6 +745,7 @@ function hud() {
     } else {
       if (u.some((m) => m.s === 0 && m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
       if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
+      if (suggestPower(p)) html += btn('generator', '建发电站', 'power', 'primary');
       if (a && d.b && a.s === 0) {
         if (a.k === 'lab') html += btn('research', '研究', 'tree', 'primary');
         if (producer(a)) html += btn('rally', a.rally ? '改集结点' : '集结点', 'flag', 'primary');

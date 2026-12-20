@@ -73,6 +73,7 @@ class Match {
     this.opt = { ...opt, enemies, enemy: enemies[0] };
     if (save) this.reconcileAirfields();
     this.recount();
+    if (save) this.reconcileConstruction();
     this.world.refresh(this.a);
   }
   expandSave(oldWidth, diff) {
@@ -199,6 +200,7 @@ class Match {
   refresh() {
     this.reconcileAirfields();
     this.recount();
+    this.reconcileConstruction();
     this.world.refresh(this.a);
     for (let a of this.a) {
       // Construction elsewhere cannot eject an engineer already entering a well.
@@ -221,12 +223,25 @@ class Match {
     a.route = [];
     this.refresh();
     this.notify('build', a);
-    this.msg(a.s, '指挥中心已展开，先建涡轮电站', 'build');
+    this.msg(a.s, '指挥中心已展开，先建发电站', 'build');
     return true;
   }
-  checkSite(s, k, v, deploy = false) {
-    let d = D[k],
-      r = d.size * 0.92;
+  // Rotate the square lattice 45 degrees. One step along the edge of a
+  // foundation changes x and y by 20 each. No relocation of existing saves.
+  buildOrigin(s) {
+    return this.a.find((a) => a.s === s && a.k === 'hq' && a.hp > 0) || this.world.start(s);
+  }
+  snapSite(s, v, origin = this.buildOrigin(s)) {
+    const x = v.x - origin.x,
+      y = v.y - origin.y;
+    const u = Math.round((x + y) / CELL),
+      w = Math.round((x - y) / CELL);
+    return { x: origin.x + ((u + w) * CELL) / 2, y: origin.y + ((u - w) * CELL) / 2 };
+  }
+  checkSite(s, k, v, deploy = false, structures = this.a) {
+    if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return '请选择建造位置';
+    const d = D[k],
+      r = foundationRadius(k);
     if (v.x < r || v.x > W - r || v.y < r + 20 || v.y > H - r) return '超出可用地图';
     const coast = landInfo(this.world.map, v.x, v.y);
     if (d.water && this.world.map.atlas) {
@@ -242,51 +257,124 @@ class Match {
       if (southBank(s) ? v.y < m.top[X] + m.bottom[X] : v.y > m.top[X] + m.bottom[X]) return '请选择己方海岸';
     } else {
       const slope = this.world.foundation(v.x, v.y, r);
+      if (slope === WATER) return '请选一块陆地';
       if (slope) return slope === ROCK ? '山崖无法建造，请选平地' : '沟壑无法建造，请选平地';
-      for (let [x, y] of [
-        [0, 0],
-        [r, 0],
-        [-r, 0],
-        [0, -r],
-        [0, r],
-      ])
-        if (landInfo(this.world.map, v.x + x, v.y + y).wet) return '请选一块陆地';
+      if (!this.world.map.atlas)
+        for (let [x, y] of [
+          [0, 0],
+          [r, 0],
+          [-r, 0],
+          [0, -r],
+          [0, r],
+        ])
+          if (landInfo(this.world.map, v.x + x, v.y + y).wet) return '请选一块陆地';
     }
-    if (this.ores.some((o) => o.q > 0 && inDiamond(o.x, o.y, v, d.size + 39))) return '不能覆盖矿脉';
+    if (this.ores.some((o) => o.q > 0 && gridDistance(o, v) < r + 32)) return '不能覆盖矿脉';
     let near = deploy;
-    for (let b of this.a) {
+    for (let b of structures) {
       let z = D[b.k];
       if (!z.b || b.hp <= 0) continue;
-      if (inDiamond(b.x, b.y, v, d.size + z.size + 40)) return '和已有建筑太近';
-      if (
-        b.s === s &&
-        b.k !== 'oil' &&
-        dist(b, v) < (d.water ? this.world.dockReach : b.k === 'hq' ? 620 : 455)
-      )
+      const gap = gridDistance(v, b) - r - foundationRadius(b.k);
+      if (gap < CELL / 2) return '地基重叠或间距不足';
+      if (b.s === s && buildAnchor(b.k) && (d.water ? dist(b, v) <= this.world.dockReach : gap <= buildGap(k)))
         near = true;
     }
-    return near ? '' : '请靠近己方基地建造';
+    return near ? '' : d.water ? '距离陆上基地太远' : '请靠近指挥中心或生产建筑';
+  }
+  // A green cell is a valid *centre* for this particular foundation. Cache
+  // one layer per world. Panning, zooming and dragging change only projection.
+  buildCells(s, k) {
+    const world = this.world,
+      m = world.map;
+    let oreCount = 0;
+    for (const o of this.ores) if (o.q > 0) oreCount++;
+    const key = [s, k, world.buildRevision, oreCount].join('/');
+    if (world.preview?.key === key) return world.preview.cells;
+    const origin = this.buildOrigin(s),
+      stride = NX + NY + 4,
+      structures = this.a.filter((a) => D[a.k].b && a.hp > 0);
+    const checked = new Set(),
+      valid = new Map();
+    const around = (center, reach) => {
+      const x = center.x - origin.x,
+        y = center.y - origin.y;
+      const u0 = Math.round((x + y) / CELL),
+        w0 = Math.round((x - y) / CELL);
+      const n = Math.ceil(reach / CELL);
+      for (let u = u0 - n; u <= u0 + n; u++)
+        for (let w = w0 - n; w <= w0 + n; w++) {
+          const id = u * stride + w;
+          if (checked.has(id)) continue;
+          checked.add(id);
+          const point = { x: origin.x + ((u + w) * CELL) / 2, y: origin.y + ((u - w) * CELL) / 2 };
+          if (!this.checkSite(s, k, point, false, structures)) valid.set(id, point);
+        }
+    };
+    if (!D[k].water) {
+      for (const b of structures)
+        if (b.s === s && buildAnchor(b.k)) around(b, foundationRadius(b.k) + foundationRadius(k) + buildGap(k));
+    } else if (m.atlas) {
+      for (const pier of m.piers) around(pier, PIER_RADIUS * Math.SQRT2);
+    } else {
+      // Original river saves use variable shoreline columns, no pier markers.
+      for (let x = 0; x < W; x += CELL / 2)
+        around({ x, y: southBank(s) ? m.bottom[x] * 2 - 158 : m.top[x] * 2 + 158 }, 120);
+    }
+    for (const [id, v] of valid)
+      v.edges =
+        (!valid.has(id + 1) ? 1 : 0) |
+        (!valid.has(id + stride) ? 2 : 0) |
+        (!valid.has(id - 1) ? 4 : 0) |
+        (!valid.has(id - stride) ? 8 : 0);
+    const cells = Array.from(valid.values());
+    world.preview = { key, cells };
+    return cells;
   }
   suggest(s, k, focus) {
     let anchor = this.own(s, 'hq')[0] || this.world.start(s),
       m = this.world.map;
     let offsets = {
-      power: [-200, -185],
-      barracks: [75, -276],
-      refinery: [-216, 175],
-      factory: [245, 168],
-      turret: [310, -182],
-      flak: [-228, -383],
-      sam: [20, -485],
-      lab: [80, 360],
-      radar: [-410, -136],
-      airfield: [465, -90],
-      missile: [-101, 426],
+      power: [-120, -120],
+      barracks: [120, -120],
+      refinery: [-140, 140],
+      factory: [140, 140],
+      turret: [180, -220],
+      flak: [-160, -280],
+      sam: [0, -360],
+      lab: [0, 320],
+      radar: [-280, -80],
+      airfield: [320, -40],
+      missile: [-120, 320],
     };
     let delta = offsets[k] || [185, 144];
     let x = anchor.x + delta[0] * (anchor.x < W / 2 ? 1 : -1),
       y = anchor.y + delta[1] * (anchor.y > H / 2 ? 1 : -1);
-    if (focus && dist(anchor, focus) > 630 && k !== 'dock') {
+    const snap = (v) => this.snapSite(s, v, anchor);
+    const remote = focus && dist(anchor, focus) > 410 && k !== 'dock';
+    // Continue the most recent row, first along its existing bearing.
+    const built = this.own(s, k);
+    if (!remote && built.length && k !== 'dock') {
+      const last = built[built.length - 1],
+        prev = built[built.length - 2];
+      const stride = Math.ceil((D[k].size + CELL / 2) / CELL) * CELL;
+      const steps = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [0.5, 0.5],
+        [-0.5, 0.5],
+        [0.5, -0.5],
+        [-0.5, -0.5],
+      ];
+      if (prev && gridDistance(last, prev) <= stride + CELL)
+        steps.unshift([(last.x - prev.x) / stride, (last.y - prev.y) / stride]);
+      for (const [dx, dy] of steps) {
+        const v = snap({ x: last.x + stride * dx, y: last.y + stride * dy });
+        if (!this.checkSite(s, k, v)) return v;
+      }
+    }
+    if (remote) {
       x = focus.x;
       y = focus.y;
     }
@@ -295,10 +383,10 @@ class Match {
       for (const pier of piers) {
         for (let i = 0; i < 185; i++) {
           const r = Math.sqrt(i) * 32;
-          const v = {
-            x: Math.round(pier.x + r * Math.sin(i * 2.4)),
-            y: Math.round(pier.y + r * Math.cos(i * 2.4)),
-          };
+          const v = snap({
+            x: pier.x + r * Math.sin(i * 2.4),
+            y: pier.y + r * Math.cos(i * 2.4),
+          });
           if (!this.checkSite(s, k, v)) return v;
         }
       }
@@ -307,29 +395,77 @@ class Match {
     if (k === 'dock') {
       for (let i = 0; i < 125; i++) {
         let X = clamp(Math.round(anchor.x + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 40), 180, W - 180);
-        let pos = { x: X, y: southBank(s) ? m.bottom[X] * 2 - 164 : m.top[X] * 2 + 164 };
+        let pos = snap({ x: X, y: southBank(s) ? m.bottom[X] * 2 - 164 : m.top[X] * 2 + 164 });
         if (!this.checkSite(s, k, pos)) return pos;
       }
       return null;
     }
-    for (let i = 0; i < 1250; i++) {
-      let rad = Math.sqrt(i) * 31,
-        ang = i * 2.4;
-      let v = { x: Math.round(x + Math.cos(ang) * rad), y: Math.round(y + Math.sin(ang) * rad) };
-      if (!this.checkSite(s, k, v)) return v;
+    // Search every nearby grid point, then outer bases if the home is full.
+    const hubs = this.a.filter((a) => a.s === s && a.hp > 0 && buildAnchor(a.k));
+    if (remote) hubs.sort((a, b) => between(a, focus) - between(b, focus));
+    for (const center of [{ x, y }, ...hubs]) {
+      const at = snap(center);
+      for (let i = 0; i <= 12; i++) {
+        for (let u = -i; u <= i; u++)
+          for (let w = -i; w <= i; w++) {
+            if (Math.max(Math.abs(u), Math.abs(w)) !== i) continue;
+            const v = { x: at.x + ((u + w) * CELL) / 2, y: at.y + ((u - w) * CELL) / 2 };
+            if (!this.checkSite(s, k, v)) return v;
+          }
+      }
     }
-    if (focus) return this.suggest(s, k);
     return null;
   }
-  prerequisite(s, k) {
+  prerequisite(s, k, owned = this.p[s].owned) {
     const p = this.p[s],
       d = D[k];
     if (d.exclusive !== undefined && d.exclusive !== p.c) return '其他国家专属';
-    if (!p.owned.hq && d.b) return '请先展开基地车';
-    if (k === 'missile' && p.owned.missile) return '限建一座';
+    if (!owned.hq && d.b) return '请先展开基地车';
+    if (k === 'missile' && owned.missile) return '限建一座';
     if (d.water && !this.world.naval) return '内陆战场没有航道';
-    let req = needs(p.c, k, this.world.naval).find((n) => !p.owned[n]);
+    if (d.b && d.tab >= 0 && k !== 'power' && !owned.power) return '需要发电站';
+    let req = needs(p.c, k, this.world.naval).find((n) => !owned[n]);
     return req ? '需要' + D[req].name : '';
+  }
+  // Accept a building order behind a funded prerequisite. The job may
+  // start only when the prerequisite has actually been placed. Unit
+  // queues, available power and technology always use real structures.
+  orderRequirement(s, k) {
+    const p = this.p[s];
+    if (!D[k].b) return this.prerequisite(s, k);
+    const planned = { ...p.owned };
+    for (const q of [p.queues[0], p.queues[1]]) for (const job of q) planned[job.k] = 1;
+    return this.prerequisite(s, k, planned);
+  }
+  reconcileConstruction(side) {
+    // Both queues depend only on ordinary buildings. Scan in order so a
+    // lost or cancelled prerequisite never leaves an impossible head job.
+    let refund = 0;
+    for (let s = 0; s < this.p.length; s++) {
+      if (side != null && s !== side) continue;
+      const p = this.p[s];
+      if (!p.queues[0].length && !p.queues[1].length) continue;
+      const owned = { ...p.owned };
+      let lost = 0;
+      for (const q of [p.queues[0], p.queues[1]]) {
+        for (let i = 0; i < q.length; ) {
+          const job = q[i];
+          if (this.prerequisite(s, job.k, owned)) {
+            lost += job.cost;
+            q.splice(i, 1);
+          } else {
+            owned[job.k] = 1;
+            i++;
+          }
+        }
+      }
+      if (lost) {
+        p.money += lost;
+        refund += lost;
+        if (side == null) this.msg(s, '前置建筑已失去 · 队列退款 ' + fmt(lost), 'cancel');
+      }
+    }
+    return refund;
   }
   forceCounts(s) {
     let units = 0,
@@ -419,14 +555,15 @@ class Match {
       p = this.p[s],
       cost = costs(p.c, k),
       q = p.queues[d.tab];
-    let err = this.prerequisite(s, k);
+    let err = this.orderRequirement(s, k);
     if (!err && d.air) {
       const field = this.airfieldFor(s, sourceId);
       if (field) sourceId = field.id;
       else err = sourceId && this.airfieldFor(s) ? '本场机位已满 · 请点另一座机场' : '机位已满 · 请增建机场';
     }
     if (!err && p.money < cost) err = '资金不足，还需 ' + fmt(cost - p.money);
-    if (!err && q.length >= (d.b ? 1 : 12)) err = d.b ? '该栏正在建造' + D[q[0].k].name : '生产队列已满';
+    if (!err && q.length >= (d.b ? BUILD_LIMIT : 12))
+      err = d.b ? '建造队列已满，最多 ' + BUILD_LIMIT + ' 项' : '生产队列已满';
     if (!err && (!d.b || k === 'refinery')) {
       const counts = this.forceCounts(s);
       if (counts.units + counts.reserved >= UNIT_CAP) err = '部队已达上限';
@@ -444,14 +581,16 @@ class Match {
     if (s === 0) this.notify('order', { k });
     return true;
   }
-  cancel(s, tab, k, sourceId) {
+  cancel(s, tab, k, sourceId, head = false) {
     const p = this.p[s],
       q = p.queues[tab];
-    for (let i = q.length - 1; i >= 0; i--)
+    if (!q.length) return false;
+    for (let i = head ? 0 : q.length - 1; i >= 0; i--)
       if (q[i].k === k && (!sourceId || q[i].sourceId === sourceId)) {
         const a = q.splice(i, 1)[0];
         p.money += a.cost;
-        this.msg(s, D[k].name + '已取消，返还 ' + fmt(a.cost), 'cancel');
+        const extra = tab < 2 ? this.reconcileConstruction(s) : 0;
+        this.msg(s, D[k].name + (extra ? '及依赖项目' : '') + '已取消，返还 ' + fmt(a.cost + extra), 'cancel');
         return true;
       }
     return false;
@@ -461,7 +600,7 @@ class Match {
       p = this.p[s],
       q = p.queues[d.tab];
     if (!q[0] || q[0].k !== k || q[0].left > 0) return false;
-    const err = this.checkSite(s, k, v);
+    const err = this.prerequisite(s, k) || this.checkSite(s, k, v);
     if (err) {
       this.msg(s, err, 'error');
       return false;
@@ -625,6 +764,7 @@ class Match {
         }
         continue;
       }
+      if (d.b && this.prerequisite(s, j.k)) continue;
       if (j.left > 0) {
         j.left = Math.max(0, j.left - step * (1 + 0.25 * Math.min(2, p.owned[source] - 1)));
         if (!j.left && d.b) this.msg(s, d.name + '建造完成，点击放置', 'ready');

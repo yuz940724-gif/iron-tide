@@ -122,9 +122,9 @@ async function check() {
   await waitFor('展开基地');
   assert.deepEqual([...loaded].sort(), ['buildings', 'fleet', 'map3', 'scenery']);
   tap('展开基地');
-  tap('涡轮电站');
+  tap('发电站');
   for (let i = 0; i < 66; i++) paint(105);
-  tap('放置涡轮电站');
+  tap('放置发电站');
   tap('确认建造');
   tap('战术');
   callbacks.MemoryWarning();

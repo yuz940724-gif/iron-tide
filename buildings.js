@@ -113,17 +113,21 @@ function updateBuildingMenu(a) {
       count = orders.length;
     const job = orders[0] === queue[0] ? orders[0] : null;
     const done = d.b && job && !job.left;
-    const hint = done
-      ? '点此放置'
-      : job
-      ? Math.ceil(job.left) + 's' + (count > 1 ? ' ×' + count : '')
-      : count
-      ? '排队 ×' + count
-      : req
-      ? req === '机位已满'
-        ? req
-        : '未解锁'
-      : '$' + fmt(costs(p.c, k));
+    const hint =
+      d.b && count
+        ? buildingJobHint(orders[0], !!job, count)
+        : job
+        ? Math.ceil(job.left) + 's' + (count > 1 ? ' ×' + count : '')
+        : count
+        ? '排队 ×' + count
+        : req
+        ? req === '机位已满'
+          ? req
+          : req === '需要发电站'
+          ? '需发电站'
+          : '未解锁'
+        : (d.b && run.prerequisite(0, k) ? '可排 $' : '$') + fmt(costs(p.c, k));
+    button.classList.toggle('starter', k === 'power' && suggestPower(p));
     button.classList.toggle('locked', !!req && !count);
     button.classList.toggle('ready', !!done);
     button.classList.toggle('queued', !!count);

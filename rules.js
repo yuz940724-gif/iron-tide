@@ -103,7 +103,7 @@ building(
 );
 building(
   'power',
-  '涡轮电站',
+  '发电站',
   0,
   114,
   940,
@@ -111,7 +111,7 @@ building(
   6,
   185,
   '',
-  '提供 185 电力。过载会降低生产速度，静态防御和特种支援停机。'
+  '提供 185 电力。先放置发电站才能建其他设施。缺电时生产变慢，防御和特种支援停机。'
 );
 building(
   'refinery',
@@ -747,6 +747,28 @@ function formationRole(a) {
 }
 const maxHp = (c, k) => Math.round(D[k].hp * (c === 2 && D[k].tab === 3 ? 1.15 : 1));
 const statPower = (p) => p.out >= p.use;
+const BUILD_LIMIT = 6;
+// A footprint is a diamond in ground coordinates. In the original models
+// size denotes the full east-west width, not the distance to the edge.
+const foundationRadius = (k) => D[k].size / 2;
+const buildAnchor = (k) => k === 'hq' || (D[k].b && D[k].tab === 0 && !D[k].water);
+const buildGap = (k) => (D[k].tab === 1 ? 7 : 5) * CELL;
+const gridDistance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+const buildNames = {
+  power: '发电站',
+  refinery: '精炼厂',
+  barracks: '兵营',
+  factory: '车厂',
+  radar: '雷达',
+  dock: '船坞',
+  airfield: '机场',
+  lab: '研究院',
+  turret: '炮台',
+  flak: '防空阵列',
+  sam: '防空导弹',
+  missile: '发射井',
+};
+const buildName = (k) => buildNames[k] || D[k].name;
 function roll(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
 }

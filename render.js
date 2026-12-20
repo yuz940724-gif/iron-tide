@@ -1348,8 +1348,129 @@ function drawIncome(reserved) {
 }
 // Render the raised terrain and all sprite feet in the same projected space.
 // Old saves retain the original flat river crossings and bridge decks.
+// The highlighted cells and the drop check share one rule. Match terrain
+// height at the four corners so the lines meet even on uneven ground.
+function drawBuildGrid(near) {
+  const c = ctx,
+    half = CELL / 2;
+  const cells = run.buildCells(0, plan.k);
+  const snow = run.opt.map === 2 && !D[plan.k].water;
+  c.save();
+  c.lineJoin = 'round';
+  for (let outline = 0; outline < 2; outline++) {
+    c.beginPath();
+    for (const v of cells) {
+      if ((outline && !v.edges) || !near(v, CELL)) continue;
+      const { x, y, edges } = v;
+      const top = terrainY(x, y - half),
+        right = terrainY(x + half, y),
+        bottom = terrainY(x, y + half),
+        left = terrainY(x - half, y);
+      if (!outline) {
+        c.moveTo(x, top);
+        c.lineTo(x + half, right);
+        c.lineTo(x, bottom);
+        c.lineTo(x - half, left);
+        c.closePath();
+      } else {
+        if (edges & 1) {
+          c.moveTo(x, top);
+          c.lineTo(x + half, right);
+        }
+        if (edges & 2) {
+          c.moveTo(x + half, right);
+          c.lineTo(x, bottom);
+        }
+        if (edges & 4) {
+          c.moveTo(x, bottom);
+          c.lineTo(x - half, left);
+        }
+        if (edges & 8) {
+          c.moveTo(x - half, left);
+          c.lineTo(x, top);
+        }
+      }
+    }
+    if (!outline) {
+      c.fillStyle = snow ? '#008c6059' : '#26ea982d';
+      c.fill();
+    }
+    c.lineWidth = (outline ? 1.65 : 0.75) / cam.z;
+    c.strokeStyle = snow ? (outline ? '#065543e8' : '#075d524f') : outline ? '#8affcdde' : '#a0ffd653';
+    c.stroke();
+  }
+  c.restore();
+}
+function drawAlignment(p) {
+  let best = null,
+    limit = 10 * CELL;
+  for (const b of run.a) {
+    if (b.s !== 0 || b.hp <= 0 || b.k !== p.k) continue;
+    const dx = Math.abs(p.x - b.x),
+      dy = Math.abs(p.y - b.y);
+    if (dx + dy >= limit || Math.min(dx, dy, Math.abs(dx - dy)) > 0.01) continue;
+    best = b;
+    limit = dx + dy;
+  }
+  if (!best) return;
+  ctx.save();
+  ctx.strokeStyle = '#ffffbc';
+  ctx.lineWidth = 1.5 / cam.z;
+  ctx.setLineDash([5 / cam.z, 3 / cam.z]);
+  ctx.beginPath();
+  ctx.moveTo(best.x, groundY(best));
+  ctx.lineTo(p.x, groundY(p));
+  ctx.stroke();
+  ctx.restore();
+}
+function visibleConstructionQueue() {
+  if (!run || (mode && mode !== 'place') || held?.longPress) return null;
+  const queues = run.p[0].queues;
+  let lane = plan ? D[plan.k].tab : tab === 1 ? 1 : 0;
+  if (!plan && queues[lane].length < 2) lane = 1 - lane;
+  return queues[lane].length > 1 ? queues[lane] : null;
+}
+function drawConstructionQueue() {
+  const q = visibleConstructionQueue();
+  if (!q) return;
+  const head = q[0],
+    d = D[head.k];
+  const next = q
+    .slice(1)
+    .map((j) => buildName(j.k))
+    .join('  ›  ');
+  const status = head.left ? buildingJobHint(head, true, 1) : '待放置';
+  const title = (d.tab ? '防御' : '建造') + ' ' + q.length + '/' + BUILD_LIMIT;
+  const c = ctx,
+    x = 8,
+    y = vh - 33 - constructionInset();
+  c.save();
+  c.font = 'bold 12px system-ui,sans-serif';
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  const current = buildName(head.k) + ' ' + status;
+  const w = Math.min(vw - 68, 89 + c.measureText(current + '  ›  ' + next).width);
+  c.beginPath();
+  c.roundRect(x, y, w, 26, 5);
+  c.fillStyle = '#071922ed';
+  c.fill();
+  c.strokeStyle = '#72b7bc8a';
+  c.lineWidth = 1;
+  c.stroke();
+  c.fillStyle = '#f3c874';
+  c.fillText(title, x + 8, y + 13, 53);
+  const fw = Math.min(c.measureText(current).width, w * 0.36);
+  c.fillStyle = '#79ffcf';
+  c.fillText(current, x + 68, y + 13, fw);
+  c.fillStyle = '#ddebf3';
+  c.fillText('›  ' + next, x + 74 + fw, y + 13, Math.max(12, w - 81 - fw));
+  c.fillStyle = '#6ff3c5';
+  c.fillRect(x + 5, y + 24, (w - 10) * (1 - head.left / d.time), 2);
+  c.restore();
+}
 function draw() {
   if (!vw || !run || !terrain) return;
+  if (mode === 'place' && plan && !pendingPlan()) clearMode();
   const c = ctx,
     z = cam.z,
     halfX = vw / (2 * z),
@@ -1408,20 +1529,13 @@ function draw() {
         c.fillRect(xx, yy - 4, 1, 9);
       }
     }
-  if (plan) {
-    const d = D[plan.k];
-    for (let a of run.a)
-      if (a.s === 0 && D[a.k].b && a.k !== 'oil') {
-        const r = d.water ? run.world.dockReach : a.k === 'hq' ? 620 : 455;
-        circle(a.x, groundY(a), r, '#53e6990b', '#afefd483', r / 2);
-      }
-  }
+  if (plan) drawBuildGrid(near);
   if (lastFog !== run.tickID || lastFog < 0) {
     visible = run.a.filter((a) => run.visible(a));
     lastFog = run.tickID;
   }
   let nearby = visible.filter((a) => near(a, 190));
-  prepareModels(nearby);
+  prepareModels(plan && plan.s === 0 ? nearby.concat(plan) : nearby);
   drawRanges(ctx);
   drawOrders();
   let ships = nearby.filter((a) => D[a.k].water && !D[a.k].b);
@@ -1461,12 +1575,13 @@ function draw() {
       bad = run.checkSite(0, plan.k, plan),
       d = D[plan.k],
       color = bad ? '#ff5734' : '#69ffb3';
+    if (!bad) drawAlignment(plan);
     c.lineWidth = 2.6 / z;
-    diamond(x, y, d.size * 1.11, color + '69', color);
-    c.globalAlpha = 0.74;
-    sprite(art[plan.k + '0'], x, y);
+    diamond(x, y, d.size, color + '69', color);
+    c.globalAlpha = 0.77;
+    if (!drawModel(modelTiles.get(plan), x, y, 1)) sprite(art[plan.k + '0'], x, y);
     c.globalAlpha = 1;
-    label(x, y, bad || '点此建造', color, 14);
+    label(x, y + d.size / 4 + 14 / z, bad || '点此建造', color, 14);
   }
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   let healing;
@@ -1480,6 +1595,7 @@ function draw() {
   } else unitMarks = [];
   drawIncome(healing?.bodies);
   if (healing) drawHealing(healing);
+  drawConstructionQueue();
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';

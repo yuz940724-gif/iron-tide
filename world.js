@@ -1,4 +1,5 @@
 'use strict';
+const PIER_RADIUS = 435;
 const CELL = 40,
   NX = W / CELL,
   NY = H / CELL,
@@ -7,7 +8,8 @@ const ix = (x, y) => clamp(Math.floor(x / CELL), 0, NX - 1) + NX * clamp(Math.fl
 const center = (i) => ({ x: (i % NX) * CELL + CELL * 0.5, y: Math.floor(i / NX) * CELL + CELL * 0.5 });
 // Grades sample the ground mesh in world space before camera projection.
 // A..M and a..h are passable grades, # and ~ denote rock faces and ravines.
-const ROCK = 100,
+const WATER = 101,
+  ROCK = 100,
   RAVINE = -100;
 function reliefCode(map, i) {
   const code = map.relief?.[Math.floor(i / NX)]?.charCodeAt(i % NX);
@@ -59,18 +61,17 @@ class World {
     return center(this.nearest(1, point));
   }
   waterSite(v, r) {
-    if (!this.naval || !this.map.piers.some((p) => between(p, v) < 435 ** 2)) return false;
-    for (let j = -r; j <= r; j += 20) {
-      const dy = r - Math.abs(j);
-      if (!this.mask[1][ix(v.x + j, v.y + dy)] || !this.mask[1][ix(v.x + j, v.y - dy)]) return false;
-    }
-    return true;
+    return (
+      this.naval &&
+      this.map.piers.some((p) => between(p, v) < PIER_RADIUS ** 2) &&
+      !this.foundation(v.x, v.y, r, true)
+    );
   }
   steep(i) {
     return Math.abs(this.height[i]) === ROCK;
   }
   // Test the entire diamond so long walls cannot straddle a narrow crevasse.
-  foundation(x, y, r) {
+  foundation(x, y, r, sea = false) {
     for (
       let row = Math.max(0, Math.floor((y - r) / CELL));
       row <= Math.min(NY - 1, Math.floor((y + r) / CELL));
@@ -84,6 +85,7 @@ class World {
       ) {
         const i = row * NX + col;
         if (this.steep(i)) return this.height[i];
+        if (this.map.atlas && !!this.mask[1][i] !== sea) return WATER;
       }
     }
     return 0;
@@ -97,16 +99,17 @@ class World {
     return rise > 0 ? 1 - Math.min(rise / 8, 1) * (D[a.k].inf ? 0.13 : 0.24) : 1;
   }
   refresh(army) {
+    this.buildRevision = (this.buildRevision || 0) + 1;
     this.paths.clear();
     this.blocks.fill(0);
     for (let a of army)
       if (D[a.k].b && a.hp > 0) {
-        const r = D[a.k].size + 48;
+        const r = foundationRadius(a.k) + 24;
         for (let i = Math.floor((a.x - r) / CELL); i <= Math.floor((a.x + r) / CELL); i++)
           for (let j = Math.floor((a.y - r) / CELL); j <= Math.floor((a.y + r) / CELL); j++) {
             if (i < 0 || i >= NX || j < 0 || j >= NY) continue;
             const p = center(i + j * NX);
-            if (inDiamond(p.x, p.y, a, r - 24)) this.blocks[i + j * NX] = 1;
+            if (gridDistance(a, p) < r) this.blocks[i + j * NX] = 1;
           }
       }
     // Only terrain and buildings impede movement. Test walls and corners

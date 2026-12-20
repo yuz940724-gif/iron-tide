@@ -2454,3 +2454,10 @@ header span {
   #popup:has(#strategicMap) .mapLegend {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
   #toggleRoutes {width:100%;padding:0 1px;font-size:11px}
 }
+
+.card.starter, .quickCards button.starter {
+  border-color: #ffcc68;
+  background: linear-gradient(#5a4a29, #212d31);
+  box-shadow: inset 0 0 0 1px #e1af4c91;
+}
+.card.starter span { color: #ffe1a0; }

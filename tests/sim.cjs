@@ -233,7 +233,12 @@ for (let map = 0; map < terrain.length; map++) {
     assert.equal(p.money, start);
     assert.ok(game.enqueue(0, 'power'));
     const site = game.suggest(0, 'power');
-    assert.equal(game.enqueue(0, 'power'), false);
+    const head = queue(game, 'power')[0];
+    assert.equal(game.enqueue(0, 'power'), true);
+    assert.equal(queue(game, 'power').length, 2);
+    assert.equal(p.money, start - 2 * head.cost);
+    assert.ok(game.cancel(0, D.power.tab, 'power'));
+    assert.equal(queue(game, 'power')[0], head);
     assert.equal(game.place(0, 'power', site), false, 'instant build');
     advance(game, 2);
     assert.ok(queue(game, 'power')[0].left > 0);

@@ -223,6 +223,9 @@ function resize() {
   bounded();
   lastFog = lastMini = -100;
 }
+function constructionInset() {
+  return !mode && squadKeys.some((n) => groups[n]) ? 40 : 0;
+}
 function markObstacles(blocked) {
   const rect = { x: vw - 42, y: vh - 80, w: 42, h: 80 };
   blocked.push(rect, { x: vw - 58, y: 0, w: 58, h: 78 });

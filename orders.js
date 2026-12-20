@@ -217,7 +217,7 @@ function openPlan(k) {
   }
   toastUntil = 0;
   mode = 'place';
-  plan = { ...pos, k };
+  plan = { ...pos, k, s: 0 };
   hudKey = '';
   if (
     k === 'dock' ||
@@ -230,8 +230,30 @@ function openPlan(k) {
 function selectedAirfield() {
   return picked().find((a) => a.s === 0 && a.k === 'airfield')?.id;
 }
+function suggestPower(p) {
+  return !!p.owned.hq && (!p.owned.power || !statPower(p)) && !p.queues[0].some((j) => j.k === 'power');
+}
+function buildingJobHint(job, head, count) {
+  if (!job) return '';
+  const n = count > 1 ? ' ×' + count : '';
+  if (!head) return '排队' + n;
+  if (!job.left) return '点此放置' + n;
+  const wait = run.prerequisite(0, job.k);
+  return wait
+    ? '等' + buildName(needs(run.p[0].c, job.k, run.world.naval).find((k) => !run.p[0].owned[k]) || 'power')
+    : Math.ceil(job.left) + 's' + n;
+}
+function constructionHint(p) {
+  const ready = p.queues.slice(0, 2).find((q) => q[0]?.left === 0)?.[0];
+  if (ready)
+    return '放置' + buildName(ready.k) + (p.queues[D[ready.k].tab].length > 1 ? ' · 下一项将开工' : '');
+  if (suggestPower(p)) return p.owned.power ? '缺电 · 补建发电站' : '先建发电站';
+  const job = p.queues[0][0];
+  if (job) return buildName(job.k) + ' ' + Math.ceil(job.left) + ' 秒';
+  return '';
+}
 function productionHint(k, fieldId) {
-  const req = run.prerequisite(0, k);
+  const req = run.orderRequirement(0, k);
   if (!req && D[k].air && !run.airfieldFor(0, fieldId)) return '机位已满';
   return req;
 }
@@ -241,22 +263,32 @@ function giveOrder(k, cancel = false) {
     d = D[k],
     q = p.queues[d.tab];
   if (cancel) {
-    if (run.cancel(0, d.tab, k, d.air ? selectedAirfield() : undefined) && plan?.k === k) clearMode();
+    run.cancel(0, d.tab, k, d.air ? selectedAirfield() : undefined);
+    if (plan && !pendingPlan()) clearMode();
     hud();
     return;
   }
-  if (mode === 'place') clearMode();
+  if (mode === 'place' && !d.b) clearMode();
   if (!d.b && repeatOrder > 1) {
     rapidOrder(k);
     hud();
     return;
   }
-  if (q[0]?.k === k && d.b) {
-    if (q[0].left === 0) openPlan(k);
-    else announce('还需 ' + Math.ceil(q[0].left) + ' 秒 · 长按可退款');
-  } else if (run.enqueue(0, k, picked().find((a) => a.s === 0 && a.k === d.from)?.id) && d.b)
-    announce(d.name + '开始建造');
+  if (d.b && q[0]?.k === k && q[0].left === 0) openPlan(k);
+  else if (run.enqueue(0, k, picked().find((a) => a.s === 0 && a.k === d.from)?.id) && d.b) {
+    const wait = run.prerequisite(0, k);
+    announce(
+      buildName(k) + (q.length > 1 ? ' · 排队第 ' + q.length + ' 项' : wait ? ' · 等待前置建筑' : '开始建造')
+    );
+  }
   hud();
+}
+function pendingPlan() {
+  const head = run.p[0].queues[D[plan.k].tab][0];
+  return head?.k === plan.k && head.left === 0;
+}
+function movePlan(loc) {
+  if (plan) Object.assign(plan, run.snapSite(0, loc));
 }
 function clearMode() {
   patrolPreview = bombPreview = null;
@@ -406,6 +438,11 @@ function battleOrder(a) {
       case 'deselect':
         choose([]);
         break;
+      case 'generator':
+        tab = 0;
+        buildingId = 0;
+        giveOrder('power');
+        break;
       case 'deploy':
         deploy();
         break;
@@ -443,7 +480,7 @@ function battleOrder(a) {
         }
         break;
       case 'refund':
-        if (plan) run.cancel(0, D[plan.k].tab, plan.k);
+        if (plan) run.cancel(0, D[plan.k].tab, plan.k, undefined, true);
         clearMode();
         break;
       case 'cancel':

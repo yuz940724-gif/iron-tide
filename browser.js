@@ -13,7 +13,7 @@ function drawWrench() {
   ctx.fill(repairTool);
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=14' : p);
+const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=15' : p);
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
@@ -34,7 +34,7 @@ async function modelBytes() {
     for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
     return data.buffer;
   }
-  const response = await fetch('art/models.bin?v=14');
+  const response = await fetch('art/models.bin?v=15');
   if (!response.ok) throw Error('模型文件 ' + response.status);
   return response.arrayBuffer();
 }
@@ -69,10 +69,18 @@ function portrait(k, s = 0) {
   drawSprite(g, m, dir, (c.width - w) / 2, (c.height - h) / 2, w, h);
   return (portraits[k + s] = c.toDataURL());
 }
+let orderBarHeight = 0;
+function constructionInset() {
+  return orderBarHeight || (!$('teamRail').hidden ? 46 : 0);
+}
 function resize() {
   if (!run) return;
   vw = stage.clientWidth;
   vh = stage.clientHeight;
+  orderBarHeight = Math.max(
+    0,
+    stage.getBoundingClientRect().bottom - $('commands').getBoundingClientRect().top
+  );
   ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(4200000 / (vw * vh)));
   stage.width = Math.round(vw * ratio);
   stage.height = Math.round(vh * ratio);

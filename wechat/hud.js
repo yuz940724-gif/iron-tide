@@ -266,13 +266,14 @@ function tabCard(k, x, y, w, h) {
     head = job && job === p.queues[d.tab][0];
   const req = army ? '' : productionHint(k, selectedAirfield());
   const ready = head && job.left === 0;
+  const starter = !army && k === 'power' && suggestPower(p);
   rect(
     x,
     y,
     w,
     h,
-    on ? '#144059' : ready ? '#244838' : req && !job ? '#101d27' : '#182d3c',
-    on ? teal : ready ? green : rim
+    on ? '#144059' : ready ? '#244838' : starter ? '#3e3923' : req && !job ? '#101d27' : '#182d3c',
+    on ? teal : ready ? green : starter ? gold : rim
   );
   const tall = h > 49;
   const name = army ? shortUnitName(k) + ' ×' + members.length : shortUnitName(k);
@@ -280,15 +281,17 @@ function tabCard(k, x, y, w, h) {
     ? members.length === 1
       ? unitState(members[0])
       : '选中同类'
-    : ready
-    ? '点击放置'
+    : job && d.b
+    ? buildingJobHint(job, head, jobs.length)
     : job
     ? (head ? Math.ceil(job.left) + 's' : '排队') + (jobs.length > 1 ? ' ×' + jobs.length : '')
     : req
     ? req === '机位已满'
       ? req
+      : req === '需要发电站'
+      ? '需发电站'
       : '待解锁'
-    : '$ ' + fmt(costs(p.c, k));
+    : (d.b && run.prerequisite(0, k) ? '可排 $' : '$ ') + fmt(costs(p.c, k));
   ui.globalAlpha = req && !job ? 0.55 : 1;
   if (tall) showIcon(k, x + 3, y + 1, w - 6, h - 28);
   ui.globalAlpha = 1;
@@ -388,7 +391,7 @@ function sidebar() {
     .forEach((k, i) => tabCard(k, x + (i % 2) * (cw + 3), ty + Math.floor(i / 2) * (ch + 3), cw, ch));
 }
 const modeTitles = {
-  place: '拖动绿色预览调整位置',
+  place: '绿格可建 · 拖动对齐，点预览确认',
   march: '点目标推进，沿途迎战',
   move: '强制移动，途中不开火',
   box: '拖动框选',
@@ -417,6 +420,7 @@ function ordersFor(list) {
   const ready = p.queues.slice(0, 2).find((q) => q[0]?.left === 0);
   if (list.some((v) => v.k === 'mcv' && ownUnit(v))) add('deploy', '展开基地', 'primary');
   if (ready) add('ready', '放置' + shortUnitName(ready[0].k), 'primary');
+  if (suggestPower(p)) add('generator', '建发电站', 'primary');
   if (a?.s === 0 && D[a.k].b) {
     if (producer(a)) add('rally', a.rally ? '改集结点' : '集结点', 'primary');
     if (a.k === 'airfield') add('hangar', '机位', 'on');
@@ -518,14 +522,15 @@ function battleScreen() {
     p = run.p[0],
     first = raid && !p.raids;
   const timer = raid && Math.ceil(raid.departure - run.time);
+  const construction = constructionHint(p);
   const hint =
-    modeTitles[mode] ||
+    (plan && p.out < p.use - D[plan.k].power ? '建造后将缺电，防御停机' : modeTitles[mode]) ||
     (commandPause
       ? '战术暂停 · 仍可下令'
       : !p.owned.hq
       ? '展开基地车'
-      : !p.owned.power
-      ? '建造发电站'
+      : construction
+      ? construction
       : !p.owned.refinery
       ? '建造精炼厂'
       : !p.owned.barracks
@@ -569,7 +574,9 @@ function toast() {
   const area = run && !sheet ? vw : sw - safeX - rightGap;
   const w = Math.min(area - 24, alertText.length * 14 + 28),
     x = safeX + (area - w) / 2;
-  const y = sheet ? sh - safeBottom - 33 : barH + vh - 39 - (squadKeys.some((n) => groups[n]) ? 40 : 0);
+  const y = sheet
+    ? sh - safeBottom - 33
+    : barH + vh - 39 - constructionInset() - (visibleConstructionQueue() ? 30 : 0);
   rect(x, y, w, 30, 'rgba(4,16,25,.93)', '#597478');
   words(alertText, x + w / 2, y + 16, 13, gold, 'center', w - 16, true);
 }
@@ -693,8 +700,8 @@ function showSheet() {
       break;
     case 'help':
       [
-        '点基地车展开，依次建电站、精炼厂和兵营。',
-        '轻点下单，完成后拖动预览再确认。长按生产卡退单或查资料。',
+        '展开基地车，点建发电站。可接着排精炼厂、兵营。',
+        '建造和防御各排 6 项。拖到绿色格子上确认后继续施工。长按卡片退款。',
         '拖地图，双指缩放。长按空地拖出选框，双击单位选同类。',
         '点兵营设集结点。点地面推进，点敌军集火。雷达可下令。',
         '指挥可编队、补员。战术暂停期间可下令。左右滑动切换命令。',

@@ -119,9 +119,31 @@ async function check(browser, width, height, full) {
     await buy('power', true);
     assert.equal((await state()).sheet, 'info');
     await press('back');
-    await prepare('power');
-    await prepare('refinery');
-    await prepare('barracks');
+    await shot('power');
+    await press('generator');
+    await buy('refinery');
+    await buy('barracks');
+    await buy('power');
+    assert.deepEqual(
+      (await state()).queue[0].map((j) => j.k),
+      ['power', 'refinery', 'barracks', 'power'],
+    );
+    await buy('power', true);
+    assert.deepEqual(
+      (await state()).queue[0].map((j) => j.k),
+      ['power', 'refinery', 'barracks'],
+    );
+    for (const kind of ['power', 'refinery', 'barracks']) {
+      const next = (await state()).queue[0][1];
+      await advance(kind);
+      await press('ready');
+      assert.equal((await state()).mode, 'place');
+      if (next) assert.equal((await state()).queue[0][1].left, next.left);
+      if (kind === 'power') await shot('grid');
+      await press('place');
+      assert((await state()).owned[kind], kind);
+    }
+    assert.equal((await state()).queue[0].length, 0);
     await shot('base');
     await press('tab2');
     await press('deck');
