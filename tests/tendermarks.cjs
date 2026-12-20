@@ -19,7 +19,7 @@ const input = process.argv[2] || 'IronTide.html';
     if (!input.includes('://')) await page.context().setOffline(true);
     await page.goto(input.includes('://') ? input : pathToFileURL(input).href, { timeout: 60000 });
     const result = await page.evaluate(async () => {
-      await start(null, { country: 0, enemy: 1, map: 0, diff: 0 });
+      await start(null, { country: 0, enemy: 1, map: 2, diff: 0 });
       paused = true;
       // Keep visual pulses in sync with simulation steps during synchronous draws.
       performance.now = () => run.time * 1000;
@@ -65,7 +65,7 @@ const input = process.argv[2] || 'IronTide.html';
           unitMarks.every((m) => x + 14 < m.x || x - 14 > m.x + m.w || y + 10 < m.y || y - 10 > m.y + m.h),
         );
       const x = 2625,
-        y = run.world.map.top[x] + run.world.map.bottom[x];
+        y = 5100;
       const tender = run.add('tender', 0, x, y),
         boat = run.add('boat', 0, x + 114, y);
       boat.hp -= 9;

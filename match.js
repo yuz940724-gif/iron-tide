@@ -61,10 +61,14 @@ class Match {
         })),
       ];
       this.lastHit = -20;
-      for (let s = 0; s < this.p.length; s++) this.add('mcv', s, SX[s], SY[s]);
+      for (let s = 0; s < this.p.length; s++) {
+        const start = this.world.start(s);
+        this.add('mcv', s, start.x, start.y);
+      }
       for (const b of field.oils) this.add('oil', NEUTRAL, b.x, b.y);
     }
     for (const p of this.p) p.oilIncome ??= 0;
+    if (map.atlas) this.battlefield = map.atlas;
     this.mapWidth = W;
     this.opt = { ...opt, enemies, enemy: enemies[0] };
     if (save) this.reconcileAirfields();
@@ -109,7 +113,7 @@ class Match {
     return this.ais[1];
   }
   data() {
-    const { world, trees, notify, ...data } = this;
+    const { world, trees, notify, travel, ...data } = this;
     return data;
   }
   add(k, s, x, y) {
@@ -176,6 +180,8 @@ class Match {
   }
   sight(u) {
     if (isParked(u)) return 90;
+    // Every commander can see the whole home seam before placing the refinery.
+    if (this.battlefield && (u.k === 'hq' || u.k === 'mcv')) return 940;
     return u.k === 'radar' && !statPower(this.p[u.s]) ? 270 : D[u.k].sight;
   }
   moveAway(a) {
@@ -223,7 +229,10 @@ class Match {
       r = d.size * 0.92;
     if (v.x < r || v.x > W - r || v.y < r + 20 || v.y > H - r) return '超出可用地图';
     const coast = landInfo(this.world.map, v.x, v.y);
-    if (d.water) {
+    if (d.water && this.world.map.atlas) {
+      if (!this.world.naval) return '内陆战场没有航道';
+      if (!coast.wet || !this.world.waterSite(v, r)) return '请选择港湾内的深水区';
+    } else if (d.water) {
       if (!coast.wet || coast.bridge || this.world.map.bridges.some((b) => Math.abs(b.x - v.x) < b.w * 0.5 + r))
         return '船坞需要远离桥梁的水面';
       const m = this.world.map,
@@ -232,6 +241,8 @@ class Match {
       if (depth < 75 || depth > 240) return '请放在靠岸的水面';
       if (southBank(s) ? v.y < m.top[X] + m.bottom[X] : v.y > m.top[X] + m.bottom[X]) return '请选择己方海岸';
     } else {
+      const slope = this.world.foundation(v.x, v.y, r);
+      if (slope) return slope === ROCK ? '山崖无法建造，请选平地' : '沟壑无法建造，请选平地';
       for (let [x, y] of [
         [0, 0],
         [r, 0],
@@ -247,13 +258,17 @@ class Match {
       let z = D[b.k];
       if (!z.b || b.hp <= 0) continue;
       if (inDiamond(b.x, b.y, v, d.size + z.size + 40)) return '和已有建筑太近';
-      if (b.s === s && b.k !== 'oil' && dist(b, v) < (d.water ? DOCK_REACH : b.k === 'hq' ? 620 : 455))
+      if (
+        b.s === s &&
+        b.k !== 'oil' &&
+        dist(b, v) < (d.water ? this.world.dockReach : b.k === 'hq' ? 620 : 455)
+      )
         near = true;
     }
     return near ? '' : '请靠近己方基地建造';
   }
   suggest(s, k, focus) {
-    let anchor = this.own(s, 'hq')[0] || { x: SX[s], y: SY[s] },
+    let anchor = this.own(s, 'hq')[0] || this.world.start(s),
       m = this.world.map;
     let offsets = {
       power: [-200, -185],
@@ -269,11 +284,25 @@ class Match {
       missile: [-101, 426],
     };
     let delta = offsets[k] || [185, 144];
-    let x = anchor.x + delta[0] * eastward(s),
-      y = anchor.y + delta[1] * (southBank(s) ? 1 : -1);
+    let x = anchor.x + delta[0] * (anchor.x < W / 2 ? 1 : -1),
+      y = anchor.y + delta[1] * (anchor.y > H / 2 ? 1 : -1);
     if (focus && dist(anchor, focus) > 630 && k !== 'dock') {
       x = focus.x;
       y = focus.y;
+    }
+    if (k === 'dock' && m.atlas) {
+      const piers = m.piers.slice().sort((a, b) => between(a, anchor) - between(b, anchor));
+      for (const pier of piers) {
+        for (let i = 0; i < 185; i++) {
+          const r = Math.sqrt(i) * 32;
+          const v = {
+            x: Math.round(pier.x + r * Math.sin(i * 2.4)),
+            y: Math.round(pier.y + r * Math.cos(i * 2.4)),
+          };
+          if (!this.checkSite(s, k, v)) return v;
+        }
+      }
+      return null;
     }
     if (k === 'dock') {
       for (let i = 0; i < 125; i++) {
@@ -298,7 +327,8 @@ class Match {
     if (d.exclusive !== undefined && d.exclusive !== p.c) return '其他国家专属';
     if (!p.owned.hq && d.b) return '请先展开基地车';
     if (k === 'missile' && p.owned.missile) return '限建一座';
-    let req = needs(p.c, k).find((n) => !p.owned[n]);
+    if (d.water && !this.world.naval) return '内陆战场没有航道';
+    let req = needs(p.c, k, this.world.naval).find((n) => !p.owned[n]);
     return req ? '需要' + D[req].name : '';
   }
   forceCounts(s) {
@@ -464,8 +494,12 @@ class Match {
     }
     const t = from.k === 'dock' ? 1 : from.k === 'airfield' ? 2 : 0;
     const { wet, bridge } = landInfo(this.world.map, point.x, point.y);
+    if (t === 0 && this.world.steep(ix(point.x, point.y))) {
+      this.msg(0, '山崖或沟壑无法集结，请选山口或平地', 'error');
+      return false;
+    }
     if ((t === 1 && !wet) || (t === 0 && wet && !bridge)) {
-      this.msg(0, t === 1 ? '舰船只能在水面集结' : '陆军请在陆地或桥面集结', 'error');
+      this.msg(0, t === 1 ? '舰船只能在水面集结' : '陆军请在可通行的地面集结', 'error');
       return false;
     }
     // A tap near the shoreline can fall on the other side of a pathfinding cell.
@@ -502,8 +536,8 @@ class Match {
   spawn(s, k, from) {
     if (D[k].air && (!from || !this.airfieldFor(s, from.id))) return null;
     let t = plane(k),
-      sign = eastward(s),
-      vertical = southBank(s) ? 1 : -1,
+      sign = this.world.start(s).x < W / 2 ? 1 : -1,
+      vertical = this.world.start(s).y > H / 2 ? 1 : -1,
       r = D[from.k].size;
     let dest = { x: from.x + sign * r * 0.58, y: from.y + vertical * r * 0.68 };
     if (t === 1) dest = { x: from.x + sign * r * 1.24, y: from.y - vertical * 46 };
@@ -1210,6 +1244,7 @@ class Match {
       const lag = dist(a, a.order) - expected;
       if (expected > 0) speed = Math.min(speed, Math.max(slot.pace * 0.44, slot.pace + lag * 0.9));
     }
+    if (type === 0) speed *= w.climb(a, v, len);
     let step = Math.min(speed * dt, len);
     const x = a.x + Math.cos(angle) * step,
       y = a.y + Math.sin(angle) * step;
@@ -1220,10 +1255,13 @@ class Match {
       delete a.goal;
       return false;
     }
+    const prevX = a.x,
+      prevY = a.y;
     a.dir = angle;
     a.x = x;
     a.y = y;
     a.moving = true;
+    if (type === 0) this.travel?.(a, prevX, prevY);
     if (len <= step + 0.01) {
       a.route.shift();
       if (!a.route.length) {
@@ -1310,10 +1348,13 @@ class Match {
         const distance = dist(a, b);
         const step = D.engineer.speed * dt;
         if (distance > D.oil.r * 0.5 + step) {
+          const prevX = a.x,
+            prevY = a.y;
           a.dir = Math.atan2(b.y - a.y, b.x - a.x);
           a.x += Math.cos(a.dir) * step;
           a.y += Math.sin(a.dir) * step;
           a.moving = true;
+          this.travel?.(a, prevX, prevY);
           return;
         }
         const previous = b.s;
@@ -1483,6 +1524,17 @@ class Match {
       a.route = [];
       delete a.goal;
     }
+  }
+  clearShot(a, b) {
+    return (
+      !this.battlefield ||
+      isFlying(a) ||
+      isFlying(b) ||
+      D[a.k].water ||
+      a.k === 'siege' ||
+      a.k === 'volley' ||
+      this.world.line(0, a, b, true)
+    );
   }
   canFire(a, b) {
     let d = D[a.k];
@@ -1660,7 +1712,7 @@ class Match {
         range = this.reach(a, e),
         sq = between(a, e);
       const radius = D[a.k].inf ? Math.max(range, this.sight(a) + d.r) : range + 145;
-      if (sq > radius ** 2) continue;
+      if (sq > radius ** 2 || !this.clearShot(a, e)) continue;
       const distance = Math.sqrt(sq);
       const outside = distance > range;
       if (outside && !this.intercept(a, e, range, distance)) continue;
@@ -1746,7 +1798,7 @@ class Match {
           target = this.acquire(a);
         else if (a.victim) {
           const previous = this.alive(a.victim);
-          if (previous && this.canFire(a, previous)) target = previous;
+          if (previous && this.canFire(a, previous) && this.clearShot(a, previous)) target = previous;
         }
       }
       if (target) {
@@ -1756,6 +1808,11 @@ class Match {
         if (slot) {
           o.x = clamp(target.x + slot.dx, 25, W - 25);
           o.y = clamp(target.y + slot.dy, 25, H - 25);
+        }
+        if (distance <= range && !this.clearShot(a, target)) {
+          a.victim = 0;
+          if (o?.kind === 'attack' && !d.b) this.walk(a, target, dt);
+          return;
         }
         if (distance <= range) {
           a.dir = Math.atan2(target.y - a.y, target.x - a.x);
@@ -1823,6 +1880,7 @@ class Match {
   }
   formationBridge(origin, target) {
     const map = this.world.map;
+    if (!map.bridges.length) return null;
     const bank = (p) => {
       const i = clamp(Math.round(p.x), 0, W - 1);
       return p.y < 2 * map.top[i] ? -1 : p.y > 2 * map.bottom[i] ? 1 : 0;
@@ -1994,7 +2052,7 @@ class Match {
         (p.owned.tank || p.owned.heavy) &&
         p.money >= costs(c, 'repairvan') + costs(c, 'tank') &&
         army.filter((a) => isVehicle(a) && D[a.k].damage && dist(a, hq) < 1250).length >= 3;
-      let support = D[n.special].tab === 4 ? n.special : 'heli';
+      let support = D[n.special].tab === 4 && (this.world.naval || !D[n.special].water) ? n.special : 'heli';
       // Keep berths for bombers while the US research lab is under construction.
       if (c === 1 && !p.owned.lab) support = (p.owned.heli || 0) + (p.owned.fighter || 0) < 2 ? 'heli' : 'boat';
       if (c === 3 && p.owned.ship >= 2 && !(p.owned.frigate >= 2)) support = 'frigate';
@@ -2115,8 +2173,9 @@ class Match {
     if (fleet.length) {
       const v = this.world.map;
       const x = Math.round(raid.x);
-      const shore = raid.y > v.top[x] + v.bottom[x] ? v.bottom[x] * 2 - 60 : v.top[x] * 2 + 60;
-      const point = { x: raid.x, y: shore };
+      const point = v.atlas
+        ? this.world.harbor(this.own(target, 'dock')[0] || raid)
+        : { x: raid.x, y: raid.y > v.top[x] + v.bottom[x] ? v.bottom[x] * 2 - 60 : v.top[x] * 2 + 60 };
       if (fleet.includes(tender)) this.command(fleet, point, 'march');
       else for (const a of fleet) this.command([a], point, 'march');
     }

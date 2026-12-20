@@ -43,6 +43,7 @@ async function check(browser, width, height, nation) {
     await page.goto(offline ? pathToFileURL(input).href : input, { timeout: 60000 });
     await action('nation' + nation);
     await action('size2');
+    await action('prev'); // Snow coast, with open water south of the offshore reef.
     await action('start');
     await page.waitForFunction('run && !loading', undefined, { timeout: 60000 });
     await action('deploy');
@@ -94,15 +95,15 @@ async function check(browser, width, height, nation) {
     await page.evaluate(() => {
       for (let i = 0; i < (D.tender.time + D.frigate.time + D.boat.time + 2) / STEP; i++) run.tick();
       for (const [k, x, y] of [
-        ['tender', 1980, 4510],
-        ['frigate', 2190, 4610],
-        ['boat', 2860, 4610],
+        ['tender', 1980, 4820],
+        ['frigate', 2190, 4920],
+        ['boat', 2860, 4920],
       ])
         run.command(run.own(0, k), { x, y }, 'move');
       for (let i = 0; i < 20 / STEP; i++) run.tick();
       choose([]);
       cam.z = 1.5;
-      panTo({ x: 2085, y: 4490 });
+      panTo({ x: 2085, y: 4800 });
       hud();
       draw();
     });
@@ -122,7 +123,7 @@ async function check(browser, width, height, nation) {
     await press('#roster [data-unit=frigate]');
     const [x, y] = await page.evaluate(() => {
       cam.z = 1;
-      panTo({ x: 2810, y: 4820 });
+      panTo({ x: 2810, y: 5130 });
       draw();
       const b = stage.getBoundingClientRect();
       return [b.left + vw / 2, b.top + vh / 2];
@@ -135,7 +136,7 @@ async function check(browser, width, height, nation) {
           f = run.own(0, 'frigate')[0];
         for (let i = 0; i < 9 / STEP; i++) run.tick();
         return (
-          dist(f, { x: 2810, y: 4820 }) < 20 &&
+          dist(f, { x: 2810, y: 5130 }) < 20 &&
           t.x < f.x &&
           t.order?.id === f.id &&
           dist(t, f) <= D.tender.healRange
@@ -151,7 +152,7 @@ async function check(browser, width, height, nation) {
         before = (f.hp = Math.floor(f.max * 0.55));
       for (let i = 0; i < 2 / STEP && f.hp === before; i++) run.tick();
       cam.z = Math.min(1.9, vw / 490, vh / 255);
-      panTo({ x: vw > 900 ? 2675 : 2720, y: 4730 });
+      panTo({ x: vw > 900 ? 2675 : 2720, y: 5040 });
       const text = [],
         fill = ctx.fillText;
       ctx.fillText = function (str, ...args) {
@@ -182,7 +183,7 @@ async function check(browser, width, height, nation) {
           hp = f.hp;
         for (let i = 0; i < 2 / STEP; i++) run.tick();
         if (!t.hold || t.order || f.hp <= hp) return false;
-        run.command([f], { x: 3250, y: 4820 }, 'move');
+        run.command([f], { x: 3250, y: 5130 }, 'move');
         for (let i = 0; i < 6 / STEP; i++) run.tick();
         return dist(t, where) < 1 && dist(t, f) > D.tender.healRange && !t.patient && f.hp < f.max;
       }),

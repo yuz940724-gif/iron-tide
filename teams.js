@@ -152,8 +152,11 @@ function retreat() {
   if (navy.length) {
     const berth = run.own(0, 'dock')[0];
     const x = Math.round(berth?.x || home?.x || SX[0]);
-    const y = run.world.map.top[x] + run.world.map.bottom[x];
-    recalled += run.command(navy, { x, y }, 'move');
+    const map = run.world.map;
+    const dest = map.atlas
+      ? run.world.harbor(berth || home || map.piers[0])
+      : { x, y: map.top[x] + map.bottom[x] };
+    recalled += run.command(navy, dest, 'move');
   }
   recalled += run.command(
     list.filter((a) => D[a.k].air),

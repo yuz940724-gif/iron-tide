@@ -6,7 +6,8 @@ const fs = require('node:fs'),
   path = require('node:path');
 const assert = require('node:assert/strict');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const maps = JSON.parse(read('art/land/manifest.json'));
+const atlas = process.argv.includes('--atlas');
+const maps = JSON.parse(read(atlas ? 'art/land/atlas.json' : 'art/land/manifest.json'));
 const { Match, STEP, CAMPAIGN, dist } = vm.runInThisContext(
   '(() => {\n' +
     ['rules.js', 'world.js', 'match.js'].map(read).join('\n') +
@@ -61,7 +62,9 @@ function play(map, diff, country, slots) {
     }
     if (type === 'dead' && a.s === 0) losses++;
   };
-  for (let i = 0; i < (plan.first + plan.gap + 26) / STEP && m.result === -1; i++) {
+  // In the fjords, a third country can destroy an inbound wave at the pass.
+  // Continue to the next contact in those games, retaining every defense check.
+  for (let i = 0; i < (plan.first + plan.gap + (atlas && !hits ? 260 : 26)) / STEP && m.result === -1; i++) {
     const t = i * STEP;
     if (t === 6) assert(m.deploy(hq));
     if (orders.has(t)) assert(m.enqueue(0, orders.get(t)));

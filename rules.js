@@ -19,7 +19,32 @@ const clock = (n) =>
   String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 const factions = ['中国', '美国', '德国', '英国'],
   diffNames = ['新兵', '标准', '精锐'],
-  maps = ['松岭海峡', '赤岩峡湾', '雪线港口'];
+  maps = ['松岭回廊', '赤岩盐原', '雪岬双港'];
+const classicNames = ['松岭海峡', '赤岩峡湾', '雪线港口'];
+const fieldStarts = [
+  [
+    [212, 1072],
+    [1027, 174],
+    [144, 576],
+    [1024, 1031],
+  ],
+  [
+    [204, 1079],
+    [1021, 147],
+    [157, 98],
+    [1047, 1107],
+  ],
+  [
+    [152, 956],
+    [983, 191],
+    [675, 1112],
+    [971, 751],
+  ],
+];
+const briefings = ['绕山争夺南北矿道', '西沟迂回，盐滩会战', '双港海战，雪岭夹击'];
+const fieldTitle = (run) => (run.battlefield ? maps : classicNames)[run.opt.map];
+const assetIndex = (map, saved) => map + (saved?.match && !saved.match.battlefield ? 0 : 3);
+const inland = (id) => id === 0 || id === 1;
 
 const tabs = ['建造', '防御', '步兵', '战车', '海空', '部队'];
 // Game seconds, including travel time only after departure. Attack budgets
@@ -126,7 +151,7 @@ building(
   12,
   -40,
   'factory',
-  '在己方近岸水面建造，可生产巡逻艇、护卫舰和维修船。舰船可从桥下通过。',
+  '在己方近岸水面建造，可生产巡逻艇、护卫舰和维修船。在海湾部署舰队。',
   { water: true }
 );
 building(
@@ -517,7 +542,7 @@ unit(
   52,
   0.85,
   345,
-  '越过河道猎杀战车与落单舰艇。点「返航」回机场维修，移动或攻击可再次起飞。',
+  '越过地形猎杀战车与落单舰艇。点「返航」回机场维修，移动或攻击可再次起飞。',
   { air: true, sight: 670, splash: 38 }
 );
 unit(
@@ -585,7 +610,7 @@ unit(
   78,
   2.4,
   530,
-  '中型军舰。舰炮封锁桥头，舰载防空导弹掩护沿岸和船队。',
+  '中型军舰。舰炮封锁港口，舰载防空导弹掩护沿岸和船队。',
   { water: true, aa: 1, airRange: 575, airDamage: 86, splash: 45, sight: 680 }
 );
 // Nominal ranges are measured to the target's hull in ground coordinates.
@@ -670,16 +695,18 @@ const branches = [
   { siege: 'barracks' },
   { radar: 'dock', frigate: '' },
 ];
-function needs(c, k) {
+// On inland maps the British radar branch comes from the refinery.
+function needs(c, k, naval = true) {
   const d = D[k],
     n = nations[c],
-    dep = n.early === k ? n.requires : branches[c][k] ?? d.need;
+    dep =
+      !naval && c === 3 && k === 'radar' ? 'refinery' : n.early === k ? n.requires : branches[c][k] ?? d.need;
   return [d.from, dep].filter(Boolean);
 }
-function routeTo(c, k) {
+function routeTo(c, k, naval = true) {
   const order = new Set();
   const visit = (id) => {
-    for (let n of needs(c, id)) visit(n);
+    for (let n of needs(c, id, naval)) visit(n);
     order.add(id);
   };
   visit(k);
@@ -730,6 +757,7 @@ function inDiamond(x, y, b, size = D[b.k].size) {
 // collision aligned while retaining the original phone-sized texture atlas.
 const terrainCache = new WeakMap();
 function expandTerrain(map) {
+  if (map.atlas) return map;
   if (map.top.length === W) return map;
   if (terrainCache.has(map)) return terrainCache.get(map);
   const scale = W / map.top.length;
@@ -749,6 +777,11 @@ function expandTerrain(map) {
   return expanded;
 }
 function landInfo(map, x, y) {
+  if (map.atlas)
+    return {
+      wet: map.relief[clamp(Math.floor(y / CELL), 0, NY - 1)][clamp(Math.floor(x / CELL), 0, NX - 1)] === '=',
+      bridge: false,
+    };
   const X = clamp(Math.round(x), 0, W - 1),
     Y = y * 0.5;
   return {

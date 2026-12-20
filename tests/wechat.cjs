@@ -106,7 +106,7 @@ async function check(browser, width, height, full) {
       'scenery',
       'buildings',
       'fleet',
-      'map' + (full ? 1 : 0),
+      'map' + (full ? 4 : 3),
     ]);
     assert.deepEqual(s.selected, ['mcv']);
     assert.equal(s.opt.country, 1);
@@ -223,7 +223,11 @@ async function check(browser, width, height, full) {
     await press(aircraft[1].id);
     await press('patrol');
     await press('radar');
-    await advance(38);
+    // The flight to the salt pan now starts farther from the map center.
+    for (let n = 0; n < 12; n++) {
+      await advance(4);
+      if ((await state()).army.some((a) => a.k === 'jet' && a.flight === 'ready')) break;
+    }
     const air = (await state()).army;
     assert(air.some((t) => t.k === 'jet' && t.flight === 'ready'));
     assert(air.some((t) => t.k === 'fighter' && t.flight === 'patrol'));

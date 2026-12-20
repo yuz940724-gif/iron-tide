@@ -66,6 +66,15 @@
     if (name !== './manifest.js') throw Error(name);
     return window.module.exports;
   };
+  // Keep the preview tiles in sync with the packaged collision map.
+  class PreviewImage extends Image {
+    set src(url) {
+      super.src = url + '?v=12';
+    }
+    get src() {
+      return super.src;
+    }
+  }
   window.wx = {
     getWindowInfo,
     createCanvas() {
@@ -73,7 +82,7 @@
       first = false;
       return screen;
     },
-    createImage: () => new Image(),
+    createImage: () => new PreviewImage(),
     createWebAudioContext: () => new (window.AudioContext || window.webkitAudioContext)(),
     getStorageSync: (key) => localStorage.getItem('wx-preview-' + key),
     setStorageSync: (key, value) => localStorage.setItem('wx-preview-' + key, value),

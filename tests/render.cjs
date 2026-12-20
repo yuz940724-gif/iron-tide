@@ -86,7 +86,15 @@ const target = process.argv[2] || 'http://127.0.0.1:8000/';
         draw();
         const [, , , , x, y, w, h] = regions[0];
         results['full terrain at far corner ' + map] =
-          terrain.id === map && aligned(regions[0]) && x + w >= W && y + h >= H / 2;
+          terrain.id === map + 3 && aligned(regions[0]) && x + w >= W && y + h >= H / 2;
+        results['new map has no river crossings ' + map] =
+          run.world.map.atlas === map + 1 && !run.world.map.bridges.length;
+        // Legacy saves still need the original shoreline and deck occlusion.
+        const opt = { country: 0, enemy: 1, diff: 1, map };
+        const old = new Match(opt, scenes[map]);
+        await start({ match: old.data() });
+        paused = true;
+        results['legacy art ' + map] = terrain.id === map;
         const { bridges, top, bottom } = run.world.map;
         const column = Math.round(bridges.at(-1).x);
         const ship = run.add('boat', 0, column, top[column] + bottom[column]);

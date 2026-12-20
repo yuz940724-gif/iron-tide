@@ -252,6 +252,14 @@ function usePoint(loc, u, force = false, onPreview = false) {
       goal = ore;
     }
   }
+  if (!goal && team.every((v) => plane(v.k) === 0)) {
+    const i = ix(loc.x, loc.y);
+    if (run.world.steep(i)) {
+      const label = run.world.height[i] === ROCK ? '陡崖' : run.opt.map === 2 ? '冰裂谷' : '深沟';
+      loc = center(run.world.nearest(0, loc));
+      announce(label + '无法通行 · 已改到附近的平地', null, 1.6);
+    }
+  }
   const accepted = run.command(team, goal || loc, order, goal);
   if (!accepted) {
     if (team.every((a) => a.flight === 'stranded')) announce('需要空闲机位 · 请增建机场');

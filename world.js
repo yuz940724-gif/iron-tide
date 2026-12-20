@@ -5,6 +5,18 @@ const CELL = 40,
   N = NX * NY;
 const ix = (x, y) => clamp(Math.floor(x / CELL), 0, NX - 1) + NX * clamp(Math.floor(y / CELL), 0, NY - 1);
 const center = (i) => ({ x: (i % NX) * CELL + CELL * 0.5, y: Math.floor(i / NX) * CELL + CELL * 0.5 });
+// The height codes refer to the visible surface, after terrain projection.
+// A..M and a..h are passable grades, # and ~ denote rock faces and ravines.
+const ROCK = 100,
+  RAVINE = -100;
+function reliefCode(map, i) {
+  const code = map.relief?.[Math.floor(i / NX)]?.charCodeAt(i % NX);
+  if (code === 35) return ROCK;
+  if (code === 126) return RAVINE;
+  if (code >= 65 && code <= 77) return code - 64;
+  if (code >= 97 && code <= 104) return 96 - code;
+  return 0;
+}
 const plane = (k) => (D[k].air ? 2 : D[k].water ? 1 : 0);
 // Each cached entry records one cell index. Keep the cache under 4 MiB
 // as the battlefield grows, including maps that outgrow 16-bit indices.
@@ -17,6 +29,7 @@ const dirs = [1, -1, NX, -NX, NX + 1, NX - 1, -NX + 1, -NX - 1];
 class World {
   constructor(map) {
     this.map = map;
+    this.height = new Int8Array(N);
     this.mask = [new Uint8Array(N), new Uint8Array(N)];
     this.paths = new Map();
     this.list = new RouteIndex(N);
@@ -24,11 +37,64 @@ class World {
     for (let i = 0; i < N; i++) {
       const p = center(i),
         v = landInfo(map, p.x, p.y);
-      this.mask[0][i] = !v.wet || v.bridge;
+      this.height[i] = v.wet ? 0 : reliefCode(map, i);
+      this.mask[0][i] = (!v.wet || v.bridge) && !this.steep(i);
       this.mask[1][i] = v.wet;
     }
     this.blocks = new Uint8Array(N);
     this.refresh([]);
+  }
+  start(side) {
+    return this.map.starts?.[side] || { x: SX[side], y: SY[side] };
+  }
+  get naval() {
+    return !this.map.atlas || this.map.piers.length > 0;
+  }
+  get dockReach() {
+    return this.map.atlas ? 2460 : DOCK_REACH;
+  }
+  // The new sea is connected around rocky islands. Reuse the actual navigation
+  // grid for building sites, fleet recall and coastal AI destinations.
+  harbor(point) {
+    return center(this.nearest(1, point));
+  }
+  waterSite(v, r) {
+    if (!this.naval || !this.map.piers.some((p) => between(p, v) < 435 ** 2)) return false;
+    for (let j = -r; j <= r; j += 20) {
+      const dy = r - Math.abs(j);
+      if (!this.mask[1][ix(v.x + j, v.y + dy)] || !this.mask[1][ix(v.x + j, v.y - dy)]) return false;
+    }
+    return true;
+  }
+  steep(i) {
+    return Math.abs(this.height[i]) === ROCK;
+  }
+  // Test the entire diamond so long walls cannot straddle a narrow crevasse.
+  foundation(x, y, r) {
+    for (
+      let row = Math.max(0, Math.floor((y - r) / CELL));
+      row <= Math.min(NY - 1, Math.floor((y + r) / CELL));
+      row++
+    ) {
+      const reach = r - Math.max(0, Math.abs((row + 0.5) * CELL - y) - CELL / 2);
+      for (
+        let col = Math.max(0, Math.floor((x - reach) / CELL));
+        col <= Math.min(NX - 1, Math.floor((x + reach) / CELL));
+        col++
+      ) {
+        const i = row * NX + col;
+        if (this.steep(i)) return this.height[i];
+      }
+    }
+    return 0;
+  }
+  // Look ahead along the actual segment. Flat roads and descents keep the
+  // unit's base speed. A rise affects heavy vehicles more than infantry.
+  climb(a, v, len) {
+    const k = Math.min(1, 55 / Math.max(len, 1));
+    const next = this.height[ix(a.x + (v.x - a.x) * k, a.y + (v.y - a.y) * k)];
+    const rise = next - this.height[ix(a.x, a.y)];
+    return rise > 0 ? 1 - Math.min(rise / 8, 1) * (D[a.k].inf ? 0.13 : 0.24) : 1;
   }
   refresh(army) {
     this.paths.clear();
@@ -94,7 +160,7 @@ class World {
     }
     return best >= 0 ? best : i;
   }
-  line(t, a, b) {
+  line(t, a, b, ridgeOnly = false) {
     if (t === 2) return true;
     const vx = b.x - a.x,
       vy = b.y - a.y,
@@ -116,7 +182,8 @@ class World {
         y += sy;
         my += dy;
       }
-      if (!this.free(t, x + y * NX)) return false;
+      const cell = x + y * NX;
+      if (ridgeOnly ? this.height[cell] === ROCK : !this.free(t, cell)) return false;
     }
     return true;
   }
@@ -187,6 +254,50 @@ function fieldData(map, index, slots = 2) {
   const random = roll(index + 9471),
     ores = [],
     decoration = [];
+  if (map.atlas) {
+    // Each marker denotes a field, not a single load. Split each home lode
+    // into two seams so more than one miner can work the same flat.
+    const seam = (p, count, q, gem) => {
+      for (let i = 0; i < count; i++) {
+        const rad = 31 * Math.sqrt(i),
+          angle = i * 2.4;
+        ores.push({
+          x: p.x + rad * Math.cos(angle),
+          y: p.y + rad * Math.sin(angle),
+          id: ores.length,
+          q,
+          gem,
+          seed: random(),
+        });
+      }
+    };
+    for (const p of map.ore.slice(0, slots)) seam(p, 18, 1270, false);
+    for (const p of map.gems) seam(p, 14, slots === 2 ? 1260 : 1050, true);
+    const oils = map.oil.map((o) => ({ ...o }));
+    for (let i = 0; i < 3300; i++) {
+      const X = random() * W,
+        Y = random() * H,
+        v = { x: X, y: Y },
+        c = ix(X, Y);
+      const tag = map.flora[Math.floor(c / NX)][c % NX];
+      if (
+        tag === '0' ||
+        oils.some((p) => between(p, v) < 154 ** 2) ||
+        map.starts.some((p) => between(p, v) < 620 ** 2) ||
+        ores.some((p) => between(p, v) < 85 ** 2)
+      )
+        continue;
+      const rock = tag === '1' || random() < 0.09;
+      if (rock && random() > 0.33) continue;
+      decoration.push({
+        ...v,
+        prop: rock ? 'rock' : 'tree' + index,
+        seed: random(),
+        scale: (rock ? 0.46 : 0.64) + random() * 0.47,
+      });
+    }
+    return { ores, decoration, oils };
+  }
   const point = (s, dx, dy) => ({
     x: SX[s] + dx * eastward(s),
     y: SY[s] + dy * (southBank(s) ? 1 : -1),
@@ -229,6 +340,7 @@ function fieldData(map, index, slots = 2) {
       if (
         map.roads?.[Math.floor((Y * roadH) / H)]?.[Math.floor((X * roadW) / W)] === '1' ||
         landInfo(map, X, Y).wet ||
+        Math.abs(reliefCode(map, ix(X, Y))) === ROCK ||
         map.bridges.some((b) => Math.abs(b.x - X) < b.w * 0.7 && Math.abs(Y - H / 2) < 1450) ||
         oils.some((b) => between(b, p) < 160 ** 2) ||
         ores.some((b) => between(b, p) < 89 ** 2) ||

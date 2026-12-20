@@ -1,5 +1,16 @@
 'use strict';
 // Common battle session, order handling and selection for both front ends.
+const seaAvailable = () => (run ? run.world.naval : !inland(opt.map));
+function doctrine(c) {
+  if (c !== 3 || seaAvailable()) return nations[c];
+  return {
+    ...nations[c],
+    doctrine: '纵深防御',
+    special: 'radar',
+    perks: '精炼厂后可建雷达，火控校准增强防御塔',
+    effect: '所有防御塔射程提高 24%',
+  };
+}
 const opt = storage.get('settings', { country: 0, diff: 1, map: 0 });
 if (![2, 3, 4].includes(opt.size)) opt.size = 4;
 const volume = {
@@ -156,8 +167,9 @@ function storeGame(show = false) {
   return ok;
 }
 function restoreBattle(opts, saved) {
-  run = new Match(opts, scenes[opts.map], saved?.match);
+  run = new Match(opts, scenes[assetIndex(opts.map, saved)], saved?.match);
   run.notify = eventFX;
+  startTracks(run);
   paused = false;
   group = saved?.group || [];
   sel = new Set(saved?.selected || [base().id]);
@@ -178,7 +190,11 @@ function restoreBattle(opts, saved) {
   quickReset();
   restoreTeams(saved);
   resize();
-  cam = saved?.cam || { x: SX[0], y: SY[0] - 35, z: clamp(Math.min(vw / 838, vh / 448), 0.82, 1.62) };
+  // Frame the pass above the vehicle while keeping the deploy tag above
+  // the bottom commands on short screens. Existing saves keep their camera.
+  const openingZoom = clamp(Math.min(vw / 1080, vh / 832), vw < 480 ? 0.64 : 0.56, 1.12);
+  const lead = Math.max(0, Math.min(vh * 0.11, vh / 2 - 117));
+  cam = saved?.cam || { x: base().x, y: base().y - (2 * lead) / openingZoom, z: openingZoom };
   if (saved?.cam) {
     const ratio = W / (saved.match.mapWidth || 4800);
     cam = { ...cam, x: cam.x * ratio, y: cam.y * ratio };
@@ -576,7 +592,7 @@ function openBuilding(a) {
 }
 function facilityOptions(a) {
   const c = run.p[0].c;
-  if (a.k === 'hq') return entries.filter((d) => d.b && d.tab >= 0);
+  if (a.k === 'hq') return entries.filter((d) => d.b && d.tab >= 0 && (run.world.naval || !d.water));
   if (a.k === 'power') return [D.power, D.refinery, D.barracks];
   if (a.k === 'refinery') return [D.miner, D.refinery, D.factory];
   if (D[a.k].damage) return [D.turret, D.flak, D.sam, D.missile];

@@ -35,9 +35,9 @@ let terrain = null,
   unitMarks = [],
   tagPos = null;
 async function loadArt(id) {
-  const metas = ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest'];
+  const metas = ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest', 'land/atlas'];
   if (!scenes) {
-    const [m, p, b, u] = await Promise.all(metas.map((s) => jsonFile('art/' + s + '.json')));
+    const [m, p, b, u, fields] = await Promise.all(metas.map((s) => jsonFile('art/' + s + '.json')));
     props = p;
     Object.assign(art, b, u);
     // Only the team paint differs between the two original sprite sheets.
@@ -60,14 +60,14 @@ async function loadArt(id) {
           bitmap(url).then(async (img) => {
             // Decode during loading so the first tap or new unit doesn't have
             // to synchronously decompress an entire atlas for pixel reads.
-            bank[f] = await prepareAtlas(img,path);
+            bank[f] = await prepareAtlas(img, path);
             delete cache[url];
           })
         );
       }
     }
     await Promise.all(loads);
-    scenes = m;
+    scenes = m.concat(fields);
   }
   if (terrain && terrain.id !== id) {
     delete cache['art/land/' + terrain.id + '.webp'];
@@ -349,7 +349,7 @@ function rallyFlag(g, x, y) {
 function minimap() {
   if (!run || !terrain) return;
   const { width: w, height: h } = radarCanvas;
-  mini.drawImage(thumbs[run.opt.map], 0, 0, w, h);
+  mini.drawImage(thumbs[terrain.id], 0, 0, w, h);
   mini.fillStyle = '#06111672';
   mini.fillRect(0, 0, w, h);
   // The outer range may exceed the phone's viewport, so keep it visible here.
@@ -855,7 +855,12 @@ function drawHealing({ gains, bodies }) {
       const below = y + hw * 0.65 + travel + 38;
       const edge = controls.w && below + 10 > controls.y ? controls.x : vw;
       positions.unshift([clamp(x, w + 2, edge - w - 2), below]);
-      positions.push([x, below - 14], [x, below - 23], [x - offset, below - 11], [x + offset, below - 11]);
+      // Prefer a second row at the same pad over hiding one of four
+      // simultaneous repairs behind another aircraft's name on narrow screens.
+      for (const dy of [0, 18, 39]) {
+        for (const dx of [0, 21, -21]) positions.push([clamp(x + dx, w + 2, edge - w - 2), below + dy]);
+      }
+      positions.push([x - offset, below - 11], [x + offset, below - 11]);
     }
     for (const [cx, cy] of positions) {
       const left = cx - w,
@@ -1319,19 +1324,21 @@ function draw() {
   );
   const margin = 3 / z;
   drawTerrain(x - margin, y - margin, 2 * (halfX + margin), 2 * (halfY + margin));
+  drawSurface(c, x, y, 2 * halfX, 2 * halfY);
+  groundTracks.get(run)?.draw(c, x, y, 2 * halfX, 2 * halfY);
   c.lineWidth = 1.4 / z;
-  for (let i = 0; i < 136; i++) {
+  const scene = run.world.map;
+  for (let i = 0; i < (scene.atlas ? (scene.piers.length ? 630 : 0) : 136); i++) {
     const X = (241 * i + 11 * t) % (W - 5),
       mx = run.world.map,
       at = Math.floor(X);
-    const dy = mx.bottom[at] - mx.top[at],
-      Y = mx.top[at] + dy * ((i * 0.618) % 1);
+    const Y = mx.atlas ? (i * 181.17) % (H / 2) : mx.top[at] + (mx.bottom[at] - mx.top[at]) * ((i * 0.618) % 1);
     if (
       X < x ||
       X > x + 2 * halfX ||
       Y < y ||
       Y > y + 2 * halfY ||
-      mx.bridges.some((b) => Math.abs(b.x - X) < b.w / 2 + 10)
+      (mx.atlas ? !run.world.mask[1][ix(X, Y * 2)] : mx.bridges.some((b) => Math.abs(b.x - X) < b.w / 2 + 10))
     )
       continue;
     c.fillStyle = '#d6f6ff3a';
@@ -1353,7 +1360,7 @@ function draw() {
     const d = D[plan.k];
     for (let a of run.a)
       if (a.s === 0 && D[a.k].b && a.k !== 'oil') {
-        const r = d.water ? DOCK_REACH : a.k === 'hq' ? 620 : 455;
+        const r = d.water ? run.world.dockReach : a.k === 'hq' ? 620 : 455;
         circle(a.x, a.y / 2, r, '#53e6990b', '#afefd483', r / 2);
       }
   }

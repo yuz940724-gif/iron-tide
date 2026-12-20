@@ -13,11 +13,16 @@ function drawWrench() {
   ctx.fill(repairTool);
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const landURL = (p) => (p.startsWith('art/land/') ? p + '?v=12' : p);
 const jsonFile = (p) =>
   window.PACK
     ? Promise.resolve(PACK[p])
     : fetch(
-        p === 'art/units/manifest.json' ? p + '?v=10' : p === 'art/structures/manifest.json' ? p + '?v=4' : p
+        p === 'art/units/manifest.json'
+          ? p + '?v=10'
+          : p === 'art/structures/manifest.json'
+          ? p + '?v=4'
+          : landURL(p)
       ).then((r) => {
         if (!r.ok) throw Error(p);
         return r.json();
@@ -31,7 +36,7 @@ function bitmap(p) {
         delete cache[p];
         rej(Error(p));
       };
-      img.src = window.PACK ? PACK[p] : p;
+      img.src = window.PACK ? PACK[p] : landURL(p);
     });
   return cache[p];
 }
@@ -82,8 +87,11 @@ function mapPin(point, kind, color, label = '') {
   );
 }
 function startPins(size) {
-  return SX.slice(0, size)
-    .map((x, s) => mapPin({ x, y: SY[s] }, 'basePin', teamColors[s], s ? String(s) : '我'))
+  return fieldStarts[opt.map]
+    .slice(0, size)
+    .map(([x, y], s) =>
+      mapPin({ x: (x * W) / 1254, y: (y * H) / 1254 }, 'basePin', teamColors[s], s ? String(s) : '我')
+    )
     .join('');
 }
 function updateCameraFrame() {

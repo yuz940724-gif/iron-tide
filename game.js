@@ -2,7 +2,7 @@
 const btn = (a, t, i = '', cl = '') =>
   '<button data-a="' + a + '" class="' + cl + '">' + (i ? icon(i) : '') + t + '</button>';
 const flagText = (c) => flag(c) + factions[c];
-const school = (c) => nations[c].doctrine + ' · ' + D[nations[c].special].name;
+const school = (c) => doctrine(c).doctrine + ' · ' + D[doctrine(c).special].name;
 function sounds(preview = false) {
   sfx.setVolume(volume.effects);
   music.setVolume(volume.music);
@@ -66,18 +66,18 @@ function lobby() {
     item.setAttribute('aria-pressed', String(i + 2 === opt.size));
   }
   $('matchSize').innerHTML = '玩家 1 <i>+</i> 电脑 ' + (opt.size - 1);
-  const n = nations[opt.country],
+  const n = doctrine(opt.country),
     i = opt.map;
   $('intro').innerHTML =
-    '<b>' + n.doctrine + '</b><span>专属 · ' + D[n.special].name + '</span><div>' + n.perks + '</div>';
+    '<b>' + n.doctrine + '</b><span>特色 · ' + D[n.special].name + '</span><div>' + n.perks + '</div>';
   $('countMap').innerHTML = '<b>0' + (i + 1) + '</b> / 03';
   $('mapTitle').textContent = maps[i];
-  $('mapInfo').textContent = ['三桥争夺 · 温带', '双桥迂回 · 旱地', '多线突袭 · 冻原'][i];
+  $('mapInfo').textContent = briefings[i];
   $('mapExtent').textContent = W + ' × ' + H;
   $('mapGrowth').textContent = '原面积的 ' + (W * H) / (4800 * 5760) + ' 倍';
   $('startPins').innerHTML = startPins(opt.size);
-  const img = 'art/land/thumb' + i + '.webp';
-  $('mapPreview').src = window.PACK ? PACK[img] : img;
+  const img = 'art/land/thumb' + (i + 3) + '.webp';
+  $('mapPreview').src = window.PACK ? PACK[img] : landURL(img);
   $('continue').hidden = !storage.get('battle', null)?.match;
   storage.put('settings', opt);
 }
@@ -86,33 +86,55 @@ function overview() {
   const options = playing ? run.opt : opt;
   let hint = '已暂停 · 白框为当前视野，点地图定位并继续';
   if (!playing) {
-    // Compare straight-line spawn distances. Ground routes also depend on the bridge.
-    const before = options.size === 2 ? Math.hypot(3200, 2600) : 2600;
-    const now = Math.min(...SX.slice(1, options.size).map((x, i) => Math.hypot(x - SX[0], SY[i + 1] - SY[0])));
-    hint = '虚线为旧图大小 · 最近敌军直线距离 ' + Math.round(before) + ' → ' + Math.round(now);
+    hint = [
+      '主峰不可穿越，北鞍口和南麓林场都有蓝晶矿',
+      '坦克可在盐滩展开，轻车能穿过西侧的干沟',
+      '山路贯通两港，船坞可建在海湾的深水区',
+    ][options.map];
   }
-  const title = maps[options.map] + (playing ? ' · 战术地图' : ' · 出生点');
+  const title = (playing ? fieldTitle(run) : maps[options.map]) + (playing ? ' · 战术地图' : ' · 出生点');
+  const classic = playing && !run.battlefield;
+  const keys = classic
+    ? ''
+    : '<span class="lineKey">主路</span><span class="lineKey sideKey">侧路</span>' +
+      (options.map === 2 ? '<span class="lineKey seaKey">航道</span><span class="dockKey">港湾</span>' : '') +
+      '<span class="gemKey">蓝晶</span>';
   popup(
     'overview',
     title,
     '<div id="strategicMap" class="' +
       (playing ? 'liveMap' : 'sizeMap') +
+      (classic ? ' oldField' : '') +
       '">' +
       '<img alt="" draggable="false">' +
+      (classic ? '' : '<canvas id="routeLayer" width="1050" height="1050"></canvas>') +
       (playing ? overviewPins() : startPins(options.size)) +
-      '</div><div class="mapLegend">' +
-      (playing
-        ? '<span class="oreKey">矿区</span><span class="oilKey">油井</span>'
-        : '<span>4800 × 5760 → ' + W + ' × ' + H + '</span>') +
-      '<b>' +
-      $('mapGrowth').textContent +
-      '</b></div><div class="mapNote">' +
+      '</div>' +
+      '<div class="mapLegend">' +
+      keys +
+      '<span class="oreKey">矿区</span><span class="oilKey">油井</span>' +
+      (classic ? '' : '<button id="toggleRoutes"></button>') +
+      '</div><div class="mapNote">' +
       hint +
       '</div>'
   );
   const board = $('strategicMap');
-  // Lobby thumbnails include illustrative ore deposits. Use the bare terrain in battle.
   board.querySelector('img').src = playing ? terrain.img.src : $('mapPreview').src;
+  if (!classic) {
+    const layer = $('routeLayer'),
+      button = $('toggleRoutes');
+    paintGuide(layer.getContext('2d'), options.map, 0, 0, layer.width, layer.height, options.size, !playing);
+    function refreshLayer() {
+      layer.hidden = !showGuide;
+      button.textContent = showGuide ? '隐藏标注' : '显示标注';
+      button.setAttribute('aria-pressed', String(showGuide));
+    }
+    button.onclick = () => {
+      showGuide = !showGuide;
+      refreshLayer();
+    };
+    refreshLayer();
+  }
   if (playing) {
     updateCameraFrame();
     board.onclick = (e) => {
@@ -156,14 +178,14 @@ async function start(saved = null, chosen = null) {
   $('veil').hidden = false;
   $('popup').innerHTML =
     '<h2>正在部署部队</h2><p>' +
-    maps[opts.map] +
+    (assetIndex(opts.map, saved) < 3 ? classicNames : maps)[opts.map] +
     '　/　' +
     factions[opts.country] +
     ' 对阵 ' +
     (opts.enemies || [opts.enemy]).map((c) => factions[c]).join('、') +
     '</p><progress></progress>';
   try {
-    await loadArt(opts.map);
+    await loadArt(assetIndex(opts.map, saved));
     $('game').hidden = false;
     $('lobby').hidden = true;
     $('veil').hidden = true;
@@ -289,7 +311,7 @@ function pauseMenu() {
     'pause',
     '战局暂停',
     '<div class="row"><span>' +
-      maps[run.opt.map] +
+      fieldTitle(run) +
       ' · ' +
       diffNames[run.opt.diff] +
       '</span><b>' +
@@ -324,7 +346,7 @@ function finish() {
     'end',
     won ? '战斗胜利' : '作战失利',
     '<p>' +
-      maps[run.opt.map] +
+      fieldTitle(run) +
       '</p>' +
       roster() +
       economyReport() +
@@ -349,11 +371,13 @@ function finish() {
 }
 function tree() {
   const c = run ? run.p[0].c : opt.country,
-    n = nations[c];
+    n = doctrine(c);
   if (modal === 'pause') previous = 'pause';
-  let list = entries.filter((d) => d.tab >= 0 && (d.exclusive === undefined || d.exclusive === c));
+  let list = entries.filter(
+    (d) => d.tab >= 0 && (seaAvailable() || !d.water) && (d.exclusive === undefined || d.exclusive === c)
+  );
   const row = (a, b) => '<div class="row"><b>' + a + '</b><span>' + b + '</span></div>';
-  const path = routeTo(c, n.special);
+  const path = routeTo(c, n.special, seaAvailable());
   const techflow = path
     .map((k, i) => {
       let state = run ? (run.p[0].owned[k] ? 'learned' : run.prerequisite(0, k) ? 'waiting' : 'available') : '';
@@ -406,15 +430,19 @@ function tree() {
     D[n.special].info +
     '</p>' +
     row(n.research, n.effect) +
-    '<p>上方是专属单位的推荐建造顺序。下方列出各设施的前置要求。</p>';
+    '<p>上方是本国特色科技的建造顺序。下方列出各设施的前置要求。</p>';
   for (let d of list.filter((d) => d.b)) {
     let units = list
       .filter((u) => u.from === d.id)
-      .map((u) => u.name + (needs(c, u.id)[1] ? '（需' + D[needs(c, u.id)[1]].name + '）' : ''))
+      .map(
+        (u) =>
+          u.name +
+          (needs(c, u.id, seaAvailable())[1] ? '（需' + D[needs(c, u.id, seaAvailable())[1]].name + '）' : '')
+      )
       .join('、');
     html += row(
       d.name,
-      needs(c, d.id)
+      needs(c, d.id, seaAvailable())
         .map((k) => D[k].name)
         .join(' + ') || '指挥中心'
     );
@@ -431,11 +459,13 @@ function help() {
       '<p><b>速度与预警</b>　点右上角的倍速可切换到 0.5× 慢速。倍速会同时影响所有国家。敌军集结时提前约 30 秒提醒，若在快进会恢复至 1×。主动进攻敌方基地会遭到反击。</p>' +
       '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
       '<p><b>建设</b>　点基地车展开。点指挥中心，依次建电站、精炼厂、兵营和车厂。倒计时结束后点指挥中心或「放置」，点绿色预览建成。长按或右键点生产栏卡片可取消并退款。缺电会减慢生产，防御塔与支援停机。</p>' +
+      '<p><b>地形</b>　陡壁和沟壑会挡住部队，地面部队上坡会减速。松岭、赤岩以陆空作战为主。雪岬双港可造船，点全图查看航道。脚印、车辙和履带印会逐渐消退。</p>' +
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
       '<p><b>交战</b>　步兵自动迎击视野内的敌人，守点时打完会归位。点空地沿路迎战，点敌人集中火力。「强移」用于撤退，途中不开火。「驻守」只在原地迎敌，再点一次恢复警戒。</p>' +
       '<p><b>混编</b>　框选多种地面部队一起推进，坦克在前，步兵分列两翼，火箭兵和防空车居中，军医随队，远程炮兵压后。彩色标记显示各自的落位。</p>' +
       '<p><b>救护</b>　兵营训练战地军医。军医会走近伤员，绿色圈内每秒为一名己方步兵恢复 12 点生命。单选军医再点步兵可跟随并优先救治，点「停止」解除。驻守时只在原地治疗。不能自疗，治疗效果不叠加。</p>' +
+      '<p><b>地形</b>　陡崖、深沟与冰裂谷不能通行或建造，陆军会绕行山口，上坡时车辆减速更明显。步兵留下脚印，坦克压出履带纹，轮式车辆留下双道车辙。雪地最容易辨认，草地恢复最快。</p>' +
       '<p><b>触屏指挥</b>　点顶栏「指挥」可分选陆军、海军、空军或受损单位。选中部队后长按 1 至 4 保存编队，轻点选队，双击定位。补员按原兵种与缺额付费排产。可指定下一次训练 5 或 10 个，长按生产卡仍可撤单。战术暂停时可布置命令，点「继续」恢复。</p>' +
       '<p><b>随队维修</b>　战车工厂生产装甲维修车。单选维修车再点己方坦克等车辆可跟随，满耐久也会跟队。紫圈内每秒修复最多 24 点耐久。点「停止」解除跟随，「驻守」可原地维修。不能自修，维修效果不叠加。</p>' +
       '<p><b>机场机位</b>　每座机场有 4 个机位，直升机、战斗机与轰炸机共用。排队和出击中的飞机都占位，点机场可查看或选中每架飞机。失去机场后飞机优先转场，没有机位的生产订单自动退款。</p>' +
@@ -571,7 +601,9 @@ function hud() {
   }
   forcePanel(u);
   deckHud();
-  const cards = entries.filter((o) => o.tab === tab && (o.exclusive === undefined || o.exclusive === p.c));
+  const cards = entries.filter(
+    (o) => o.tab === tab && (seaAvailable() || !o.water) && (o.exclusive === undefined || o.exclusive === p.c)
+  );
   const tk = tab + '-' + p.c + '-' + !!p.up[2];
   if (trayKey !== tk) {
     $('tray').innerHTML = cards

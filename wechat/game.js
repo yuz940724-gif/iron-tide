@@ -43,7 +43,7 @@ async function start(saved = null, opts = saved?.match.opt || newBattle()) {
   loadingSave = saved;
   run = null;
   panel('');
-  loadingNames = ['scenery', 'buildings', 'fleet', 'map' + opts.map];
+  loadingNames = ['scenery', 'buildings', 'fleet', 'map' + assetIndex(opts.map, saved)];
   try {
     await Promise.all(
       loadingNames.map(async (name) => {
@@ -51,7 +51,7 @@ async function start(saved = null, opts = saved?.match.opt || newBattle()) {
         loadProgress[name] = 100;
       })
     );
-    await loadArt(opts.map);
+    await loadArt(assetIndex(opts.map, saved));
     restoreBattle(opts, saved);
     loadingSave = resumeSave = null;
     panel(hidden ? 'pause' : '');
@@ -89,6 +89,10 @@ function go(id, long = false) {
     if (id.endsWith('Map')) opt.map = (opt.map + (id === 'nextMap' ? 1 : 2)) % maps.length;
     else opt[id.slice(0, -1)] = suffix;
     storage.put('settings', opt);
+    return;
+  }
+  if (id === 'routeToggle') {
+    showGuide = !showGuide;
     return;
   }
   if (panels[id]) {
@@ -314,9 +318,9 @@ bitmap('cover.webp')
   })
   .catch((e) => console.warn(e));
 maps.forEach((_, i) =>
-  bitmap('art/land/thumb' + i + '.webp')
+  bitmap('art/land/thumb' + (i + 3) + '.webp')
     .then((img) => {
-      thumbs[i] = img;
+      thumbs[i + 3] = img;
       hud();
     })
     .catch((e) => console.warn(e))

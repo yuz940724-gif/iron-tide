@@ -12,7 +12,7 @@ const put = (name, data) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!fs.existsSync(file) || !fs.readFileSync(file).equals(Buffer.from(data))) fs.writeFileSync(file, data);
 };
-const packNames = ['fleet', 'buildings', 'scenery', 'map0', 'map1', 'map2'];
+const packNames = ['fleet', 'buildings', 'scenery', 'map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
 function settings() {
   const subpackages = packNames.map((name) => ({ name, root: name + '/' }));
   for (const pkg of subpackages) put(pkg.root + 'game.js', "'use strict';\n");
@@ -23,11 +23,11 @@ function settings() {
 }
 async function media() {
   const manifests = {};
-  for (const file of ['land/manifest', 'land/props', 'structures/manifest', 'units/manifest']) {
+  for (const file of ['land/manifest', 'land/atlas', 'land/props', 'structures/manifest', 'units/manifest']) {
     const name = 'art/' + file + '.json',
       data = JSON.parse(read(name));
     manifests[name] = data;
-    if (file === 'land/manifest') continue;
+    if (file === 'land/manifest' || file === 'land/atlas') continue;
     const units = file.startsWith('units/'),
       scale = units ? 2 : 1;
     const sprites = Object.values(data).flat();
@@ -46,19 +46,28 @@ async function media() {
       }
     }
   }
-  for (const name of ['cover', 'land/thumb0', 'land/thumb1', 'land/thumb2']) {
+  for (const name of [
+    'cover',
+    'land/thumb0',
+    'land/thumb1',
+    'land/thumb2',
+    'land/thumb3',
+    'land/thumb4',
+    'land/thumb5',
+  ]) {
     const img = await loadImage(path.join(root, 'art', name + '.webp'));
     const c = createCanvas(img.width, img.height);
     c.getContext('2d').drawImage(img, 0, 0);
     put(path.basename(name) + '.jpg', c.toBuffer('image/jpeg', 84));
   }
-  // Four 1600x960 chunks per theatre. Keep native world coordinates and the
-  // full path grid while reducing the resident terrain to ~23.4 MiB.
-  for (let i = 0; i < 3; i++) {
+  // Keep legacy packages for saved games. Only one terrain is loaded per battle.
+  for (let i = 0; i < 6; i++) {
+    const cw = i >= 3 ? 627 : 1600,
+      ch = i >= 3 ? 627 : 960;
     const img = await loadImage(path.join(root, 'art/land/' + i + '.webp'));
     for (let y = 0; y < 2; y++)
       for (let x = 0; x < 2; x++) {
-        const c = createCanvas(1600, 960),
+        const c = createCanvas(cw, ch),
           g = c.getContext('2d');
         g.imageSmoothingQuality = 'high';
         g.drawImage(
@@ -69,10 +78,10 @@ async function media() {
           img.height / 2,
           0,
           0,
-          1600,
-          960,
+          cw,
+          ch,
         );
-        put('map' + i + '/' + (y * 2 + x) + '.jpg', c.toBuffer('image/jpeg', 87));
+        put('map' + i + '/' + (y * 2 + x) + '.jpg', c.toBuffer('image/jpeg', i >= 3 ? 96 : 87));
       }
   }
   put('manifest.js', 'module.exports=' + JSON.stringify(manifests) + ';\n');
@@ -86,6 +95,10 @@ function bundle() {
     'audio.js',
     'music.js',
     'render.js',
+    'art/land/plans.js',
+    'mapguide.js',
+    'surface.js',
+    'tracks.js',
     'orders.js',
     'gestures.js',
     'teams.js',

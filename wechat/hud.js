@@ -107,7 +107,15 @@ function coverCrop(image, x, y, w, h) {
 }
 function pins(x, y, w, h) {
   for (let i = 0; i < opt.size; i++)
-    rect(x + (w * SX[i]) / W - 4, y + (h * SY[i]) / H - 4, 9, 9, teamColors[i], '#ffffed', 1);
+    rect(
+      x + (w * fieldStarts[opt.map][i][0]) / 1254 - 4,
+      y + (h * fieldStarts[opt.map][i][1]) / 1254 - 4,
+      9,
+      9,
+      teamColors[i],
+      '#ffffed',
+      1
+    );
 }
 function lobbyScreen() {
   const foot = sh - safeBottom,
@@ -146,7 +154,7 @@ function lobbyScreen() {
     pw,
     ch
   );
-  const n = nations[opt.country];
+  const n = doctrine(opt.country);
   words(n.doctrine + '  ·  ' + D[n.special].name, px, start + ch + 13, 13, ink, 'left', pw - 52, true);
   words('科技树 ›', px + pw, start + ch + 13, 12, teal, 'right', 56);
   spot('tree', px, start + ch, pw, 26);
@@ -156,8 +164,8 @@ function lobbyScreen() {
   const mapY = start + ch + 26,
     mapH = sizeY - mapY - gap;
   rect(px, mapY, pw, mapH, '#0a1921', rim);
-  const tw = Math.min(pw * 0.42, (mapH - 6) * 1.67),
-    t = thumbs[opt.map];
+  const tw = Math.min(pw * 0.42, mapH - 6),
+    t = thumbs[opt.map + 3];
   if (t) {
     ui.drawImage(t, px + 3, mapY + 3, tw, mapH - 6);
     pins(px + 3, mapY + 3, tw, mapH - 6);
@@ -168,7 +176,7 @@ function lobbyScreen() {
   button('prevMap', '‹', mx, mapY + mapH / 2 - 17, 30, 34, '', 22);
   button('nextMap', '›', px + pw - 35, mapY + mapH / 2 - 17, 30, 34, '', 22);
   words(maps[opt.map], mx + mw / 2, mapY + mapH / 2 - 7, 16, ink, 'center', mw - 64, true);
-  words('0' + (opt.map + 1) + '   /   03', mx + mw / 2, mapY + mapH / 2 + 12, 11, muted, 'center', mw - 60);
+  words(briefings[opt.map], mx + mw / 2, mapY + mapH / 2 + 12, 11, muted, 'center', mw - 60);
   const nx = px + 51;
   words('规模', px + 2, sizeY + ch / 2, 13, muted);
   row(
@@ -345,7 +353,12 @@ function sidebar() {
     list = (
       facility
         ? list
-        : entries.filter((d) => d.tab === tab && (d.exclusive === undefined || d.exclusive === p.c))
+        : entries.filter(
+            (d) =>
+              d.tab === tab &&
+              (seaAvailable() || !d.water) &&
+              (d.exclusive === undefined || d.exclusive === p.c)
+          )
     ).map((d) => d.id);
   const head = top + 2 * (h + 3),
     ty = head + h + 3,
@@ -596,7 +609,7 @@ function showSheet() {
   const buttons = (list, i, height = unit) => row(list, x, y + r * i, w, height, 6);
   const p = run?.p[0],
     c = p ? p.c : opt.country,
-    n = nations[c];
+    n = doctrine(c);
   const title = sheet === 'tree' ? factions[c] + '  /  ' + n.doctrine : panels[sheet];
   words(title, x, top + 25, 18, gold, 'left', w - 84, true);
   if (!['replace', 'finish', 'error'].includes(sheet))
@@ -642,7 +655,7 @@ function showSheet() {
     }
     case 'pause':
       line(
-        maps[run.opt.map] +
+        fieldTitle(run) +
           '   /   ' +
           diffNames[run.opt.diff] +
           '   /   ' +
@@ -716,9 +729,9 @@ function showSheet() {
 
     case 'tree':
       line(n.perks, 0);
-      line('专属单位     ' + D[n.special].name, 1, gold);
+      line('特色科技     ' + D[n.special].name, 1, gold);
       line(
-        routeTo(c, n.special)
+        routeTo(c, n.special, seaAvailable())
           .map((k) => shortUnitName(k))
           .join('  ›  '),
         2,
@@ -783,7 +796,7 @@ function showSheet() {
       line(d.info.slice(31), 2);
       line('耐久 ' + maxHp(c, d.id) + '      ' + weaponText(p, d.id), 3, teal);
       line(
-        routeTo(c, d.id)
+        routeTo(c, d.id, seaAvailable())
           .map((k) => shortUnitName(k))
           .join('  ›  '),
         4,
@@ -792,9 +805,30 @@ function showSheet() {
       break;
     }
     case 'map': {
-      const mw = Math.min(w, (h * W * 2) / H),
+      const mw = Math.min(w, run.battlefield ? h : (h * W * 2) / H),
         mx = x + (w - mw) / 2;
       ui.drawImage(radarCanvas, mx, y, mw, h);
+      if (run.battlefield) {
+        if (showGuide) paintGuide(ui, run.opt.map, mx, y, mw, h, run.p.length);
+        button(
+          'routeToggle',
+          showGuide ? '隐藏路线' : '显示路线',
+          x + w - 158,
+          top + 7,
+          85,
+          35,
+          showGuide ? 'on' : '',
+          13
+        );
+        const side = mx - x - 8;
+        if (side > 69) {
+          words(fieldTitle(run), x, y + 22, 16, gold, 'left', side, true);
+          words('白线 主路', x, y + 57, 13, ink, 'left', side);
+          words('黄线 侧路', x, y + 84, 13, '#ffca70', 'left', side);
+          if (run.world.naval) words('蓝线 航道', x, y + 111, 13, teal, 'left', side);
+          words('点图定位', x, y + h - 20, 13, muted, 'left', side);
+        }
+      }
       spot('overview', mx, y, mw, h);
       break;
     }
@@ -810,7 +844,7 @@ function showSheet() {
       break;
     case 'finish':
       line(run.result === 0 ? '胜利  /  敌方基地已被摧毁' : '战败  /  基地已失守', 0, gold, 19);
-      line(maps[run.opt.map] + '    ' + factions[c] + '    ' + clock(run.time), 1);
+      line(fieldTitle(run) + '    ' + factions[c] + '    ' + clock(run.time), 1);
       line('击毁 ' + p.kills + '     损失 ' + p.loss + '     收入 $ ' + fmt(p.earned), 2, teal);
       buttons(
         [

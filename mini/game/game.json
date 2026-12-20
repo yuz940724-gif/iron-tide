@@ -25,6 +25,18 @@
     {
       "name": "map2",
       "root": "map2/"
+    },
+    {
+      "name": "map3",
+      "root": "map3/"
+    },
+    {
+      "name": "map4",
+      "root": "map4/"
+    },
+    {
+      "name": "map5",
+      "root": "map5/"
     }
   ]
 }

@@ -48,7 +48,7 @@ const wx = {
   createImage: () => new Image(),
   loadSubpackage({ name, success, fail }) {
     assert(packs.has(name), name);
-    if (failOnce && name === 'map0') {
+    if (failOnce && name === 'map3') {
       failOnce = false;
       return fail({ errMsg: 'simulated offline package failure' });
     }
@@ -117,10 +117,10 @@ async function check() {
   paint();
   tap('开始作战   ›');
   await waitFor('重试');
-  assert.deepEqual(failures, ['map0 simulated offline package failure']);
+  assert.deepEqual(failures, ['map3 simulated offline package failure']);
   tap('重试');
   await waitFor('展开基地');
-  assert.deepEqual([...loaded].sort(), ['buildings', 'fleet', 'map0', 'scenery']);
+  assert.deepEqual([...loaded].sort(), ['buildings', 'fleet', 'map3', 'scenery']);
   tap('展开基地');
   tap('涡轮电站');
   for (let i = 0; i < 66; i++) paint(105);

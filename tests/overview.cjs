@@ -51,8 +51,12 @@ if (!url.includes('://')) url = pathToFileURL(url).href;
               [...$('startPins').children].every((pin, s) => {
                 const r = pin.getBoundingClientRect();
                 return (
-                  Math.abs(r.left + r.width / 2 - rect.left - (rect.width * SX[s]) / W) < 1 &&
-                  Math.abs(r.top + r.height / 2 - rect.top - (rect.height * SY[s]) / H) < 1
+                  Math.abs(
+                    r.left + r.width / 2 - rect.left - (rect.width * fieldStarts[opt.map][s][0]) / 1254,
+                  ) < 1 &&
+                  Math.abs(
+                    r.top + r.height / 2 - rect.top - (rect.height * fieldStarts[opt.map][s][1]) / 1254,
+                  ) < 1
                 );
               })
             );
@@ -62,7 +66,11 @@ if (!url.includes('://')) url = pathToFileURL(url).href;
         assert(await fits('#mapChoose'), 'Preview overflow at ' + width);
         await act('overview');
         assert.equal(await page.locator('#strategicMap.sizeMap .basePin').count(), size);
-        assert.match(await page.locator('.mapNote').innerText(), size === 2 ? /4123 → 6969/ : /2600 → 4640/);
+        assert.match(await page.locator('.mapNote').innerText(), [/鞍口/, /盐滩/, /港/][size - 2]);
+        assert(await page.locator('#routeLayer').isVisible());
+        await page.locator('#toggleRoutes')[touch ? 'tap' : 'click']();
+        assert(!(await page.locator('#routeLayer').isVisible()));
+        await page.locator('#toggleRoutes')[touch ? 'tap' : 'click']();
         if (size === 4) await shot('compare');
         assert(await fits('#popup'), 'Overview overflow at ' + width);
         if (size === 4) await page.keyboard.press('Escape');

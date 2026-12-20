@@ -52,14 +52,22 @@ if (!url.includes('://')) url = pathToFileURL(resolve(url)).href;
       await tap('tree');
       assert(
         await p.evaluate(() =>
-          document.querySelector('#popup').textContent.includes(D[nations[opt.country].special].name),
+          document
+            .querySelector('#popup')
+            .textContent.includes(
+              D[opt.country === 3 && opt.map !== 2 ? 'radar' : nations[opt.country].special].name,
+            ),
         ),
       );
       await tap('back');
       await tap('start');
       await p.waitForFunction('run && !loading && run.result === -1', undefined, { timeout: 45000 });
       assert.deepEqual(
-        await p.evaluate(() => [run.opt.country, run.opt.map, ...run.a.filter((a) => a.s === 0).map((a) => a.k)]),
+        await p.evaluate(() => [
+          run.opt.country,
+          run.opt.map,
+          ...run.a.filter((a) => a.s === 0).map((a) => a.k),
+        ]),
         [c, c % 3, 'mcv'],
       );
       await tap('deploy');

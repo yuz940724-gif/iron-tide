@@ -77,13 +77,13 @@ const input = process.argv[2] || 'IronTide.html';
       assert(await page.evaluate(() => team.every((a) => a.fire > 0)));
       await shot('battle');
       await page.evaluate(() => {
-        const u = run.add('rifle', 0, 2150, 5800);
+        const u = run.add('rifle', 0, 940, 7530);
         choose([u]);
         panTo(u);
       });
       assert.match(await page.locator('#formationInfo').innerText(), /自动警戒/);
       await page.evaluate(() => {
-        run.add('engineer', 1, 2540, 5800);
+        run.add('engineer', 1, 1330, 7530);
         for (let i = 0; i < 0.5 / STEP; i++) run.tick();
         hud();
         draw();
