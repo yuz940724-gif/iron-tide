@@ -1353,7 +1353,7 @@ function drawIncome(reserved) {
 function drawBuildGrid(near) {
   const c = ctx,
     half = CELL / 2;
-  const cells = run.buildCells(0, plan.k);
+  const cells = run.buildCells(0, plan.k, plan.job, !!plan.batch);
   const snow = run.opt.map === 2 && !D[plan.k].water;
   c.save();
   c.lineJoin = 'round';
@@ -1401,10 +1401,37 @@ function drawBuildGrid(near) {
   }
   c.restore();
 }
+// Ghosts use the inexpensive sprite layer. They have no actor IDs or hit
+// regions, and disappear the instant the corresponding order leaves the queue.
+function drawReservedSites(near) {
+  const c = ctx,
+    z = cam.z;
+  let n = 0;
+  for (const lane of [0, 1]) {
+    const q = run.p[0].queues[lane];
+    for (const j of q) {
+      n++;
+      if (!j.site || j === plan?.job || !near(j.site, 150)) continue;
+      const { x } = j.site,
+        y = groundY(j.site),
+        d = D[j.k];
+      const active = j === q[0] && !run.prerequisite(0, j.k);
+      c.save();
+      c.lineWidth = 1.6 / z;
+      c.setLineDash([5 / z, 3 / z]);
+      diamond(x, y, d.size, '#56dfff45', '#a3edff');
+      c.globalAlpha = active ? 0.55 : 0.34;
+      sprite(art[j.k + '0'], x, y);
+      c.restore();
+      const status = active ? (j.left ? Math.ceil(j.left) + 's' : '等扩建') : '已选址';
+      label(x, y + d.size / 4 + 11 / z, plan ? n + ' ' + buildName(j.k) : status, '#a6eeff', 11);
+    }
+  }
+}
 function drawAlignment(p) {
   let best = null,
     limit = 10 * CELL;
-  for (const b of run.a) {
+  for (const b of run.siteStructures(0, p.job)) {
     if (b.s !== 0 || b.hp <= 0 || b.k !== p.k) continue;
     const dx = Math.abs(p.x - b.x),
       dy = Math.abs(p.y - b.y);
@@ -1437,9 +1464,9 @@ function drawConstructionQueue() {
     d = D[head.k];
   const next = q
     .slice(1)
-    .map((j) => buildName(j.k))
+    .map((j) => (j.site ? '✓' : '') + buildName(j.k))
     .join('  ›  ');
-  const status = head.left ? buildingJobHint(head, true, 1) : '待放置';
+  const status = head.left || head.site ? buildingJobHint(head, true, 1) : '待放置';
   const title = (d.tab ? '防御' : '建造') + ' ' + q.length + '/' + BUILD_LIMIT;
   const c = ctx,
     x = 8,
@@ -1470,7 +1497,7 @@ function drawConstructionQueue() {
 }
 function draw() {
   if (!vw || !run || !terrain) return;
-  if (mode === 'place' && plan && !pendingPlan()) clearMode();
+  if (mode === 'place' && plan && !pendingPlan()) closeSitePlan();
   const c = ctx,
     z = cam.z,
     halfX = vw / (2 * z),
@@ -1530,6 +1557,7 @@ function draw() {
       }
     }
   if (plan) drawBuildGrid(near);
+  drawReservedSites(near);
   if (lastFog !== run.tickID || lastFog < 0) {
     visible = run.a.filter((a) => run.visible(a));
     lastFog = run.tickID;
@@ -1572,7 +1600,7 @@ function draw() {
   if (plan) {
     let x = plan.x,
       y = groundY(plan),
-      bad = run.checkSite(0, plan.k, plan),
+      bad = previewError(),
       d = D[plan.k],
       color = bad ? '#ff5734' : '#69ffb3';
     if (!bad) drawAlignment(plan);
@@ -1581,7 +1609,7 @@ function draw() {
     c.globalAlpha = 0.77;
     if (!drawModel(modelTiles.get(plan), x, y, 1)) sprite(art[plan.k + '0'], x, y);
     c.globalAlpha = 1;
-    label(x, y + d.size / 4 + 14 / z, bad || '点此建造', color, 14);
+    label(x, y + d.size / 4 + 14 / z, bad || (plan.batch ? '点此定址' : '点此建造'), color, 14);
   }
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   let healing;

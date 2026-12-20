@@ -265,7 +265,7 @@ function tabCard(k, x, y, w, h) {
   const job = jobs[0],
     head = job && job === p.queues[d.tab][0];
   const req = army ? '' : productionHint(k, selectedAirfield());
-  const ready = head && job.left === 0;
+  const ready = head && job.left === 0 && !job.site;
   const starter = !army && k === 'power' && suggestPower(p);
   rect(
     x,
@@ -409,17 +409,20 @@ function ordersFor(list) {
   const add = (id, label, kind = '') => actions.push([id, label, kind, 13]);
   if (mode) {
     if (mode === 'place') {
-      add('place', '确认建造', 'primary');
+      add('place', plan?.batch ? '确认位置' : '确认建造', 'primary');
+      if (plan?.batch && projects(p).length > 1) add('nextSite', '下一项');
       add('refund', '退款');
     }
     if (mode === 'sell') add('sellYes', '确认回收', 'alert');
     if (mode === 'rally' && a?.rally) add('clearRally', '清除集结点');
-    add('cancel', '取消', 'on');
+    add('cancel', plan?.batch ? '退出选址' : '取消', 'on');
     return actions;
   }
-  const ready = p.queues.slice(0, 2).find((q) => q[0]?.left === 0);
+  const ready = readyProject(p),
+    siteLabel = siteButton(p);
   if (list.some((v) => v.k === 'mcv' && ownUnit(v))) add('deploy', '展开基地', 'primary');
-  if (ready) add('ready', '放置' + shortUnitName(ready[0].k), 'primary');
+  if (siteLabel) add('sites', siteLabel, siteLabel === '预选位置' ? 'primary' : 'on');
+  if (ready) add('ready', '放置' + shortUnitName(ready.k), 'primary');
   if (suggestPower(p)) add('generator', '建发电站', 'primary');
   if (a?.s === 0 && D[a.k].b) {
     if (producer(a)) add('rally', a.rally ? '改集结点' : '集结点', 'primary');
@@ -524,7 +527,11 @@ function battleScreen() {
   const timer = raid && Math.ceil(raid.departure - run.time);
   const construction = constructionHint(p);
   const hint =
-    (plan && p.out < p.use - D[plan.k].power ? '建造后将缺电，防御停机' : modeTitles[mode]) ||
+    (plan?.batch
+      ? planTitle() + ' · 拖动对齐'
+      : plan && p.out < p.use - D[plan.k].power
+      ? '建造后将缺电，防御停机'
+      : modeTitles[mode]) ||
     (commandPause
       ? '战术暂停 · 仍可下令'
       : !p.owned.hq
@@ -701,7 +708,7 @@ function showSheet() {
     case 'help':
       [
         '展开基地车，点建发电站。可接着排精炼厂、兵营。',
-        '建造和防御各排 6 项。拖到绿色格子上确认后继续施工。长按卡片退款。',
+        '点「预选位置」，拖到绿格逐个确认，完工自动放置。点「调整位置」可重选，长按卡片退款。',
         '拖地图，双指缩放。长按空地拖出选框，双击单位选同类。',
         '点兵营设集结点。点地面推进，点敌军集火。雷达可下令。',
         '指挥可编队、补员。战术暂停期间可下令。左右滑动切换命令。',

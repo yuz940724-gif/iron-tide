@@ -112,7 +112,7 @@ function updateBuildingMenu(a) {
       orders = queue.filter((j) => j.k === k && (!d.air || j.sourceId === a.id)),
       count = orders.length;
     const job = orders[0] === queue[0] ? orders[0] : null;
-    const done = d.b && job && !job.left;
+    const done = d.b && job && !job.left && !job.site;
     const hint =
       d.b && count
         ? buildingJobHint(orders[0], !!job, count)

@@ -459,7 +459,7 @@ function help() {
     '<p><b>开局布防</b>　首波最早出兵时间为新兵 04:30、标准 03:30、精锐 02:30，最多派 3、4、6 个地面单位。先造精炼厂、兵营和炮塔，留些兵力守基地。后续会有飞机和远程火力。</p>' +
       '<p><b>速度与预警</b>　点右上角的倍速可切换到 0.5× 慢速。倍速会同时影响所有国家。敌军集结时提前约 30 秒提醒，若在快进会恢复至 1×。主动进攻敌方基地会遭到反击。</p>' +
       '<p><b>胜利目标</b>　蓝色是你，从左下角出发。每国一辆基地车、10,000 资金。失去全部基地车和指挥中心即出局，最后存活的一方获胜。</p>' +
-      '<p><b>建设</b>　点基地车展开，先建发电站。可连续点卡片排队，建造和防御各排 6 项。完工后点「放置」，拖到绿色格子上再确认，下一项自动开工。长按或右键从最后一单开始退款，失去前置的订单也会退回。缺电会减慢生产，防御塔与支援停机。</p>' +
+      '<p><b>建设</b>　点基地车展开，先建发电站。建造和防御各排 6 项。连续点建筑卡片下单，再点「预选位置」，拖到绿色格子并逐栋确认。选好后完工自动放置，下一栋自动开工。可点「调整位置」重选，未选址的建筑完工后等你手动放置。长按或右键从最后一单开始退款，失去前置的订单也会退回。缺电会减慢生产，防御塔与支援停机。</p>' +
       '<p><b>地形</b>　陡壁和沟壑会挡住部队，地面部队上坡会减速。松岭、赤岩以陆空作战为主。雪岬双港可造船，点全图查看航道。脚印、车辙和履带印会逐渐消退。</p>' +
       '<p><b>集结</b>　点兵营、车厂、机场或船坞，再点空地插旗。远处可点「集结点」再点小地图。选中哪栋建筑下单，新兵就从那里出发。船坞请点水面。矿车自动采矿。</p>' +
       '<p><b>选兵</b>　点单位或名称，双击选本屏同类。长按战场再拖动可框选。打开「部队」，点卡片选全地图同类，再点定位。「加选」可增减兵种或单个单位。</p>' +
@@ -530,9 +530,13 @@ function hud() {
   $('speed').classList.toggle('resumeBattle', commandPause);
   $('speed').title = commandPause ? '结束战术暂停' : '调整全场速度';
   const construction = constructionHint(p),
-    ready = p.queues.find((q) => q.length && D[q[0].k].b && q[0].left === 0)?.[0];
+    ready = readyProject(p),
+    siteLabel = siteButton(p),
+    canCycle = plan?.batch && projects(p).length > 1;
   const queuedPreview = plan && visibleConstructionQueue();
-  let goal = queuedPreview
+  let goal = plan?.batch
+    ? planTitle()
+    : queuedPreview
     ? p.out < p.use - D[plan.k].power
       ? '建造后缺电 · 防御停机'
       : D[plan.k].damage
@@ -598,7 +602,7 @@ function hud() {
       badge = document.createElement('i');
       item.append(badge);
     }
-    badge.className = job.left ? '' : 'ready';
+    badge.className = job.left || job.site ? '' : 'ready';
   }
   forcePanel(u);
   deckHud();
@@ -638,7 +642,7 @@ function hud() {
       q = p.queues[tab].filter((j) => !fieldId || j.sourceId === fieldId),
       cur = q[0]?.k === k && q[0] === p.queues[tab][0] ? q[0] : null;
     const count = q.filter((j) => j.k === k).length,
-      done = cur && !cur.left,
+      done = cur && !cur.left && !cur.site,
       price = costs(p.c, k);
     b.className =
       'card' +
@@ -699,12 +703,13 @@ function hud() {
       '</small></div>'
   );
   let hints = {
-    place:
-      plan && p.out < p.use - D[plan.k].power
-        ? '<span style="color:#ffa382">建造后将缺电，防御停机</span>'
-        : plan && D[plan.k].damage
-        ? rangeCaption(p, plan.k) + ' · 绿格可建，拖动对齐'
-        : '绿格可建 · 拖动对齐，点预览确认',
+    place: plan?.batch
+      ? '拖动对齐 · 确认位置后自动放置'
+      : plan && p.out < p.use - D[plan.k].power
+      ? '<span style="color:#ffa382">建造后将缺电，防御停机</span>'
+      : plan && D[plan.k].damage
+      ? rangeCaption(p, plan.k) + ' · 绿格可建，拖动对齐'
+      : '绿格可建 · 拖动对齐，点预览确认',
     box: '拖动框选部队',
     march: '点战场或小地图推进，沿途迎战',
     move: '点战场或小地图强制移动，途中不开火',
@@ -732,18 +737,25 @@ function hud() {
     a?.k,
     a?.repair,
     ready?.k,
+    siteLabel,
+    !!canCycle,
     group.length,
   ].join(',');
   if (key !== hudKey) {
     const orders = $('orders');
     let html = '';
     if (mode) {
-      if (mode === 'place') html += btn('place', '确认建造', 'ok', 'confirm') + btn('refund', '退款', 'sell');
+      if (mode === 'place') {
+        html += btn('place', plan?.batch ? '确认位置' : '确认建造', 'ok', 'confirm');
+        if (canCycle) html += btn('nextSite', '下一项', 'target');
+        html += btn('refund', '退款', 'sell');
+      }
       if (mode === 'rally' && a?.rally) html += btn('clearRally', '清除集结点', 'flag');
       if (mode === 'sell') html += btn('sellYes', '确认回收', 'sell', 'danger');
-      html += btn('cancel', '取消', 'close');
+      html += btn('cancel', plan?.batch ? '退出选址' : '取消', 'close');
     } else {
       if (u.some((m) => m.s === 0 && m.k === 'mcv')) html += btn('deploy', '展开基地', 'build', 'primary');
+      if (siteLabel) html += btn('sites', siteLabel, 'flag', siteLabel === '预选位置' ? 'primary' : '');
       if (ready) html += btn('ready', '放置' + D[ready.k].name, 'ok', 'confirm');
       if (suggestPower(p)) html += btn('generator', '建发电站', 'power', 'primary');
       if (a && d.b && a.s === 0) {

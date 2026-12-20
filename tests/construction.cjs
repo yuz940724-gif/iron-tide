@@ -207,3 +207,152 @@ console.log(
   checked,
   'green centres including legacy maps.',
 );
+
+// Pre-siting a job must not spawn an actor, grant tech or consume power.
+// Save and restore with a partly built duplicate order and a second lane.
+const pending = (g, k) => {
+  assert(g.enqueue(0, k), k);
+  const job = g.p[0].queues[D[k].tab].at(-1);
+  const pos = g.suggest(0, k, null, job);
+  assert(pos);
+  assert(g.buildCells(0, k, job).some((v) => v.x === pos.x && v.y === pos.y));
+  assert(g.reserveSite(0, job, pos));
+  return job;
+};
+for (const id of maps.keys())
+  for (let c = 0; c < 4; c++) {
+    const g = make(id, c),
+      p = g.p[0];
+    const originalBlocks = g.world.blocks.slice(),
+      originalCount = g.a.length;
+    const jobs = ['power', 'refinery', 'barracks', 'power', 'turret'];
+    if (g.world.naval) jobs.push('factory', 'dock');
+    const expected = jobs.map((k) => pending(g, k));
+    const coords = expected.map((j) => [j.site.x, j.site.y]);
+    assert.equal(new Set(coords.map((v) => v.join('/'))).size, jobs.length);
+    assert.equal(p.out, D.hq.power);
+    assert.equal(p.use, 0);
+    assert(!p.owned.barracks && !p.owned.power && !g.enqueue(0, 'rifle'));
+    assert.deepEqual(g.world.blocks, originalBlocks);
+    assert.equal(g.a.length, originalCount);
+    const money = p.money;
+    g.production(0, 2);
+    const snap = JSON.parse(JSON.stringify(g.data()));
+    const resume = new Match(snap.opt, maps[id], snap);
+    assert.deepEqual(resume.p[0].queues, p.queues);
+    assert.equal(resume.p[0].money, money);
+    assert.equal(resume.p[0].queues[0][0].left, D.power.time - 2);
+    for (let t = 0; t < 90 * 20; t++) resume.tick();
+    for (const j of expected) {
+      const { x, y } = j.site;
+      assert.equal(resume.own(0, j.k).filter((a) => a.x === x && a.y === y).length, 1, j.k);
+    }
+    assert.equal(resume.own(0, 'miner').length, 1);
+    assert(!resume.p[0].queues[0].length && !resume.p[0].queues[1].length);
+  }
+{
+  // Two identical orders keep separate coordinates, including after a failed edit.
+  const g = make(),
+    p = g.p[0];
+  const a = pending(g, 'power'),
+    b = pending(g, 'power'),
+    c = pending(g, 'power');
+  // Keep the third in HQ range so its location is independent of the second.
+  const independent = g.buildCells(0, 'power', c).find((v) => !g.checkSite(0, 'power', v));
+  assert(g.reserveSite(0, c, independent));
+  const sites = [a, b, c].map((j) => ({ ...j.site }));
+  assert(!g.reserveSite(0, b, a.site));
+  assert.deepEqual(b.site, sites[1]);
+  assert(!g.buildCells(0, b.k, b).some((v) => v.x === a.site.x && v.y === a.site.y));
+  assert(g.cancelJob(0, b));
+  assert(!g.cancelJob(0, b));
+  assert(!g.reserveSite(0, b, sites[1]));
+  assert.equal(p.money, 10000 - 2 * D.power.price);
+  for (let i = 0; i < 2; i++) g.production(0, 7);
+  assert.deepEqual(
+    g.own(0, 'power').map((v) => ({ x: v.x, y: v.y })),
+    [sites[0], sites[2]],
+  );
+}
+{
+  // An opponent builds on the first site. Refund that job and dependants only.
+  const g = make(),
+    p = g.p[0],
+    first = pending(g, 'power');
+  pending(g, 'refinery');
+  const last = pending(g, 'power');
+  const safe = g.buildCells(0, 'power', last).find((v) => !g.checkSite(0, 'power', v));
+  assert(g.reserveSite(0, last, safe));
+  g.add('turret', 1, first.site.x, first.site.y);
+  g.refresh();
+  assert(!p.owned.power);
+  assert.deepEqual(p.queues[0], [last]);
+  assert.equal(p.money, 10000 - last.cost);
+  g.production(0, 7);
+  assert.equal(p.owned.power, 1);
+  assert.equal(g.own(0, 'power')[0].x, last.site.x);
+}
+{
+  // A chain can be redesigned without losing paid orders. Cancelling its
+  // middle link outright immediately refunds the now disconnected tail.
+  const land = { ...maps[0], relief: maps[0].relief.map((row) => '.'.repeat(row.length)) };
+  const g = make(0, 0, land),
+    p = g.p[0],
+    base = g.buildOrigin(0);
+  g.ores = [];
+  const at = (dx) => ({ x: base.x + dx, y: base.y });
+  const a = pending(g, 'power');
+  assert(g.reserveSite(0, a, at(240)));
+  const b = pending(g, 'power');
+  assert(g.reserveSite(0, b, at(480)));
+  const c = pending(g, 'power');
+  assert(g.reserveSite(0, c, at(720)));
+  assert(g.reserveSite(0, b, at(-240)));
+  assert(!c.site);
+  assert.equal(p.queues[0].length, 3);
+  assert(g.reserveSite(0, b, at(480)));
+  assert(g.reserveSite(0, c, at(720)));
+  assert(g.cancelJob(0, b));
+  assert.deepEqual(p.queues[0], [a]);
+  assert.equal(p.money, 10000 - a.cost);
+}
+for (const cancel of [false, true]) {
+  // A turret is ready four seconds before the refinery giving it build range.
+  const land = { ...maps[0], relief: maps[0].relief.map((row) => '.'.repeat(row.length)) };
+  const g = make(0, 0, land),
+    p = g.p[0],
+    hq = g.buildOrigin(0);
+  g.ores = [];
+  const east = (n) => ({ x: hq.x + n, y: hq.y });
+  for (const [k, dx] of [
+    ['power', -240],
+    ['barracks', -400],
+  ]) {
+    assert(g.enqueue(0, k));
+    assert(g.reserveSite(0, p.queues[0][0], east(dx)));
+    g.production(0, 12);
+  }
+  const wallet = p.money;
+  const refinery = pending(g, 'refinery');
+  assert(g.reserveSite(0, refinery, east(320)));
+  const tower = pending(g, 'turret');
+  assert(g.checkSite(0, 'turret', east(560)));
+  assert(g.reserveSite(0, tower, east(560)));
+  assert(!g.reserveSite(0, refinery, tower.site));
+  g.production(0, 8);
+  assert.equal(tower.left, 0);
+  assert(!p.owned.turret);
+  if (cancel) assert(g.cancelJob(0, refinery));
+  g.production(0, 5);
+  assert(!p.queues[0].length && !p.queues[1].length);
+  if (cancel) {
+    assert(!p.owned.turret);
+    assert.equal(p.money, wallet);
+  } else {
+    assert.equal(g.own(0, 'turret')[0].x, hq.x + 560);
+    assert.equal(p.money, wallet - tower.cost - refinery.cost);
+  }
+}
+console.log(
+  'PASS auto-placement across all maps/countries, saved sites, repeated buildings, refunds and cross-lane expansion.',
+);

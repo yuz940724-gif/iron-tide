@@ -209,23 +209,81 @@ function restoreBattle(opts, saved) {
   acc = 0;
   saveAt = run.time + 18;
 }
-function openPlan(k) {
-  const pos = run.suggest(0, k, locate(vw / 2, vh / 2));
+const projects = (p) => p.queues[0].concat(p.queues[1]);
+const readyProject = (p) => p.queues.slice(0, 2).find((q) => q[0]?.left === 0 && !q[0].site)?.[0];
+function siteButton(p) {
+  const jobs = projects(p);
+  if (!jobs.length) return '';
+  if (jobs.some((j) => !j.site)) return jobs.length === 1 && readyProject(p) ? '' : '预选位置';
+  return tab < 2 ? '调整位置' : '';
+}
+function planTitle() {
+  const jobs = projects(run.p[0]);
+  const index = jobs.indexOf(plan.job);
+  return (plan.job.site ? '调整' : '选址') + ' ' + (index + 1) + '/' + jobs.length + ' · ' + buildName(plan.k);
+}
+function beginSites() {
+  const jobs = projects(run.p[0]),
+    first = jobs.find((j) => !j.site) || jobs[0];
+  if (first) openPlan(first, { camera: { ...cam } });
+}
+function openPlan(job, batch = null) {
+  const k = job.k,
+    focus = locate(vw / 2, vh / 2);
+  const pos = job.site || run.suggest(0, k, focus, job, !!batch);
   if (!pos) {
-    announce('附近没有合适位置，请调整建筑布局', 'error');
+    if (batch && plan) closeSitePlan();
+    announce(buildName(k) + '附近没有空位，请调整布局或退单', 'error');
     return;
   }
   toastUntil = 0;
   mode = 'place';
-  plan = { ...pos, k, s: 0 };
+  plan = { ...pos, k, s: 0, job, batch };
   hudKey = '';
-  if (
-    k === 'dock' ||
-    Math.abs(project(pos).x - vw / 2) > vw * 0.28 ||
-    Math.abs(project(pos).y - vh / 2) > vh * 0.24
-  )
+  const screen = project(pos);
+  if (k === 'dock' || Math.abs(screen.x - vw / 2) > vw * 0.28 || Math.abs(screen.y - vh / 2) > vh * 0.24) {
+    if (batch) batch.panned = true;
     panTo(pos);
+  }
   hud();
+}
+function closeSitePlan() {
+  const batch = plan?.batch;
+  clearMode();
+  if (batch?.panned) {
+    Object.assign(cam, batch.camera);
+    bounded();
+  }
+}
+function confirmSite() {
+  if (!plan || !pendingPlan()) return;
+  const { job, batch, k } = plan;
+  if (!batch) {
+    if (run.place(0, k, plan)) {
+      clearMode();
+      buildingId = 0;
+      sel.clear();
+    }
+    return;
+  }
+  if (!run.reserveSite(0, job, plan)) return;
+  const jobs = projects(run.p[0]),
+    next = jobs.find((j) => !j.site);
+  if (next) return openPlan(next, batch);
+  closeSitePlan();
+  if (jobs.length) announce('选址完成 · ' + jobs.length + ' 项将自动放置', null, 1.8);
+}
+function nextSite() {
+  if (!plan?.batch) return;
+  const jobs = projects(run.p[0]),
+    i = jobs.indexOf(plan.job);
+  if (i >= 0 && jobs.length > 1) openPlan(jobs[(i + 1) % jobs.length], plan.batch);
+}
+function previewError() {
+  if (!plan.job) return run.checkSite(0, plan.k, plan);
+  return plan.batch
+    ? run.siteError(0, plan.job, plan)
+    : run.checkSite(0, plan.k, plan, false, run.siteStructures(0, plan.job, false));
 }
 function selectedAirfield() {
   return picked().find((a) => a.s === 0 && a.k === 'airfield')?.id;
@@ -236,20 +294,31 @@ function suggestPower(p) {
 function buildingJobHint(job, head, count) {
   if (!job) return '';
   const n = count > 1 ? ' ×' + count : '';
-  if (!head) return '排队' + n;
-  if (!job.left) return '点此放置' + n;
+  if (!head) return (job.site ? '已选址' : '排队') + n;
+  if (!job.left) return (job.site ? '等扩建' : '点此放置') + n;
   const wait = run.prerequisite(0, job.k);
   return wait
     ? '等' + buildName(needs(run.p[0].c, job.k, run.world.naval).find((k) => !run.p[0].owned[k]) || 'power')
-    : Math.ceil(job.left) + 's' + n;
+    : (job.site ? '自动 ' : '') + Math.ceil(job.left) + 's' + n;
 }
 function constructionHint(p) {
-  const ready = p.queues.slice(0, 2).find((q) => q[0]?.left === 0)?.[0];
+  const ready = readyProject(p);
   if (ready)
     return '放置' + buildName(ready.k) + (p.queues[D[ready.k].tab].length > 1 ? ' · 下一项将开工' : '');
   if (suggestPower(p)) return p.owned.power ? '缺电 · 补建发电站' : '先建发电站';
-  const job = p.queues[0][0];
-  if (job) return buildName(job.k) + ' ' + Math.ceil(job.left) + ' 秒';
+  const job = p.queues[0][0] || p.queues[1][0];
+  if (job)
+    return (
+      buildName(job.k) +
+      ' · ' +
+      (job.site
+        ? !job.left
+          ? '等扩建'
+          : run.prerequisite(0, job.k)
+          ? '等前置建筑'
+          : Math.ceil(job.left) + ' 秒后自动放置'
+        : '可预选位置')
+    );
   return '';
 }
 function productionHint(k, fieldId) {
@@ -264,7 +333,7 @@ function giveOrder(k, cancel = false) {
     q = p.queues[d.tab];
   if (cancel) {
     run.cancel(0, d.tab, k, d.air ? selectedAirfield() : undefined);
-    if (plan && !pendingPlan()) clearMode();
+    if (plan && !pendingPlan()) closeSitePlan();
     hud();
     return;
   }
@@ -274,18 +343,21 @@ function giveOrder(k, cancel = false) {
     hud();
     return;
   }
-  if (d.b && q[0]?.k === k && q[0].left === 0) openPlan(k);
+  if (d.b && q[0]?.k === k && q[0].left === 0 && !q[0].site && !plan?.batch) openPlan(q[0]);
   else if (run.enqueue(0, k, picked().find((a) => a.s === 0 && a.k === d.from)?.id) && d.b) {
     const wait = run.prerequisite(0, k);
     announce(
-      buildName(k) + (q.length > 1 ? ' · 排队第 ' + q.length + ' 项' : wait ? ' · 等待前置建筑' : '开始建造')
+      buildName(k) +
+        (q.length > 1 ? ' · 排队第 ' + q.length + ' 项' : wait ? ' · 等待前置建筑' : '开始建造') +
+        (plan?.batch ? '' : ' · 可预选位置'),
+      null,
+      1.5
     );
   }
   hud();
 }
 function pendingPlan() {
-  const head = run.p[0].queues[D[plan.k].tab][0];
-  return head?.k === plan.k && head.left === 0;
+  return run.p[0].queues[D[plan.k].tab].includes(plan.job);
 }
 function movePlan(loc) {
   if (plan) Object.assign(plan, run.snapSite(0, loc));
@@ -467,24 +539,26 @@ function battleOrder(a) {
         run.sell(u);
         choose([]);
         break;
+      case 'sites':
+        beginSites();
+        break;
+      case 'nextSite':
+        nextSite();
+        break;
       case 'ready': {
-        const j = run.p[0].queues.find((q) => q[0] && D[q[0].k].b && !q[0].left)?.[0];
-        if (j) openPlan(j.k);
+        const j = readyProject(run.p[0]);
+        if (j) openPlan(j);
         break;
       }
       case 'place':
-        if (plan && run.place(0, plan.k, plan)) {
-          clearMode();
-          buildingId = 0;
-          sel.clear();
-        }
+        confirmSite();
         break;
       case 'refund':
-        if (plan) run.cancel(0, D[plan.k].tab, plan.k, undefined, true);
-        clearMode();
+        if (plan?.job) run.cancelJob(0, plan.job);
+        closeSitePlan();
         break;
       case 'cancel':
-        clearMode();
+        closeSitePlan();
         break;
       case 'assign':
         rememberSquad(activeSlot);
@@ -624,8 +698,8 @@ function openBuilding(a) {
   choose([a]);
   if (a.k === 'lab') return studyMenu();
   if (a.k === 'hq') {
-    const finished = run.p[0].queues.slice(0, 2).find((q) => q[0]?.left === 0);
-    if (finished) return openPlan(finished[0].k);
+    const finished = readyProject(run.p[0]);
+    if (finished) return openPlan(finished);
   }
   buildingId = a.id;
   menuStamp = '';

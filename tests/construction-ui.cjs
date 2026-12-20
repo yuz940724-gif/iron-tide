@@ -96,8 +96,81 @@ async function check(browser, width, height) {
     assert.equal(await page.evaluate(() => run.own(0, 'power').length), 2);
     await advance(1);
     await shot('base');
+    // Start at the front with a live rifle squad. Confirm all the sites from
+    // the toolbar, edit one of two identical jobs, and leave the camera alone.
+    const front = await page.evaluate(() => {
+      if (!run.enqueue(0, 'rifle')) throw Error('rifle order');
+      for (let i = 0; i < 6 / STEP; i++) run.tick();
+      const soldier = run.own(0, 'rifle')[0];
+      choose([soldier]);
+      panTo({ x: W / 2, y: H / 2 });
+      toggleTactical();
+      return { cam: { ...cam }, id: soldier.id };
+    });
+    await button('tab0');
+    for (const k of ['power', 'barracks', 'power']) await card(k).tap();
+    await shot('button');
+    await button('sites');
+    for (const k of ['power', 'barracks', 'power']) {
+      assert.equal(await page.evaluate(() => plan.k), k);
+      if (k === 'barracks') await shot('siting');
+      await button('place');
+    }
+    const planned = await page.evaluate(() => projects(run.p[0]).map((j) => j.site));
+    assert.equal(planned.length, 3);
+    assert.equal(new Set(planned.map((v) => v.x + '/' + v.y)).size, 3);
+    assert.deepEqual(await page.evaluate(() => cam), front.cam);
+    await button('sites');
+    await button('nextSite');
+    await button('nextSite');
+    const moved = await page.evaluate(() => {
+      const view = stage.getBoundingClientRect();
+      for (const v of run.buildCells(0, plan.k, plan.job)) {
+        const pt = project(v);
+        const x = view.left + pt.x,
+          y = view.top + pt.y;
+        if (
+          Math.abs(pt.x - project(plan).x) > 82 &&
+          pt.x > 30 &&
+          pt.x < vw - 54 &&
+          pt.y > 50 &&
+          pt.y < vh - 95 &&
+          document.elementFromPoint(x, y) === stage
+        )
+          return { wanted: { x: v.x, y: v.y }, x, y };
+      }
+      throw Error('No visible adjustment');
+    });
+    await page.touchscreen.tap(moved.x, moved.y);
+    planned[2] = moved.wanted;
+    assert.deepEqual(await page.evaluate(() => projects(run.p[0]).map((j) => j.site)), planned);
+    assert.deepEqual(await page.evaluate(() => cam), front.cam);
+    assert.equal(await page.evaluate(() => mode), '');
+    await button('speed');
+    await advance(23);
+    const after = await page.evaluate(
+      (sites) => ({
+        camera: cam,
+        selected: [...sel],
+        queue: projects(run.p[0]).length,
+        kinds: sites.map((v) => run.a.find((a) => a.x === v.x && a.y === v.y && a.s === 0)?.k),
+      }),
+      planned,
+    );
+    assert.deepEqual(after, {
+      camera: front.cam,
+      selected: [front.id],
+      queue: 0,
+      kinds: ['power', 'barracks', 'power'],
+    });
+    await shot('front');
     assert.deepEqual(errors, []);
-    console.log('PASS', width, height, 'power, queue, touch drag, placement and repeated building');
+    console.log(
+      'PASS',
+      width,
+      height,
+      'manual drag, advance siting, edit and automatic placement with front selection',
+    );
   } finally {
     await page.close();
   }

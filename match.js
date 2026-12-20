@@ -275,24 +275,89 @@ class Match {
       let z = D[b.k];
       if (!z.b || b.hp <= 0) continue;
       const gap = gridDistance(v, b) - r - foundationRadius(b.k);
-      if (gap < CELL / 2) return '地基重叠或间距不足';
-      if (b.s === s && buildAnchor(b.k) && (d.water ? dist(b, v) <= this.world.dockReach : gap <= buildGap(k)))
+      if (gap < CELL / 2) return b.reserved ? '这里已预留给' + buildName(b.k) : '地基重叠或间距不足';
+      if (
+        b.s === s &&
+        !b.blockOnly &&
+        buildAnchor(b.k) &&
+        (d.water ? dist(b, v) <= this.world.dockReach : gap <= buildGap(k))
+      )
         near = true;
     }
     return near ? '' : d.water ? '距离陆上基地太远' : '请靠近指挥中心或生产建筑';
   }
+  // Reservations only exist in the player's planner. They never grant sight,
+  // power or tech, block a unit route or become targetable before completion.
+  // An earlier ordinary building may extend the next one's range. Defences
+  // may wait for that extension, but cannot prop up a circular dependency.
+  siteStructures(s, job, extend = true) {
+    const list = this.a.filter((b) => D[b.k].b && b.hp > 0);
+    if (!job) return list;
+    let earlier = extend;
+    for (const lane of [0, 1]) {
+      for (const other of this.p[s].queues[lane]) {
+        if (other === job) {
+          earlier = false;
+          continue;
+        }
+        if (!other.site) continue;
+        list.push({ ...other.site, k: other.k, s, hp: 1, reserved: true, blockOnly: !earlier });
+      }
+    }
+    return list;
+  }
+  siteError(s, job, v) {
+    return this.checkSite(s, job.k, v, false, this.siteStructures(s, job));
+  }
+  reserveSite(s, job, v) {
+    const queue = this.p[s].queues[D[job.k].tab];
+    if (!D[job.k].b || !queue?.includes(job)) return false;
+    const point = this.snapSite(s, v);
+    const err = this.siteError(s, job, point);
+    if (err) {
+      this.msg(s, err, 'error');
+      return false;
+    }
+    const moving = job.site && (job.site.x !== point.x || job.site.y !== point.y);
+    job.site = point;
+    if (moving && buildAnchor(job.k)) {
+      // Keep paid orders while editing the layout. A downstream project that
+      // lost its reach is prompted for a replacement site in the same session.
+      for (const other of this.p[s].queues[0].concat(this.p[s].queues[1])) {
+        if (other !== job && other.site && this.siteError(s, other, other.site)) delete other.site;
+      }
+    }
+    this.world.buildRevision++;
+    if (!job.left && queue[0] === job) this.finishSite(s, job);
+    return true;
+  }
+  finishSite(s, job) {
+    const w = this.world;
+    // A faster defence lane may have finished ahead of its planned anchor.
+    // Recheck only after a change to buildings or reservations, not each frame.
+    if (w.waitingJob === job && w.waitingRevision === w.buildRevision) return;
+    const err = this.checkSite(s, job.k, job.site, false, this.siteStructures(s, job, false));
+    if (!err) {
+      this.place(s, job.k, job.site);
+    } else if (!this.siteError(s, job, job.site)) {
+      w.waitingJob = job;
+      w.waitingRevision = w.buildRevision;
+    } else {
+      this.cancelJob(s, job, err);
+    }
+  }
   // A green cell is a valid *centre* for this particular foundation. Cache
   // one layer per world. Panning, zooming and dragging change only projection.
-  buildCells(s, k) {
+  buildCells(s, k, job, extend = true) {
     const world = this.world,
       m = world.map;
     let oreCount = 0;
     for (const o of this.ores) if (o.q > 0) oreCount++;
-    const key = [s, k, world.buildRevision, oreCount].join('/');
-    if (world.preview?.key === key) return world.preview.cells;
+    const key = [s, k, extend, world.buildRevision, oreCount].join('/');
+    if (world.preview?.key === key && world.preview.job === job) return world.preview.cells;
     const origin = this.buildOrigin(s),
       stride = NX + NY + 4,
-      structures = this.a.filter((a) => D[a.k].b && a.hp > 0);
+      structures = this.siteStructures(s, job, extend);
     const checked = new Set(),
       valid = new Map();
     const around = (center, reach) => {
@@ -312,7 +377,8 @@ class Match {
     };
     if (!D[k].water) {
       for (const b of structures)
-        if (b.s === s && buildAnchor(b.k)) around(b, foundationRadius(b.k) + foundationRadius(k) + buildGap(k));
+        if (b.s === s && !b.blockOnly && buildAnchor(b.k))
+          around(b, foundationRadius(b.k) + foundationRadius(k) + buildGap(k));
     } else if (m.atlas) {
       for (const pier of m.piers) around(pier, PIER_RADIUS * Math.SQRT2);
     } else {
@@ -327,10 +393,12 @@ class Match {
         (!valid.has(id - 1) ? 4 : 0) |
         (!valid.has(id - stride) ? 8 : 0);
     const cells = Array.from(valid.values());
-    world.preview = { key, cells };
+    world.preview = { key, cells, job };
     return cells;
   }
-  suggest(s, k, focus) {
+  suggest(s, k, focus, job, extend = true) {
+    const structures = job ? this.siteStructures(s, job, extend) : this.a;
+    const usable = (v) => !this.checkSite(s, k, v, false, structures);
     let anchor = this.own(s, 'hq')[0] || this.world.start(s),
       m = this.world.map;
     let offsets = {
@@ -352,7 +420,7 @@ class Match {
     const snap = (v) => this.snapSite(s, v, anchor);
     const remote = focus && dist(anchor, focus) > 410 && k !== 'dock';
     // Continue the most recent row, first along its existing bearing.
-    const built = this.own(s, k);
+    const built = structures.filter((b) => b.s === s && b.k === k && b.hp > 0 && !b.blockOnly);
     if (!remote && built.length && k !== 'dock') {
       const last = built[built.length - 1],
         prev = built[built.length - 2];
@@ -371,7 +439,7 @@ class Match {
         steps.unshift([(last.x - prev.x) / stride, (last.y - prev.y) / stride]);
       for (const [dx, dy] of steps) {
         const v = snap({ x: last.x + stride * dx, y: last.y + stride * dy });
-        if (!this.checkSite(s, k, v)) return v;
+        if (usable(v)) return v;
       }
     }
     if (remote) {
@@ -387,7 +455,7 @@ class Match {
             x: pier.x + r * Math.sin(i * 2.4),
             y: pier.y + r * Math.cos(i * 2.4),
           });
-          if (!this.checkSite(s, k, v)) return v;
+          if (usable(v)) return v;
         }
       }
       return null;
@@ -396,12 +464,12 @@ class Match {
       for (let i = 0; i < 125; i++) {
         let X = clamp(Math.round(anchor.x + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 40), 180, W - 180);
         let pos = snap({ x: X, y: southBank(s) ? m.bottom[X] * 2 - 164 : m.top[X] * 2 + 164 });
-        if (!this.checkSite(s, k, pos)) return pos;
+        if (usable(pos)) return pos;
       }
       return null;
     }
     // Search every nearby grid point, then outer bases if the home is full.
-    const hubs = this.a.filter((a) => a.s === s && a.hp > 0 && buildAnchor(a.k));
+    const hubs = structures.filter((a) => a.s === s && a.hp > 0 && !a.blockOnly && buildAnchor(a.k));
     if (remote) hubs.sort((a, b) => between(a, focus) - between(b, focus));
     for (const center of [{ x, y }, ...hubs]) {
       const at = snap(center);
@@ -410,7 +478,7 @@ class Match {
           for (let w = -i; w <= i; w++) {
             if (Math.max(Math.abs(u), Math.abs(w)) !== i) continue;
             const v = { x: at.x + ((u + w) * CELL) / 2, y: at.y + ((u - w) * CELL) / 2 };
-            if (!this.checkSite(s, k, v)) return v;
+            if (usable(v)) return v;
           }
       }
     }
@@ -450,7 +518,7 @@ class Match {
       for (const q of [p.queues[0], p.queues[1]]) {
         for (let i = 0; i < q.length; ) {
           const job = q[i];
-          if (this.prerequisite(s, job.k, owned)) {
+          if (this.prerequisite(s, job.k, owned) || (job.site && this.siteError(s, job, job.site))) {
             lost += job.cost;
             q.splice(i, 1);
           } else {
@@ -462,7 +530,7 @@ class Match {
       if (lost) {
         p.money += lost;
         refund += lost;
-        if (side == null) this.msg(s, '前置建筑已失去 · 队列退款 ' + fmt(lost), 'cancel');
+        if (side == null) this.msg(s, '建造条件已失效 · 队列退款 ' + fmt(lost), 'cancel');
       }
     }
     return refund;
@@ -582,36 +650,47 @@ class Match {
     return true;
   }
   cancel(s, tab, k, sourceId, head = false) {
-    const p = this.p[s],
-      q = p.queues[tab];
+    const q = this.p[s].queues[tab];
     if (!q.length) return false;
-    for (let i = head ? 0 : q.length - 1; i >= 0; i--)
-      if (q[i].k === k && (!sourceId || q[i].sourceId === sourceId)) {
-        const a = q.splice(i, 1)[0];
-        p.money += a.cost;
-        const extra = tab < 2 ? this.reconcileConstruction(s) : 0;
-        this.msg(s, D[k].name + (extra ? '及依赖项目' : '') + '已取消，返还 ' + fmt(a.cost + extra), 'cancel');
-        return true;
-      }
+    for (let i = head ? 0 : q.length - 1; i >= 0; i--) {
+      if (q[i].k === k && (!sourceId || q[i].sourceId === sourceId)) return this.cancelJob(s, q[i]);
+    }
     return false;
+  }
+  cancelJob(s, job, reason = '') {
+    const p = this.p[s],
+      d = D[job.k],
+      q = p.queues[d.tab],
+      index = q.indexOf(job);
+    if (index < 0) return false;
+    q.splice(index, 1);
+    p.money += job.cost;
+    if (d.b) this.world.buildRevision++;
+    const extra = d.b ? this.reconcileConstruction(s) : 0;
+    const why = reason ? '选址失效 · ' + reason : '已取消';
+    this.msg(s, d.name + (extra ? '及依赖项目' : '') + why + '，返还 ' + fmt(job.cost + extra), 'cancel');
+    return true;
   }
   place(s, k, v) {
     let d = D[k],
       p = this.p[s],
       q = p.queues[d.tab];
     if (!q[0] || q[0].k !== k || q[0].left > 0) return false;
-    const err = this.prerequisite(s, k) || this.checkSite(s, k, v);
+    const structures = s === 0 ? this.siteStructures(s, q[0], false) : this.a;
+    const err = this.prerequisite(s, k) || this.checkSite(s, k, v, false, structures);
     if (err) {
       this.msg(s, err, 'error');
       return false;
     }
-    q.shift();
+    const completed = q.shift();
     let a = this.add(k, s, v.x, v.y);
     this.refresh();
     this.notify('build', a);
     if (k === 'refinery') this.spawn(s, 'miner', a);
     if (k === 'missile') p.nuke = 100;
-    this.msg(s, d.name + '已就位' + (!statPower(p) ? ' · 电力不足' : ''), 'build');
+    // Keep the combat notification area free for attacks and power failures.
+    if (!completed.site || !statPower(p))
+      this.msg(s, d.name + '已就位' + (!statPower(p) ? ' · 电力不足' : ''), 'build');
     return true;
   }
   setRally(from, point) {
@@ -767,8 +846,9 @@ class Match {
       if (d.b && this.prerequisite(s, j.k)) continue;
       if (j.left > 0) {
         j.left = Math.max(0, j.left - step * (1 + 0.25 * Math.min(2, p.owned[source] - 1)));
-        if (!j.left && d.b) this.msg(s, d.name + '建造完成，点击放置', 'ready');
+        if (!j.left && d.b && !j.site) this.msg(s, d.name + '建造完成，点击放置', 'ready');
       }
+      if (j.left <= 0 && d.b && j.site) this.finishSite(s, j);
       if (j.left <= 0 && !d.b) {
         q.shift();
         const sources = this.own(s, d.from);

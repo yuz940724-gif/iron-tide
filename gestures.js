@@ -396,13 +396,13 @@ function fieldUp(e, p) {
   }
   if ((h.drag && mode !== 'patrol' && mode !== 'bomb') || h.button === 1) return;
   if (h.button === 2 && mode && !['march', 'move', 'rally', 'patrol', 'bomb'].includes(mode)) {
-    clearMode();
+    closeSitePlan();
     hud();
     return;
   }
   if (!h.button && !mode && inTag(p) && inTag(h.p)) return deploy();
   if (!mode && h.pressed && (!run.alive(h.pressed.id) || !run.visible(h.pressed))) return;
   const target = mode ? hitTest(p.x, p.y, !h.mouse) : h.pressed;
-  const preview = h.placing && plan && !run.checkSite(0, plan.k, plan);
+  const preview = h.placing && plan && !previewError();
   usePoint(locate(p.x, p.y), target, h.button === 2, preview);
 }

@@ -133,16 +133,26 @@ async function check(browser, width, height, full) {
       (await state()).queue[0].map((j) => j.k),
       ['power', 'refinery', 'barracks'],
     );
+    await press('tactical');
+    await press('sites');
+    assert.equal((await state()).mode, 'place');
     for (const kind of ['power', 'refinery', 'barracks']) {
-      const next = (await state()).queue[0][1];
-      await advance(kind);
-      await press('ready');
-      assert.equal((await state()).mode, 'place');
-      if (next) assert.equal((await state()).queue[0][1].left, next.left);
-      if (kind === 'power') await shot('grid');
+      if (kind === 'refinery') await shot('grid');
       await press('place');
-      assert((await state()).owned[kind], kind);
+      assert((await state()).queue[0].find((j) => j.k === kind).site, kind);
     }
+    const planned = await state();
+    assert.equal(planned.mode, '');
+    assert(!planned.owned.power);
+    assert.equal(new Set(planned.queue[0].map((j) => j.site.x + '/' + j.site.y)).size, 3);
+    await shot('planned');
+    await press('sites');
+    await press('nextSite');
+    await press('cancel');
+    assert.deepEqual((await state()).queue[0], planned.queue[0]);
+    await press('tactical');
+    await advance(27);
+    for (const k of ['power', 'refinery', 'barracks', 'miner']) assert.equal((await state()).owned[k], 1, k);
     assert.equal((await state()).queue[0].length, 0);
     await shot('base');
     await press('tab2');
