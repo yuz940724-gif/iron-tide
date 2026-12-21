@@ -64,7 +64,7 @@ function hitTest(x, y, isTouch = true, accept = null) {
     const [m, f] = unitArt(u);
     const boost = actorScale(u);
     const model = modelTiles.get(u);
-    if (model ? onModel(model, dx / boost, dy / boost) : onSprite(m, f, dx / boost, dy / boost)) {
+    if (model ? onModel(model, dx / boost, dy / boost) : onSprite(m, f, (u.turned ? -dx : dx) / boost, dy / boost)) {
       const z = u.y + (d.air ? H : d.water && !d.b ? -H : 0);
       if (z >= depth) {
         front = u;
@@ -72,7 +72,8 @@ function hitTest(x, y, isTouch = true, accept = null) {
       }
     }
     const size = d.size * cam.z * boost;
-    const r = Math.max(accept ? (isTouch ? 40 : 22) : isTouch ? 26 : 12, size * (d.b ? 0.47 : 0.53));
+    const wide = isTouch && typeof touchSettings !== 'undefined' && touchSettings.wide;
+    const r = Math.max(accept ? (wide ? 47 : isTouch ? 40 : 22) : wide ? 30 : isTouch ? 26 : 12, size * (d.b ? 0.47 : 0.53));
     const score = Math.hypot(dx, (dy + (d.b ? d.size * 0.16 : d.inf ? 11 : 9)) * (d.b ? 1.3 : 1.1)) * cam.z;
     if (score < r && score < cost) {
       cost = score;
@@ -431,7 +432,7 @@ function fieldUp(e, p) {
       const pad = Math.min(13, D[a.k].size * cam.z * actorScale(a) * 0.28);
       return v.x + pad >= x0 && v.y + pad >= y0 && v.x - pad <= x1 && v.y - pad <= y1;
     });
-    if (units.some(isArmy)) units = units.filter(isArmy);
+    if ((typeof touchSettings === "undefined" || touchSettings.skipMiners) && units.some(isArmy)) units = units.filter(isArmy);
     if (units.length) selectTroops(units, keys.has('Shift') || adding);
     else {
       clearMode();
@@ -454,5 +455,7 @@ function fieldUp(e, p) {
       ? hitTest(p.x, p.y, !h.mouse)
       : h.pressed;
   const preview = h.placing && plan && !previewError();
-  usePoint(locate(p.x, p.y), target, h.button === 2, preview);
+  const destination = locate(p.x, p.y);
+  if (typeof mobilePoint === 'function' && mobilePoint(destination,target,preview)) return;
+  usePoint(destination, target, h.button === 2, preview);
 }

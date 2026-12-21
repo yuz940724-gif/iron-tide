@@ -415,6 +415,16 @@ const lighting = {
   dock: [-20, -68],
   missile: [6, -104],
 };
+// The two isometric facings share one footprint. Keep the low-detail sprite
+// and alpha hit-test in sync with the high-detail rotated model.
+function orientedSprite(a,m,x,y,f=0,scale=1){
+  if(!a.turned) return sprite(m,x,y,f,scale);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(-1,1);
+  sprite(m,0,0,f,scale);
+  ctx.restore();
+}
 function drawActor(a) {
   const t = run.time,
     x = a.x,
@@ -499,13 +509,13 @@ function drawActor(a) {
     ctx.beginPath();
     ctx.rect(x - 150, y + 64, 300, -235 * (p + 0.1));
     ctx.clip();
-    if (!drawModel(tile, x, y, scale)) sprite(m, x, y, f);
+    if (!drawModel(tile, x, y, scale)) orientedSprite(a,m,x,y,f);
     ctx.restore();
     if (p < 0.85) {
       ctx.fillStyle = '#ffcd6cbb';
       ctx.fillRect(x - d.size * 0.46, y + 43 - 200 * p, d.size * 0.92, 2);
     }
-  } else if (!drawModel(tile, x, y - up, scale)) sprite(m, x, y - up, f, scale);
+  } else if (!drawModel(tile, x, y - up, scale)) orientedSprite(a,m,x,y-up,f,scale);
   if (a.k === 'heli' && !modelTiles.has(a)) {
     ctx.save();
     ctx.translate(x, y - up - 23);
@@ -775,7 +785,12 @@ function drawUnitMarks(nearby) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { a, p, x, y, rise, hw, active, detail } of candidates) {
+  for (const { a, p, x, y, rise, hw, active, detail, repeat } of candidates) {
+    // Each surviving role stays identifiable without a wall of repeated
+    // nameplates. Health bars and hit testing on every unit are unaffected.
+    const portable = typeof floatingHud !== 'undefined';
+    if (portable && !detail && repeat && !a.mineIssue) continue;
+    if (portable && active && sel.size === 1 && !a.mineIssue && !isFieldSupport(a) && !D[a.k].air) continue;
     const size = detail ? 12 : 11;
     const flight = D[a.k].air && a.s === 0 && (active || detail) && flightLabels[a.flight];
     const repairing = a.s === 0 && isAirRepairing(a) && statPower(run.p[0]);
@@ -805,7 +820,8 @@ function drawUnitMarks(nearby) {
       if (top < 1 || top + h > vh - 1) return false;
       const overlaps = (b) =>
         left < b.x + b.w + 2 && left + w + 2 > b.x && top < b.y + b.h + 2 && top + h + 2 > b.y;
-      return !unitMarks.some(overlaps) && !bodies.some(overlaps);
+      return !unitMarks.some(overlaps) && !bodies.some(overlaps)
+        && (!portable || !interfaceBounds.some(overlaps));
     }
     // Leave a short leader for the inspected actor inside a tight crowd.
     // Avoid pushing a label directly above the next row of units.
@@ -1076,6 +1092,13 @@ function drawBombTargets(g, small = false) {
     g.save();
     if (!small) g.setTransform(ratio, 0, 0, ratio, 0, 0);
     routeLine(g, p.x, p.y - (small ? 0 : flightHeight(plane) * cam.z), q.x, q.y, '#ff9771');
+    if (mode==='bomb' && typeof floatingHud!=='undefined' && plane.homeId) {
+      const home=run.alive(plane.homeId);
+      if(home){
+        const back=point(home);
+        routeLine(g,q.x,q.y,back.x,back.y,'#64ffd0');
+      }
+    }
     g.translate(q.x, q.y);
     g.beginPath();
     g.ellipse(0, 0, D.jet.splash * sx, D.jet.splash * sy, 0, 0, 2 * Math.PI);
@@ -1474,7 +1497,7 @@ function drawReservedSites(near) {
       c.setLineDash([5 / z, 3 / z]);
       diamond(x, y, d.size, '#56dfff45', '#a3edff');
       c.globalAlpha = active ? 0.55 : 0.34;
-      sprite(art[j.k + '0'], x, y);
+      orientedSprite(j.site,art[j.k + '0'],x,y);
       c.restore();
       const status = active ? (j.left ? Math.ceil(j.left) + 's' : '等扩建') : '已选址';
       label(x, y + d.size / 4 + 11 / z, plan ? n + ' ' + buildName(j.k) : status, '#a6eeff', 11);
@@ -1660,7 +1683,7 @@ function draw() {
     c.lineWidth = 2.6 / z;
     diamond(x, y, d.size, color + '69', color);
     c.globalAlpha = 0.77;
-    if (!drawModel(modelTiles.get(plan), x, y, 1)) sprite(art[plan.k + '0'], x, y);
+    if (!drawModel(modelTiles.get(plan), x, y, 1)) orientedSprite(plan,art[plan.k + '0'],x,y);
     c.globalAlpha = 1;
     label(x, y + d.size / 4 + 14 / z, bad || (plan.batch ? '点此定址' : '点此建造'), color, 14);
   }
@@ -1676,7 +1699,7 @@ function draw() {
   } else unitMarks = [];
   drawIncome(healing?.bodies);
   if (healing) drawHealing(healing);
-  drawConstructionQueue();
+  if (typeof floatingHud === 'undefined') drawConstructionQueue();
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';
@@ -1686,7 +1709,7 @@ function draw() {
   }
   let a = nearby.find((u) => u.s === 0 && u.k === 'mcv' && sel.has(u.id) && !u.moving);
   tagPos = null;
-  if (a && mode === '' && sel.size === 1) {
+  if (typeof floatingHud === 'undefined' && a && mode === '' && sel.size === 1) {
     const p = project(a);
     if (p.x > 60 && p.x < vw - 60 && p.y > 65 && p.y < vh - 82) {
       tagPos = { x: p.x - 55, y: p.y + Math.min(50, z * 35 + 10), w: 110, h: 36 };

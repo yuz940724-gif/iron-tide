@@ -355,7 +355,7 @@ function modelPose(a, mesh) {
   const parked = isParked(a),
     animate = !reducedMotion.matches;
   const snap = (v, n) => Math.round(v * n) / n;
-  const yaw = d.b ? 0 : snap(jointed ? state.course : dir, cam.z >= 2 ? 128 : 40);
+  const yaw = d.b ? (a.turned ? Math.PI / 2 : 0) : snap(jointed ? state.course : dir, cam.z >= 2 ? 128 : 40);
   const aim = jointed ? snap(angularDelta(dir - yaw), 96) : 0;
   let roll = 0,
     pitch = 0,

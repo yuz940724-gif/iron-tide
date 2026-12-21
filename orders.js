@@ -11,7 +11,7 @@ function doctrine(c) {
     effect: '所有防御塔射程提高 24%',
   };
 }
-const opt = storage.get('settings', { country: 0, diff: 1, map: 0 });
+const opt = storage.get('settings', { country: 0, diff: typeof floatingHud === 'undefined' ? 1 : 0, map: 0 });
 if (![2, 3, 4].includes(opt.size)) opt.size = 4;
 const volume = {
   effects: storage.get('effectsVolume', storage.get('sound', true) ? 30 : 0),
@@ -195,9 +195,10 @@ function restoreBattle(opts, saved) {
   // Frame the pass above the vehicle while keeping the deploy tag above
   // the bottom commands on short screens. Existing saves keep their camera.
   const openingZoom = clamp(Math.min(vw / 1080, vh / 832), vw < 480 ? 0.64 : 0.56, 1.12);
-  const lead = Math.max(0, Math.min(vh * 0.11, vh / 2 - 117));
-  cam = saved?.cam || { x: base().x, y: base().y, z: openingZoom };
-  if (!saved?.cam) cam.y = 2 * (groundY(base()) - lead / openingZoom);
+  const mobileHud = typeof floatingHud !== 'undefined';
+  const lead = mobileHud ? -14 : Math.max(0, Math.min(vh * 0.11, vh / 2 - 117));
+  cam = saved?.cam || { x: base().x, y: base().y, z: mobileHud ? clamp(vh/225, 1.15, 2.1) : openingZoom };
+  if (!saved?.cam) cam.y = 2 * (groundY(base()) - lead / cam.z);
   if (saved?.cam) {
     const ratio = W / (saved.match.mapWidth || 4800);
     cam = { ...cam, x: cam.x * ratio, y: cam.y * ratio };
@@ -238,7 +239,7 @@ function openPlan(job, batch = null) {
   }
   toastUntil = 0;
   mode = 'place';
-  plan = { ...pos, k, s: 0, job, batch };
+  plan = { ...pos, k, s: 0, job, batch, origin: { ...pos } };
   hudKey = '';
   const screen = project(pos);
   if (k === 'dock' || Math.abs(screen.x - vw / 2) > vw * 0.28 || Math.abs(screen.y - vh / 2) > vh * 0.24) {
@@ -394,7 +395,7 @@ function deploy() {
   if (m && run.deploy(m)) {
     tab = 0;
     choose([m], true);
-    zoomTo(Math.max(0.63, Math.min(cam.z, vw / 940, vh / 490)));
+    zoomTo(typeof floatingHud !== 'undefined' ? clamp(vh/430, 0.68, 1.3) : Math.max(0.63, Math.min(cam.z, vw / 940, vh / 490)));
     hud();
   }
 }
@@ -746,6 +747,7 @@ function openBuilding(a) {
     if (finished) return openPlan(finished);
   }
   buildingId = a.id;
+  if (typeof reopenFacility === 'function') reopenFacility();
   menuStamp = '';
   hud();
 }

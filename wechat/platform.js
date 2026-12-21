@@ -190,10 +190,10 @@ let sw = 0,
   safeX = 0,
   rightGap = 0,
   safeBottom = 0,
+  capsuleBottom = 0,
   capsuleX = 0,
-  barH = 0,
   buttonH = 0,
-  sideW = 0,
+  safeTop = 0,
   uiRatio = 1;
 function resize() {
   const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -205,12 +205,14 @@ function resize() {
   safeBottom = clamp(sh - safe.bottom, 0, 28);
   const menu = wx.getMenuButtonBoundingClientRect?.();
   capsuleX = menu?.left > sw * 0.55 ? menu.left - 8 : sw - rightGap;
-  barH = Math.max(40, Math.min(66, (menu?.bottom || 34) + 5));
+  safeTop = clamp(safe.top || 0, 0, sh * 0.12);
+  capsuleBottom = menu?.bottom || 0;
   buttonH = clamp(sh * 0.121, 42, 58);
-  sideW = Math.round(clamp((sw - safeX - rightGap) * 0.245, 156, 244));
-  vw = Math.floor(sw - safeX - sideW - rightGap);
-  vh = Math.floor(sh - barH - buttonH - safeBottom);
-  uiRatio = clamp(Math.min(info.pixelRatio || 1, Math.sqrt(2300000 / (sw * sh))), 1, 2);
+  // The camera fills the physical viewport. Safe-area padding only applies to controls.
+  vw = Math.floor(sw);
+  vh = Math.floor(sh);
+  const budget = touchSettings.economy ? 800000 : 2300000;
+  uiRatio = clamp(Math.min(info.pixelRatio || 1, Math.sqrt(budget / (sw * sh))), 1, touchSettings.economy ? 1.25 : 2);
   display.width = Math.round(sw * uiRatio);
   display.height = Math.round(sh * uiRatio);
   // Preserve a 1:1 pixel copy from the field to the phone display. The
@@ -223,15 +225,10 @@ function resize() {
   bounded();
   lastFog = lastMini = -100;
 }
-function constructionInset() {
-  return !mode && squadKeys.some((n) => groups[n]) ? 40 : 0;
-}
+const floatingHud = true;
 function markObstacles(blocked) {
-  const rect = { x: vw - 42, y: vh - 80, w: 42, h: 80 };
-  blocked.push(rect, { x: vw - 58, y: 0, w: 58, h: 78 });
-  if (!mode && squadKeys.some((n) => groups[n]))
-    blocked.push({ x: 0, y: vh - 43, w: 62 * squadKeys.filter((n) => groups[n]).length + 10, h: 43 });
-  return rect;
+  for (const r of interfaceBounds) blocked.push(r);
+  return {x:sw, y:sh, w:0, h:0};
 }
 function hideTip() {}
 function showBoxHint() {

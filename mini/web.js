@@ -69,13 +69,23 @@
   // Keep the preview tiles in sync with the packaged collision map.
   class PreviewImage extends Image {
     set src(url) {
-      super.src = url + '?v=17';
+      super.src = url + '?v=18';
     }
     get src() {
       return super.src;
     }
   }
+  const unified = new URLSearchParams(location.search).get('web') === '1';
+  const storeKey = (key) => (unified ? key : 'wx-preview-' + key);
   window.wx = {
+    toggleFullScreen: document.fullscreenEnabled
+      ? () => {
+          const action = document.fullscreenElement
+            ? document.exitFullscreen()
+            : document.documentElement.requestFullscreen();
+          action.catch(() => {});
+        }
+      : null,
     getWindowInfo,
     createCanvas() {
       if (!first) return document.createElement('canvas');
@@ -85,7 +95,7 @@
     createImage: () => new PreviewImage(),
     getFileSystemManager: () => ({
       readFile: ({ filePath, success, fail }) =>
-        fetch(filePath + '?v=17')
+        fetch(filePath + '?v=18')
           .then((r) => {
             if (!r.ok) throw Error(filePath);
             return r.arrayBuffer();
@@ -93,9 +103,9 @@
           .then((data) => success({ data }), fail),
     }),
     createWebAudioContext: () => new (window.AudioContext || window.webkitAudioContext)(),
-    getStorageSync: (key) => localStorage.getItem('wx-preview-' + key),
-    setStorageSync: (key, value) => localStorage.setItem('wx-preview-' + key, value),
-    removeStorageSync: (key) => localStorage.removeItem('wx-preview-' + key),
+    getStorageSync: (key) => localStorage.getItem(storeKey(key)),
+    setStorageSync: (key, value) => localStorage.setItem(storeKey(key), value),
+    removeStorageSync: (key) => localStorage.removeItem(storeKey(key)),
     // The browser fetches each referenced image itself, via the same relative paths.
     loadSubpackage: ({ success }) => queueMicrotask(success),
     onWindowResize: (fn) => (events.resize = fn),

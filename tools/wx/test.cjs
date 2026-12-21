@@ -113,9 +113,9 @@ async function waitFor(text) {
 }
 async function check() {
   const source = fs.readFileSync('game.js', 'utf8');
-  vm.runInContext(source, context, { filename: 'game.js' });
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'globalThis.findButton=id=>targets.find(t=>t.id===id);})();'), context, { filename: 'game.js' });
   paint();
-  tap('开始作战   ›');
+  tap('开始作战');
   await waitFor('重试');
   assert.deepEqual(failures, ['map3 simulated offline package failure']);
   tap('重试');
@@ -136,9 +136,14 @@ async function check() {
   callbacks.Show();
   callbacks.WindowResize();
   paint();
-  assert(texts.has('战局暂停'));
-  tap('继续作战');
-  tap('暂停');
+  assert(texts.has('战斗暂停'));
+  tap('继续战斗');
+  const r=context.findButton('pause');
+  assert(r);
+  const changedTouches=[{clientX:r.x+r.w/2, clientY:r.y+r.h/2,identifier:0}];
+  callbacks.TouchStart({changedTouches});
+  callbacks.TouchEnd({changedTouches});
+  paint();
   assert.equal(JSON.parse(save.get('tide-battle')).match.time, data.match.time);
   assert.equal(failures.length, 1);
   console.log(

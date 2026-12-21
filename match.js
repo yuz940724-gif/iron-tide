@@ -326,6 +326,7 @@ class Match {
       return false;
     }
     const moving = job.site && (job.site.x !== point.x || job.site.y !== point.y);
+    if (v.turned) point.turned = true;
     job.site = point;
     if (moving && buildAnchor(job.k)) {
       // Keep paid orders while editing the layout. A downstream project that
@@ -691,6 +692,7 @@ class Match {
     }
     const completed = q.shift();
     let a = this.add(k, s, v.x, v.y);
+    if (v.turned) a.turned = true;
     this.refresh();
     this.notify('build', a);
     if (k === 'refinery') this.spawn(s, 'miner', a);

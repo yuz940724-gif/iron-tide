@@ -14,11 +14,13 @@ function announce(text, tone, seconds = 2) {
   hud();
 }
 function cancelTouches() {
+  if (aimDrag) { clearMode(); aimDrag = null; }
   presses.clear();
   resetFieldInput();
 }
 function panel(name) {
   cancelTouches();
+  menuPick='';
   sheet = name;
   // A full-screen sheet hides the battlefield. Don't run an unseen battle.
   paused = !!run && !!name;
@@ -34,6 +36,7 @@ function finish() {
   storage.put('battle', null);
   resumeSave = null;
   panel('finish');
+  bitmap('victory.jpg').then(img=>{endArt=img;hud()}).catch(err=>console.warn(err));
   sfx.play(run.result === 0 ? 'win' : 'lose');
 }
 async function start(saved = null, opts = saved?.match.opt || newBattle()) {
@@ -69,6 +72,7 @@ async function start(saved = null, opts = saved?.match.opt || newBattle()) {
 function lobby() {
   if (run && run.result === -1 && !storeGame(true)) return;
   run = null;
+  resetMobile();
   loadingSave = null;
   releaseTemporaryArt();
   resumeSave = storage.get('battle', null);
@@ -84,6 +88,7 @@ function pageCommands(delta) {
 }
 function go(id, long = false) {
   hud();
+  if (mobileAction(id,long)) return;
   const suffix = Number(id.slice(-1));
   if (['country', 'diff', 'size'].includes(id.slice(0, -1)) || id === 'nextMap' || id === 'prevMap') {
     if (id.endsWith('Map')) opt.map = (opt.map + (id === 'nextMap' ? 1 : 2)) % maps.length;
@@ -144,6 +149,7 @@ function go(id, long = false) {
   }
   if (id.startsWith('batch')) {
     repeatOrder = Number(id.slice(5));
+    if (drawer && !sheet) return;
     panel('');
     return announce('下次训练 ×' + repeatOrder + ' · 点兵种卡下单');
   }
@@ -151,7 +157,7 @@ function go(id, long = false) {
     panel('');
     return run.study(0, suffix);
   }
-  if (id.startsWith('air')) {
+  if (/^air\d+$/.test(id)) {
     const unit = run.alive(Number(id.slice(3)));
     panel('');
     if (unit) selectTroops([unit], false, true);
@@ -193,7 +199,9 @@ function radarTouch(r, p, end) {
   if (['march', 'move', 'scan', 'nuke', 'rally', 'patrol', 'bomb'].includes(mode)) {
     if (!end) return;
     if (sheet) panel('');
-    usePoint(pt, null, true);
+    // A remote strike still needs a visible impact preview before confirmation.
+    if (mode === 'bomb') panTo(pt);
+    if (!mobilePoint(pt, null, false)) usePoint(pt, null, true);
   } else {
     panTo(pt);
     lastMini = -100;
@@ -204,7 +212,7 @@ function touch(t, phase) {
   if (hidden || loading) return;
   const key = t.identifier ?? 0,
     p = { x: t.clientX ?? t.pageX, y: t.clientY ?? t.pageY };
-  const local = { x: p.x - safeX, y: p.y - barH };
+  const local = p;
   const e = { pointerId: key, pointerType: 'touch', button: 0, type: 'pointer' + phase };
   let press = presses.get(key);
   if (phase === 'down') {
@@ -215,6 +223,9 @@ function touch(t, phase) {
     // Once a map gesture has started, its second finger always belongs to it.
     if (points.size && field) r = null;
     if (!r && !field) return;
+    if (!r && (quickOrders || peekQueue)) {
+      quickOrders=peekQueue=false;hud();return;
+    }
     if (presses.size && !points.size) return;
     if (points.size && r) return;
     press = { p, at: nowMs(), r, sheet, field: !r };
@@ -235,7 +246,11 @@ function touch(t, phase) {
   }
   const r = press.r,
     id = r.id;
-  if (id === 'radar' || id === 'overview') return radarTouch(r, p, end);
+  if (id === 'radar' || id === 'overview') {
+    if(id==='radar' && end && nowMs()-press.at>450 && dist(press.p,p)<12) return panel('map');
+    return radarTouch(r,p,end);
+  }
+  if (touchControl(press,p,end)) return;
   if (!end) return;
   const dx = press.p.x - p.x,
     dy = press.p.y - p.y;
@@ -308,7 +323,10 @@ wx.onAudioInterruptionBegin?.(silence);
 wx.onAudioInterruptionEnd?.(() => {
   if (!hidden) sounds();
 });
-wx.setPreferredFramesPerSecond?.(40);
+wx.setPreferredFramesPerSecond?.(touchSettings.economy?25:40);
+for (const [url,accept] of [['interface.png',img=>skin=img],['squad.png',img=>squadArt=img]]) {
+  bitmap(url).then(img=>{accept(img);hud()}).catch(err=>console.warn(err));
+}
 resize();
 resumeSave = storage.get('battle', null);
 sounds();

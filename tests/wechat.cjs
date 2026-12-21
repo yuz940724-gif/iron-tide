@@ -6,17 +6,17 @@ const assert = require('node:assert/strict');
 const url = process.argv[2] || 'http://127.0.0.1:18961/mini/';
 const probe = `
 globalThis.probe={
-  state:()=>({opt,sw,sh,barH,safeX,vw,vh,paused,loading,mode,sheet,cardPage,tab,targets,commandPause,cam,repeatOrder,alertText,
+  state:()=>({opt,sw,sh,safeX,vw,vh,paused,loading,mode,sheet,cardPage,tab,targets,commandPause,cam,repeatOrder,alertText,
     time:run?.time,owned:run?.p[0].owned,queue:run?.p[0].queues,price:run?.p[0].money,selected:run&&picked().map(a=>a.k),
     groups,slots:run&&squadUnits(1).length,army:run&&run.a.filter(ownUnit).map(a=>({k:a.k,order:a.order,flight:a.flight})),fail:loadFailure}),
-  at:k=>{const a=run.own(0,k)[0],p=project(a);return {x:safeX+p.x,y:barH+p.y-cam.z*(D[k].b?17:7)};},
+  at:k=>{const a=run.own(0,k)[0],p=project(a);return {x:p.x,y:p.y-cam.z*(D[k].b?17:7)};},
   advance:k=>{for(let i=0;i<(typeof k==='number'?k:D[k].time+1)/STEP&&run.result<0;i++)run.tick();paint();},
   stageTarget:()=>{
     const a=run.own(0,'rifle')[0];
     const b=run.add('rifle',1,a.x+140,a.y);
     panTo(b);lastFog=-1;paint();
     const p=project(b);
-    return {x:safeX+p.x+31,y:barH+p.y-9*cam.z,id:b.id};
+    return {x:p.x+31,y:p.y-9*cam.z,id:b.id};
   },
   clearTarget:id=>{run.a=run.a.filter(v=>v.id!==id);lastFog=-1;paint();},
   hide:suspendGame,show:resumeGame,
@@ -25,6 +25,7 @@ globalThis.probe={
   touch:(phase,pts)=>{for(const [id,x,y] of pts)touch({identifier:id,clientX:x,clientY:y},phase);paint();},
   change:()=>{wx.getWindowInfo=()=>({windowWidth:812,windowHeight:375,pixelRatio:3,safeArea:{left:44,top:0,bottom:354,right:768}});wx.getMenuButtonBoundingClientRect=()=>({left:674,bottom:38});resize();paint();},
   coverReady:()=>!!cover&&Object.keys(thumbs).length===3,
+  strikePreview:()=>waitingStrike && project(waitingStrike.loc),
   packages:()=>[...packages.keys()]
 };
 `;
@@ -60,7 +61,17 @@ async function check(browser, width, height, full) {
     height > width ? [width - y - h / 2, x + w / 2] : [x + w / 2, y + h / 2];
   const waitPaint = () =>
     page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
-  async function press(id, long = false) {
+  // Follow the same paths as a player. Never invoke a command directly.
+  const present=async id=>(await state()).targets.some(t=>t.id===id);
+  async function press(id,long=false) {
+    if(!await present(id) && ['tab0','tab1','tab2','tab3','tab4','tab5','deck','tactical','map','screen','home','sites'].includes(id)) {
+      if (await present('productionTabs')) await tapControl('productionTabs');
+      else if (await present('quick')) await tapControl('quick');
+      if (!await present(id) && await present('page')) await tapControl('page');
+    }
+    return tapControl(id,long);
+  }
+  async function tapControl(id, long = false) {
     const s = await state(),
       target = s.targets.find((v) => v.id === id);
     if (!target)
@@ -87,6 +98,7 @@ async function check(browser, width, height, full) {
     throw Error('missing card ' + k);
   }
   async function prepare(k) {
+    if (!await present('cardNext') && !await present('buy/'+k)) await press('tab0');
     await buy(k);
     await advance(k);
     await press('ready');
@@ -99,7 +111,9 @@ async function check(browser, width, height, full) {
     await waitPaint();
     await shot('lobby');
     await press('country1');
+    await press('pick/size');
     await press('size3');
+    await press('pick/diff');
     await press('diff0');
     if (full) await press('nextMap');
     await press('tree');
@@ -142,6 +156,7 @@ async function check(browser, width, height, full) {
       ['power', 'refinery', 'barracks'],
     );
     await press('tactical');
+    if(!await present('sites'))await press('tab0');
     await press('sites');
     assert.equal((await state()).mode, 'place');
     for (const kind of ['power', 'refinery', 'barracks']) {
@@ -154,7 +169,9 @@ async function check(browser, width, height, full) {
     assert(!planned.owned.power);
     assert.equal(new Set(planned.queue[0].map((j) => j.site.x + '/' + j.site.y)).size, 3);
     await shot('planned');
-    await press('sites');
+    await press('queue');
+    await shot('queue');
+    await press('site/0');
     await press('nextSite');
     await press('cancel');
     assert.deepEqual((await state()).queue[0], planned.queue[0]);
@@ -164,9 +181,11 @@ async function check(browser, width, height, full) {
     assert.equal((await state()).queue[0].length, 0);
     await shot('base');
     await press('tab2');
-    await press('deck');
     await press('batch5');
     await press('buy/rifle');
+    assert.equal((await state()).queue[2].length,0);
+    await shot('barracks');
+    await press('train');
     assert.equal((await state()).queue[2].length, 5);
     await advance(35);
     await press('tab5');
@@ -267,8 +286,11 @@ async function check(browser, width, height, full) {
     await prepare('airfield');
     await prepare('lab');
     await focus('airfield');
+    await press('hangarBuild');
     await buy('jet');
+    await press('train');
     await buy('fighter');
+    await press('train');
     await advance(40);
     await press('hangar');
     await shot('hangar');
@@ -277,10 +299,15 @@ async function check(browser, width, height, full) {
     await press(aircraft[0].id);
     await press('bomb');
     await press('map');
+    await shot('map');
     await press('overview');
+    assert.equal((await state()).mode,'bomb');
+    const aim = await page.evaluate(() => probe.strikePreview());
+    assert(Math.abs(aim.x - width / 2) < 10 && Math.abs(aim.y - height / 2) < 10);
+    await shot('bomb-target');
+    await press('strikeConfirm');
     assert((await state()).army.some((t) => t.k === 'jet' && t.flight === 'strike'));
     await focus('airfield');
-    await press('hangar');
     await press(aircraft[1].id);
     await press('patrol');
     await press('radar');
@@ -292,6 +319,9 @@ async function check(browser, width, height, full) {
     const air = (await state()).army;
     assert(air.some((t) => t.k === 'jet' && t.flight === 'ready'));
     assert(air.some((t) => t.k === 'fighter' && t.flight === 'patrol'));
+    await page.evaluate(()=>probe.focus('fighter'));
+    await waitPaint();
+    await shot('patrol');
     await press('return');
     await focus('barracks');
     await press('rally');
@@ -319,6 +349,7 @@ async function check(browser, width, height, full) {
     assert.deepEqual(start.selected, pinch.selected);
     assert.deepEqual(start.army, pinch.army);
     await press('pause');
+    await shot('pause');
     await press('sound');
     await press('mute');
     await press('back');

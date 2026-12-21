@@ -88,7 +88,7 @@ async function media() {
   }
   put('manifest.js', 'module.exports=' + JSON.stringify(manifests) + ';\n');
 }
-function bundle() {
+function bundle(iconNames) {
   const src = [
     'rules.js',
     'world.js',
@@ -107,11 +107,13 @@ function bundle() {
     'gestures.js',
     'teams.js',
     'wechat/hud.js',
+    'wechat/mobile.js',
+    'wechat/panels.js',
     'wechat/game.js',
   ]
     .map(read)
     .join('\n');
-  const result = transformSync(src, {
+  const result = transformSync('const iconNames=' + JSON.stringify(iconNames) + ';\n' + src, {
     format: 'iife',
     target: 'es2018',
     charset: 'utf8',
@@ -129,7 +131,7 @@ async function main() {
   settings();
   put('models/tide.bin', fs.readFileSync(path.join(root, 'art/models.bin')));
   if (!process.argv.includes('--code')) await media();
-  bundle();
+  bundle(await require('./interface.cjs')(root, put));
   const sizes = { main: 0 };
   for (const file of fs.readdirSync(output, { recursive: true })) {
     const p = fs.statSync(path.join(output, file));
