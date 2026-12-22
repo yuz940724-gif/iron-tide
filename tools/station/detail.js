@@ -392,7 +392,9 @@ function paint() {
   const deck = app.wide ? sideDeck(d) : d;
   if (inFocus()) focusOverlay(d, list);
   else {
-    tacticalStatus(app.wide ? { ...d, w: Math.min(323, d.w - deck.w - 12) } : d);
+    // Keep the space gained from the slim drawer on the battlefield.
+    const statusW = Math.min(323, d.w - Math.max(181, deck.w) - 12);
+    tacticalStatus(app.wide ? { ...d, w: statusW } : d);
     if (drawer) production(deck);
     else commands(mode ? d : deck, list);
   }

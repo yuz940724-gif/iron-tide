@@ -186,6 +186,14 @@ function stationRadarTouch(press, p, end) {
 }
 function trackGesture(pointerId, phase, p) {
   const press = presses.get(pointerId);
+  // A tap in a gap between production cards must not select the unit behind
+  // the drawer. Leave an existing map pinch and a drag out of a card alone.
+  if (trayBox?.compact && !points.size && !commandRing) {
+    if (phase === 'down' && p.x >= trayBox.x && p.y >= trayBox.top && !targetAt(p)) return;
+    // Accept a small slip into the gutter, never onto a neighbouring card.
+    if (phase === 'up' && !draft && press?.r?.id.startsWith('buy/') && dist(press.p, p) <= 8 && !targetAt(p))
+      p = press.p;
+  }
   if (dragBuilding(press, p, phase)) {
     if (phase === 'up') presses.delete(pointerId);
     return;
@@ -214,8 +222,11 @@ function trackGesture(pointerId, phase, p) {
 // The command deck floats on the right in landscape. Share its dimensions
 // between the camera, player input and HUD, including on rotation.
 function sideDeck(b) {
-  const w = Math.round(clamp(b.w * 0.245, 181, 224));
-  return { ...b, w, x: b.x + b.w - w };
+  // Use the actual safe width, not the phone model or canvas resolution.
+  // Two 55-wide cards and their gutter fit even on the smallest battlefield.
+  const compact = drawer && b.w < 660;
+  const w = Math.round(compact ? Math.max(115, b.w / 4) : clamp(b.w * 0.245, 181, 224));
+  return { ...b, w, x: b.x + b.w - w, compact };
 }
 function homeZoom() {
   const b = app.box;

@@ -104,9 +104,9 @@ async function run(browser, width, height, dpr) {
         !checkLayout().some((t) => t.id === 'menu'),
     );
     await shot('focus');
-    const checkFocus = async () => {
+    const checkTargets = async (required) => {
       const { targets, box } = await page.evaluate(() => ({ targets: checkLayout(), box: testApp.box }));
-      for (const key of ['grid', 'radar', 'tactical', 'focusView']) assert(targets.some((t) => t.id === key));
+      for (const key of required) assert(targets.some((t) => t.id === key), key);
       for (const t of targets) {
         assert(
           t.w >= 44 &&
@@ -127,7 +127,9 @@ async function run(browser, width, height, dpr) {
               JSON.stringify({ t, o, box }),
             );
       }
+      return { targets, box };
     };
+    const checkFocus = () => checkTargets(['grid', 'radar', 'tactical', 'focusView']);
     await checkFocus();
     await page.evaluate(() => {
       resetLayout(null);
@@ -234,6 +236,30 @@ async function run(browser, width, height, dpr) {
         }
       }
     }
+    // Test the drawer against the smaller mock host rectangle, including
+    // its gesture margins. Measure the first row rather than a title label.
+    await page.evaluate(() => {
+      testApp.canvasTrial = true;
+      testApp.host.refreshSafeArea();
+      testScene('');
+    });
+    await press('fullBattle');
+    await page.waitForFunction(() => testApp.turned && checkLayout().some((t) => t.id === 'start'));
+    await press('start');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'deploy'));
+    await press('deploy');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'buy/power'));
+    const required = ['buy/power', 'buy/refinery', 'buy/barracks', 'buy/factory', 'close', 'cycle', 'cards'];
+    const layout = await checkTargets(required);
+    const cards = layout.targets.filter((t) => t.id.startsWith('buy/'));
+    const left = Math.min(...cards.map((t) => t.x));
+    const right = Math.max(...cards.map((t) => t.x + t.w));
+    assert((right - left) / layout.box.w <= (width === 320 ? 0.26 : 0.27));
+    assert(cards.every((t) => t.w >= 55 && t.h >= 52));
+    await press('buy/power');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'autoSites'));
+    await checkTargets([...required, 'sites', 'autoSites']);
+    await shot('drawer');
     assert.deepEqual(errors, []);
     console.log(
       'PASS',
@@ -241,7 +267,7 @@ async function run(browser, width, height, dpr) {
       height,
       'DPR',
       dpr,
-      'safe/avoid areas, physical pointer, hide and resume, SDK portrait and rotated controls, safe fallback, focus and bounds',
+      'safe/avoid areas, physical pointer, hide and resume, SDK portrait and rotated controls, focus and drawer bounds',
     );
   } finally {
     await page.close();

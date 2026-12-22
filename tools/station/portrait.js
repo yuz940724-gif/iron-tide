@@ -320,8 +320,24 @@ function commands(d, list) {
 function planTitleSafe() {
   return plan ? (plan.batch ? planTitle() : buildName(plan.k) + ' · 拖动选址') : '选择位置';
 }
+const briefNeeds = {};
+for (const k of Object.keys(buildNames)) briefNeeds['需要' + D[k].name] = '需' + buildName(k);
+
+// The heading always reserves the same 44 units. Queueing the first job
+// can then reveal auto-placement without moving cards under a second tap.
+function compactHeading(x, y, w, text) {
+  const note = draft
+    ? draft.error || '松手搭建 · ' + buildName(draft.k)
+    : (nowMs() < toastUntil && screenMessage) || text;
+  const lines = note.length > 9 ? note.split(/ · |，/) : [note];
+  const tint = draft && !draft.error ? mint : gold;
+  plate(x, y + 2, w, 39, seaGlass, draft ? tint : '', 5);
+  words(lines[0], x + w / 2, y + (lines.length > 1 ? 14 : 22), 12, tint, 'center', w - 8, true);
+  if (lines.length > 1)
+    words(lines.slice(1).join(' · '), x + w / 2, y + 29, 11, ink, 'center', w - 8);
+}
 function production(d) {
-  const { x, w, h, y } = d,
+  const { x, w, h, y, compact } = d,
     p = run.p[0],
     a = buildingId && run.alive(buildingId);
   const hangar = a?.k === 'airfield' && drawerType === 'slots';
@@ -337,20 +353,23 @@ function production(d) {
         );
   const wide = app.wide,
     cols = wide ? 2 : w > 355 ? 4 : 3;
-  const bh = wide ? Math.min(79, (h - 146) / 2) : clamp(h * 0.097, 65, 74),
-    top = wide ? y + h - 2 * bh - 146 : y + h - 3 - buttonH - bh - 46,
+  const reserved = compact ? 144 : 146;
+  const bh = wide ? Math.min(79, (h - reserved) / 2) : clamp(h * 0.097, 65, 74),
+    top = wide ? y + h - 2 * bh - reserved : y + h - 3 - buttonH - bh - 46,
     cardY = top + (wide ? 45 : 36);
   const count = wide ? 4 : cols;
   cardPages = Math.max(1, Math.ceil(items.length / count));
   cardPage %= cardPages;
   const shown = items.slice(cardPage * count, (cardPage + 1) * count),
     cw = (w - 5 * (cols - 1)) / cols;
-  trayBox = { x, y: cardY, w, h: wide ? 2 * bh + 5 : bh };
+  trayBox = { x, y: cardY, w, h: wide ? 2 * bh + 5 : bh, compact, top };
   const jobs = p.queues[tab] || [];
   const text = hangar
     ? buildingStatus(a)
     : tab < 2
-      ? '拖到地图 · 双击快建'
+      ? compact
+        ? '拖放 · 双击快建'
+        : '拖到地图 · 双击快建'
       : a && producer(a)
         ? buildName(a.k) + ' · 点选训练'
         : tabs[tab] + ' · 点选排队';
@@ -364,6 +383,8 @@ function production(d) {
     const span = room < 188 ? room : Math.min(119, room * 0.48);
     button('autoSites', '自动选址', x + room - span, lineY, span, 44, 'primary', 14);
     if (room >= 188) displayLine({ ...d, w: room - span - 5 }, wide ? top + 5 : top, detail, '', gold);
+  } else if (compact) {
+    compactHeading(x, lineY, w, text);
   } else {
     if (draft) {
       plate(x, lineY, room, 44, seaGlass, draft.error ? '#ff9f72' : mint);
@@ -389,18 +410,41 @@ function production(d) {
       'center',
       w,
     );
+  const pressed = compact && presses.size ? presses.values().next().value.r?.id : '';
   shown.forEach((o, i) => {
     const k = hangar ? o.k : o.id,
       left = x + (i % cols) * (cw + 5),
       cy = cardY + Math.floor(i / cols) * (bh + 5);
+    const id = hangar ? 'air/' + o.id : 'buy/' + k;
+    const heldCard = pressed === id;
     const requirement = hangar ? '' : productionHint(k, selectedAirfield());
     const q = (p.queues[D[k].tab] || []).filter((job) => job.k === k);
-    plate(left, cy, cw, bh, q.length ? '#0b3d42f5' : seaGlass, requirement ? rim : q.length ? mint : edge);
+    plate(
+      left,
+      cy,
+      cw,
+      bh,
+      heldCard ? '#165151' : q.length ? '#0b3d42f5' : seaGlass,
+      heldCard ? gold : requirement ? rim : q.length ? mint : edge,
+      compact ? 5 : 7,
+    );
+    const badge = !hangar && bh >= 64;
+    const inset = compact && badge ? 18 : 2;
+    const name = compact && D[k].b ? buildName(k) : shortUnitName(k);
     ui.globalAlpha = requirement ? 0.63 : 1;
-    showIcon(k, left + 3, cy + 2, cw - 6, bh - 36);
+    showIcon(k, left + 3, cy + inset, cw - 6, bh - inset - (compact ? 29 : 34));
     ui.globalAlpha = 1;
-    words(shortUnitName(k), left + cw / 2, cy + bh - 26, 13, ink, 'center', cw - 6, true);
-    if (!hangar && bh >= 64) {
+    words(
+      name,
+      left + cw / 2,
+      cy + bh - (compact ? 23 : 26),
+      compact && name.length > 3 ? 12 : 13,
+      ink,
+      'center',
+      cw - 6,
+      true,
+    );
+    if (badge) {
       const watts = D[k].b ? D[k].power : -loadFor(k);
       const span = watts > 0 ? 47 : 39;
       plate(left + cw - span - 2, cy + 2, span, 17, '#061720e8', '', 3);
@@ -422,9 +466,9 @@ function production(d) {
         ? '排队 ×' + q.length
         : requirement || fmt(k === 'power' ? (run.rescuePrice(0) ?? costs(p.c, k)) : costs(p.c, k));
     words(
-      price,
+      compact ? briefNeeds[price] || price : price,
       left + cw / 2,
-      cy + bh - 11,
+      cy + bh - (compact ? 10 : 11),
       11,
       requirement ? muted : q.length ? mint : gold,
       'center',
@@ -433,7 +477,7 @@ function production(d) {
     );
     if (q[0] && p.queues[D[k].tab][0] === q[0])
       bar(left + 4, cy + bh - 4, cw - 8, 1 - q[0].left / (q[0].duration || D[k].time));
-    spot(hangar ? 'air/' + o.id : 'buy/' + k, left, cy, cw, bh);
+    spot(id, left, cy, cw, bh);
   });
   const options = [];
   if (hangar) options.push(['trainAir', '训练', 'primary']);
@@ -444,7 +488,15 @@ function production(d) {
   else options.push(['cycle', tabs[(tab + 1) % 5] + ' ›']);
   if (cardPages > 1) options.push(['cards', cardPage + 1 + '/' + cardPages + '  ›']);
   options.push(['close', '收起']);
-  if (wide) {
+  if (compact) {
+    // Keep category and next-page fixed when site tools appear. Keep
+    // collapse at bottom right even when there is only one page.
+    const site = options[0][0] === 'sites' ? options.shift() : null;
+    const bottom = options.splice(Math.min(2, options.length - 1));
+    if (site) bottom.unshift(site);
+    actionRow(options, x, y + h - 91, w, 44);
+    actionRow(bottom, x, y + h - 47, w, 44);
+  } else if (wide) {
     if (options.length > 2) {
       actionRow(options.slice(0, 2), x, y + h - 91, w, 44);
       actionRow(options.slice(2), x, y + h - 47, w, 44);

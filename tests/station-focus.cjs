@@ -36,7 +36,7 @@ globalThis.focusProbe={
       selected:selection.map(a=>a.id),orders:selection.map(a=>a.order?.kind),road:xy({x:sw*.6,y:sh*.55}),
       hq:visiblePoint('hq'),rifle:visiblePoint('rifle'),barracks:visiblePoint('barracks'),
       readySite:!!readyProject(p),repeat:repeatOrder,point:selected&&field(selected),site:v&&xy({x:v.x,y:v.y+30}),expected:draftSite,
-      cash:p.money,locked:tracking.locked,own:p.owned};
+      cash:p.money,locked:tracking.locked,own:p.owned,box:app.box,tray:trayBox};
   },
   readout(){
     const p=run.p[0],original=ui.fillText,labels=[];
@@ -208,6 +208,50 @@ globalThis.focusProbe={
     assert(s.drawer && s.own.hq && s.controls['buy/power'] && !s.focus);
     const cdp = await page.context().newCDPSession(page);
     const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    if (canvasTrial) {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await draw();
+      s = await state();
+      assert(s.wide && s.turned && s.tray.w / s.box.w <= 0.26);
+      const cards = ['buy/power', 'buy/refinery', 'buy/barracks', 'buy/factory'];
+      for (const id of cards) {
+        const c = s.controls[id];
+        assert(c.w >= 55 && c.h >= 52, id + ' too small');
+      }
+      const a = s.controls['buy/power'], b = s.controls['buy/refinery'];
+      assert(b.y - a.y - a.w >= 5);
+      await shot('compact-initial');
+      await press('cards');
+      assert((await state()).controls['buy/radar']);
+      await press('cards');
+      await press('cycle');
+      assert((await state()).controls['buy/turret']);
+      await press('close');
+      await tap((await state()).hq);
+      assert((await state()).controls['buy/power']);
+      // With the host upright, the divider between columns runs along
+      // the physical X axis. Tap in it, then lift just inside it.
+      const gap = { x: a.x, y: (a.y + b.y) / 2 };
+      await tap(gap);
+      const empty = await state();
+      assert(empty.drawer && !empty.job.length);
+      await touch('touchStart', [{ x: a.x, y: a.y + a.w / 2 - 2 }]);
+      await touch('touchMove', [gap]);
+      await touch('touchEnd');
+      await draw();
+      const queued = await state();
+      assert(queued.job.length === 1 && queued.job[0].k === 'power' && !queued.job[0].site);
+      assert(queued.controls.autoSites && queued.controls.sites);
+      for (const id of [...cards, 'cycle', 'cards']) assert.deepEqual(queued.controls[id], s.controls[id]);
+      await shot('compact-queue');
+      await touch('touchStart', [{ x: a.x, y: a.y }]);
+      await page.waitForTimeout(520);
+      await touch('touchEnd');
+      await draw();
+      const cancelled = await state();
+      assert.equal(cancelled.job.length, 0);
+      assert.equal(cancelled.cash, s.cash);
+    }
     const start = s.controls['buy/power'],
       end = s.site;
     await touch('touchStart', [{ x: start.x, y: start.y }]);
@@ -223,7 +267,14 @@ globalThis.focusProbe={
     s = await state();
     assert(s.job.length === 3 && s.job.every((j) => j.site));
     assert.equal(s.cash, 7750);
-    if (canvasTrial) await shot('turn-build');
+    if (canvasTrial) {
+      await shot('compact-drag-and-double-tap');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await draw();
+      assert.deepEqual((await state()).job, s.job);
+      await shot('turn-build');
+      console.log('PASS quarter-width drawer, paging, defense, gaps, hold, drag and double-tap at 568x320');
+    }
     const flip = async () => {
       if (canvasTrial) {
         if ((await state()).sheet !== 'menu') await press('menu');

@@ -12,9 +12,11 @@
 
 点兵营、战车工厂、机场等会打开对应面板。点选或框选己方部队、选择机位中的飞机或点「回前线」，面板会自动收起，镜头重新跟随部队。生产队列和已下达的作战指令保留。点「展开」可以查看全部指令。松岭防线开场保留完整对战入口和布阵操作。
 
+横握时，按钮可用宽度小于 660 个游戏逻辑像素会启用小屏生产栏。右栏约占可用宽度的四分之一，两列卡片各宽至少 55 个逻辑像素，间距 5 个逻辑像素。卡片使用「精炼厂」「兵营」等简称。单击排队后，翻页和切换类别的按钮留在原位。轻点卡片间隙不会选中地图上的部队。
+
 ## 竖屏画布内横握测试
 
-[打开小站竖屏模拟](https://yuz940724-gif.github.io/iron-tide/douyin/?v=7&scene=detail&view=canvas)，手机竖握进入，点「完整对战」后将手机顶部朝左。游戏画面顺时针旋转 90°，画布、系统方向和小站导航保持原样。选图或战局菜单中可「切回竖屏」。返回防守页时恢复竖排。没有有效安全区或空间不足时保持竖排，避免误触平台手势区。
+[打开小站竖屏模拟](https://yuz940724-gif.github.io/iron-tide/douyin/?v=8&scene=detail&view=canvas)，手机竖握进入，点「完整对战」后将手机顶部朝左。游戏画面顺时针旋转 90°，画布、系统方向和小站导航保持原样。选图或战局菜单中可「切回竖屏」。返回防守页时恢复竖排。没有有效安全区或空间不足时保持竖排，避免误触平台手势区。
 
 此链接为浏览器模拟。在 1.2.0 工具说明中，详情页仍要求竖屏，未确认强制横握的画面可以投稿。默认导出的小站工程保持竖屏。横握仅在测试工程中启用，正式投稿前要确认平台要求并用真机验证。
 
@@ -41,7 +43,7 @@ python3 -m http.server 8088 --bind 127.0.0.1 --directory h5
 
 ## 在小站模板里测试画布旋转
 
-独立源码包可用 [本地竖屏模拟](http://127.0.0.1:8088/?v=7&scene=detail&view=canvas) 试玩。已有官方模板和 SDK 时，在源码包根目录运行以下命令生成单独的 `station-rotation-test` 工程，供本地预览。请勿直接投稿测试工程。
+独立源码包可用 [本地竖屏模拟](http://127.0.0.1:8088/?v=8&scene=detail&view=canvas) 试玩。已有官方模板和 SDK 时，在源码包根目录运行以下命令生成单独的 `station-rotation-test` 工程，供本地预览。请勿直接投稿测试工程。
 
 ```sh
 node prepare.cjs --rotation-test --template /path/to/canvas-template
@@ -65,5 +67,5 @@ node prepare.cjs --check
 
 - `node tools/station/build.cjs` 从共享引擎和触屏控制生成场景及首屏图集，加 `--code` 只更新代码。生成器依赖 tools/wx 中的 npm 依赖。
 - `node tools/station/audio.cjs` 在开发阶段用 Chrome 和 ffmpeg 烘焙 44.1 kHz MP3。音频已随源码提供。
-- `node tests/station-sim.mjs` 检查波次和存档保护。安装 playwright-core 和 Chrome 后，`node tests/station.cjs` 在本地 HTTP 服务上验证跨场景和触控，`node tests/station-layout.cjs` 检查安全区、两种像素密度及前后台切换。`node tests/station-camera.cjs` 覆盖行军、手势接管、回基地、续战和自动选址。`node tests/station-grid.mjs` 检查电网与应急恢复。`node tests/station-v3.cjs` 通过浏览器触控验证拖建、双击、旋转、近景命中和跟飞。
+- `node tests/station-sim.mjs` 检查波次和存档保护。安装 playwright-core 和 Chrome 后，`node tests/station.cjs` 在本地 HTTP 服务上验证跨场景和触控，`node tests/station-layout.cjs` 检查安全区、三种像素密度、建筑面板宽度及前后台切换。`node tests/station-camera.cjs` 覆盖行军、手势接管、回基地、续战和自动选址。`node tests/station-grid.mjs` 检查电网与应急恢复。`node tests/station-v3.cjs` 通过浏览器触控验证拖建、双击、旋转、近景命中和跟飞。
 - `node tools/station/export.cjs ../station-source` 导出到仓库外的新目录。导出的 h5 目录可独立运行，prepare.cjs 只在导出副本中执行。
