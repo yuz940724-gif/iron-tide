@@ -1,16 +1,18 @@
 'use strict';
-// The rotated web shell is tested separately from SDK mode. Never route a
-// synthetic pointer directly into the game: use the visible viewport coords.
+// Drive the web shell, the inner canvas in a fixed portrait shell, or the
+// SDK coordinate path. All gestures start from visible viewport coordinates.
 const { chromium } = require('playwright-core'),
   assert = require('node:assert/strict'),
   path = require('node:path');
 const url = new URL(process.argv[2] || 'http://127.0.0.1:18684/douyin/');
 url.searchParams.set('scene', 'detail');
+const sdk = process.env.STATION_TURN_SDK === '1';
+const canvasTrial = sdk || url.searchParams.get('view') === 'canvas';
 const probe = `
 globalThis.focusProbe={
   state(){
     if(!active||!run||loading)return {};
-    const rect=display.getBoundingClientRect(), turned=document.body.classList.contains('turned');
+    const rect=display.getBoundingClientRect(), turned=app.turned||document.body.classList.contains('turned');
     const xy=({x,y})=>turned?
       {x:rect.right-y*rect.width/sh,y:rect.top+x*rect.height/sw}:
       {x:rect.left+x*rect.width/sw,y:rect.top+y*rect.height/sh};
@@ -40,6 +42,38 @@ globalThis.focusProbe={
       hasTouch: true,
       isMobile: true,
     });
+    if (sdk) {
+      // Supply canvas pixels exactly as in a device test build. No CSS
+      // transform or preview-only client coordinate path is available.
+      await page.route('**/view-options.js', (r) =>
+        r.fulfill({ contentType: 'text/javascript', body: 'export const testCanvasRotation=true;' }),
+      );
+      await page.route('**/main.js', async (r) => {
+        const res = await r.fetch();
+        const text = (await res.text()).replace(/preview:\s*!!dy.assetRoot/, 'preview:false');
+        await r.fulfill({ response: res, body: text });
+      });
+      await page.addInitScript(() => {
+        window.usedCanvasEvents = 0;
+        for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+          window.addEventListener(
+            name,
+            (e) => {
+              if (e.target.tagName !== 'CANVAS') return;
+              const c = e.target,
+                r = c.getBoundingClientRect();
+              Object.defineProperties(e, {
+                canvasX: { value: ((e.clientX - r.left) * c.width) / r.width },
+                canvasY: { value: ((e.clientY - r.top) * c.height) / r.height },
+                clientX: { value: NaN },
+                clientY: { value: NaN },
+              });
+              window.usedCanvasEvents++;
+            },
+            true,
+          );
+      });
+    }
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('response', (r) => {
@@ -84,6 +118,24 @@ globalThis.focusProbe={
     let s = await state();
     assert(!s.turned && !s.wide);
     const original = s.selected;
+    const shell = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('canvas'),
+          b = document.querySelector('#back').getBoundingClientRect();
+        return [
+          innerWidth,
+          innerHeight,
+          c.width,
+          c.height,
+          b.left,
+          b.top,
+          b.width,
+          b.height,
+          getComputedStyle(document.body).transform,
+          getComputedStyle(c).transform,
+        ];
+      });
+    const upright = await shell();
     await shot('entry');
     await press('focusView');
     s = await state();
@@ -100,6 +152,15 @@ globalThis.focusProbe={
     await press('fullBattle');
     s = await state();
     assert(s.turned && s.wide && s.sheet === 'setup');
+    if (canvasTrial) {
+      assert.deepEqual(await shell(), upright);
+      assert(await page.locator('#turn').isHidden());
+      await shot('turn-setup');
+      await press('flipBattle');
+      assert(!(await state()).turned);
+      await press('flipBattle');
+      assert((await state()).turned);
+    }
     await press('back');
     s = await state();
     assert(!s.turned && !s.wide);
@@ -112,6 +173,7 @@ globalThis.focusProbe={
     await press('tactical');
     s = await state();
     assert(s.cmd && s.turned);
+    if (canvasTrial) await shot('turn-mcv');
     await tap(s.point);
     s = await state();
     assert(s.drawer && s.own.hq);
@@ -132,22 +194,35 @@ globalThis.focusProbe={
     s = await state();
     assert(s.job.length === 3 && s.job.every((j) => j.site));
     assert.equal(s.cash, 7750);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await draw();
+    if (canvasTrial) await shot('turn-build');
+    const flip = async () => {
+      if (canvasTrial) {
+        if ((await state()).sheet !== 'menu') await press('menu');
+        await press('flipBattle');
+      } else await page.locator('#turn').click();
+      await draw();
+    };
+    if (!sdk) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await draw();
+      const r = await state();
+      assert(!r.turned && r.wide);
+      assert.deepEqual(s.job, r.job);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await draw();
+      assert((await state()).turned);
+    }
+    await flip();
     let r = await state();
-    assert(!r.turned && r.wide);
-    assert.deepEqual(s.job, r.job);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await draw();
-    assert((await state()).turned);
-    await page.locator('#turn').click();
-    await draw();
-    r = await state();
     assert(!r.turned && !r.wide);
     assert.deepEqual(s.job, r.job);
-    await page.locator('#turn').click();
-    await draw();
+    await flip();
     assert((await state()).turned);
+    if (canvasTrial) {
+      await press('back');
+      assert.deepEqual(await shell(), upright);
+      assert.deepEqual(s.job, (await state()).job);
+    }
     console.log(
       'PASS portrait entry, auto landscape, rotated drag & double tap, manual rotation, safe return',
     );
@@ -215,7 +290,9 @@ globalThis.focusProbe={
     await press('menu');
     await press('returnDefense');
     await page.waitForFunction(() => focusProbe.state().ready && !focusProbe.state().wide);
-    await page.setViewportSize({ width: 844, height: 390 });
+    if (canvasTrial) assert.deepEqual(await shell(), upright);
+    if (sdk) assert((await page.evaluate(() => window.usedCanvasEvents)) > 60);
+    else await page.setViewportSize({ width: 844, height: 390 });
     await draw();
     await press('tactical');
     await page.waitForTimeout(1250);

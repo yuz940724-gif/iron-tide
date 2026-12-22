@@ -83,9 +83,18 @@ async function run(browser, width, height, dpr) {
     await wait();
     await shot('field');
     const press = async (id) => {
-      const t = await page.evaluate((id) => checkLayout().find((t) => t.id === id), id);
+      // Locate the control using the display's true drawing matrix rather
+      // than copying the game's inverse input formula.
+      const t = await page.evaluate((id) => {
+        const t = checkLayout().find((t) => t.id === id);
+        if (!t) return;
+        const c = testApp.canvas,
+          m = testApp.g.getTransform();
+        const p = m.transformPoint({ x: t.x + t.w / 2, y: t.y + t.h / 2 });
+        return { x: (p.x * innerWidth) / c.width, y: (p.y * innerHeight) / c.height };
+      }, id);
       assert(t, 'SDK control missing ' + id);
-      await page.touchscreen.tap((t.x + t.w / 2) * unit, (t.y + t.h / 2) * unit);
+      await page.touchscreen.tap(t.x, t.y);
     };
     await press('focusView');
     await page.waitForFunction(
@@ -107,6 +116,59 @@ async function run(browser, width, height, dpr) {
     );
     await press('back');
     await page.waitForFunction(() => checkLayout().some((t) => t.id === 'fullBattle'));
+    await page.evaluate(() => {
+      testApp.canvasTrial = true;
+    });
+    await press('fullBattle');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'flipBattle'));
+    const rotated = await page.evaluate(() => ({
+      turned: testApp.turned,
+      wide: testApp.wide,
+      upright: testApp.canvas.height > testApp.canvas.width,
+      box: testApp.box,
+      host: document.body.classList.contains('turned'),
+    }));
+    assert(rotated.turned && rotated.wide && rotated.upright && !rotated.host);
+    const z = rotated.box;
+    assert(
+      z.x * unit >= 72 &&
+        (z.x + z.w) * unit <= height - 28 &&
+        z.y * unit >= 44 &&
+        (z.y + z.h) * unit <= width - 16,
+    );
+    await shot('rotated');
+    for (const n of ['menu', 'commands', 'setup', 'map', 'teams', 'tech', 'setup']) {
+      const controls = await page.evaluate((n) => {
+        testScene(n);
+        return checkLayout();
+      }, n);
+      for (const t of controls) {
+        assert(
+          t.x >= z.x - 0.01 &&
+            t.y >= z.y - 0.01 &&
+            t.x + t.w <= z.x + z.w + 0.01 &&
+            t.y + t.h <= z.y + z.h + 0.01,
+          JSON.stringify({ n, t, z }),
+        );
+        assert(t.w >= 43.99 && t.h >= 43.99, JSON.stringify({ n, t, z }));
+      }
+    }
+    await page.evaluate(() =>
+      resetLayout({
+        safeArea: { left: 16, right: innerWidth, top: 72, bottom: innerHeight - 28 },
+        avoidAreas: [{ x: innerWidth * 0.72, y: 0, width: innerWidth * 0.28, height: innerHeight }],
+      }),
+    );
+    await page.waitForFunction(() => !testApp.turned && !testApp.wide);
+    await page.evaluate(() => resetLayout(null));
+    assert(await page.evaluate(() => !testApp.turned && !testApp.wide));
+    await page.evaluate(() => testApp.host.refreshSafeArea());
+    await page.waitForFunction(() => testApp.turned && checkLayout().some((t) => t.id === 'flipBattle'));
+    await press('back');
+    await page.waitForFunction(() => !testApp.turned && checkLayout().some((t) => t.id === 'fullBattle'));
+    await page.evaluate(() => {
+      testApp.canvasTrial = false;
+    });
     for (const missing of [false, true]) {
       if (missing) await page.evaluate(() => resetLayout(null));
       box = await page.evaluate(() => testApp.box);
@@ -138,7 +200,7 @@ async function run(browser, width, height, dpr) {
       height,
       'DPR',
       dpr,
-      'safe/avoid areas, physical pointer, hide and resume, SDK portrait setup, focus and control bounds',
+      'safe/avoid areas, physical pointer, hide and resume, SDK portrait and rotated controls, safe fallback, focus and bounds',
     );
   } finally {
     await page.close();

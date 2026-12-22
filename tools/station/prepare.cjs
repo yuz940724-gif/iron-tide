@@ -14,8 +14,10 @@ function execute(...params) {
 const read = (p) => fs.readFileSync(p, 'utf8');
 function prepare() {
   if (!fs.existsSync(path.join(h5, 'scenes/detail.js'))) throw Error('请在导出目录运行 prepare.cjs');
-  const out = path.resolve(__dirname, 'station');
-  if (fs.existsSync(out)) throw Error('station 已存在。请保留原目录并使用新的导出副本。');
+  const trial = args.includes('--rotation-test');
+  const name = trial ? 'station-rotation-test' : 'station';
+  const out = path.resolve(__dirname, name);
+  if (fs.existsSync(out)) throw Error(name + ' 已存在。请保留原目录并使用新的导出副本。');
   let ref;
   const flag = args.indexOf('--template');
   if (flag >= 0) {
@@ -56,6 +58,13 @@ function prepare() {
   for (const f of fs.readdirSync(h5)) {
     if (['host.js', 'index.html', 'openplay.json'].includes(f)) continue;
     copy(h5, f);
+  }
+  if (trial) {
+    fs.writeFileSync(
+      path.join(out, 'view-options.js'),
+      '// Local on-device test only.\nexport const testCanvasRotation = true;\n',
+    );
+    console.log('画面旋转测试工程，仅供预览，正式版仍按竖屏制作。');
   }
   console.log('已生成独立小站工程', out);
   if (args.includes('--check') || args.includes('--pack')) execute('check', out);

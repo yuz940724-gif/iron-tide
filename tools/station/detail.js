@@ -16,7 +16,7 @@ async function preloadArt(id) {
   ]);
 }
 function attachDefense() {
-  setBrowserBattle(false);
+  app.setBattleView(false);
   focusBattle = false;
   defense = app.defense;
   restoreBattle(defense.match.opt, null);
@@ -73,11 +73,8 @@ async function startEncounter(saved = null, prepared = null) {
     }
   }
 }
-function setBrowserBattle(on, direct = false) {
-  if (app.preview) app.host.setBattleView?.(on, direct);
-}
 function selectMission(reset) {
-  setBrowserBattle(false);
+  app.setBattleView(false);
   if (!sessionDrill && run.result === -1) storeGame();
   if (reset) app.restart();
   retryStart = () => selectMission(false);
@@ -129,6 +126,7 @@ function go(id, long = false) {
     return;
   }
   if (!id.startsWith('buy/') || long) lastBuild = null;
+  if (id === 'flipBattle') return app.flipBattle();
   if (id === 'focusView') return toggleFocus();
   if (id === 'grid') return panel('grid');
   if (id === 'fastPower') return fastPower();
@@ -139,7 +137,7 @@ function go(id, long = false) {
   }
   if (sheet === 'commands' && id !== 'back') panel('');
   if (id === 'back') {
-    if (sheet === 'setup' && sessionDrill) setBrowserBattle(false);
+    if (sheet === 'setup' && sessionDrill) app.setBattleView(false);
     if (sheet === 'map' && mode === 'march') clearMode();
     panel(run.result >= 0 ? 'finish' : sessionDrill && defense.done && !completed ? 'outcome' : '');
     return;
@@ -150,7 +148,7 @@ function go(id, long = false) {
     return;
   }
   if (id === 'fullBattle' || id === 'setup' || id === 'directSetup') {
-    setBrowserBattle(true, id === 'directSetup');
+    app.setBattleView(true, id === 'directSetup');
     Object.assign(sceneConfig, opt);
     panel('setup');
     return;
@@ -184,7 +182,7 @@ function go(id, long = false) {
   if (id === 'resume') {
     const saved = storage.get('battle', null);
     if (saved) {
-      setBrowserBattle(true);
+      app.setBattleView(true);
       return startEncounter(JSON.parse(JSON.stringify(saved)));
     }
     return;
@@ -376,7 +374,7 @@ function go(id, long = false) {
 function paint() {
   targets = [];
   trayBox = footerBox = null;
-  ui.setTransform(app.scale, 0, 0, app.scale, 0, 0);
+  app.applyView(ui);
   ui.fillStyle = '#07171e';
   ui.fillRect(0, 0, sw, sh);
   if (loading) {
@@ -469,7 +467,7 @@ export function createScene() {
       suspended = false;
       if (!run || (sessionDrill && defense !== app.defense)) attachDefense();
       else if (sessionDrill) {
-        if (!completed) setBrowserBattle(false);
+        if (!completed) app.setBattleView(false);
         run.notify = eventFX;
         if (!completed) {
           if (defense.state === 'live') commandPause = defense.frozen;

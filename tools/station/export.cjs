@@ -20,6 +20,7 @@ for (const entry of [
   'detail',
   'scenes',
   'surface.js',
+  'view-options.js',
   'main.js',
   'services.js',
   'battle.js',

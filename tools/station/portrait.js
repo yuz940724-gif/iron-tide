@@ -490,8 +490,12 @@ function strategyScreen() {
   const left = x + 4,
     width = w - 8,
     foot = y + h - f - 2;
-  if (!short) words('钢铁潮汐    /    ' + maps[state.map], left, y + 10, 12, gold, 'left', width, true);
-  words(title, left, y + hh * 0.62, Math.floor(Math.min(32, hh * 0.44)), ink, 'left', width, true);
+  const switchable = app.canTurn && (hall || sheet === 'menu');
+  const titleWidth = width - (switchable ? 82 : 0);
+  if (switchable)
+    button('flipBattle', app.turned ? '切回竖屏' : '横握对战', left + width - 78, y, 78, 44, 'on', 13);
+  if (!short) words('钢铁潮汐    /    ' + maps[state.map], left, y + 10, 12, gold, 'left', titleWidth, true);
+  words(title, left, y + hh * 0.62, Math.floor(Math.min(32, hh * 0.44)), ink, 'left', titleWidth, true);
   const stack = (rows, top, bottom) => {
     if (app.wide && bottom - top < rows.length * 49) {
       const count =
@@ -757,6 +761,7 @@ function wideSetup({ x, y, w, h }, thumb) {
   shade(x, y, left, cardH, '#02182228', '#051517da');
   plate(x + 8, y + 8, 87, 27, '#071e27d9', '', 4);
   words('遭 遇 战', x + 51, y + 22, 14, ink, 'center', 80, true);
+  if (app.canTurn) button('flipBattle', '切回竖屏', x + left - 81, y, 78, 44, 'on', 13);
   button('prevMap', '‹', x + 5, y + cardH / 2 - 23, 46, 46, '', 25);
   button('nextMap', '›', x + left - 51, y + cardH / 2 - 23, 46, 46, '', 25);
   words(maps[c.map], center, y + cardH - 43, 21, ink, 'center', left - 18, true);

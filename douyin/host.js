@@ -6,6 +6,7 @@ export function webPreview() {
     label = document.querySelector('#host');
   const storageKey = 'iron-tide-station-preview-v1';
   const query = new URLSearchParams(location.search);
+  const canvasTrial = query.get('view') === 'canvas';
   const skirmish = query.get('play') === 'skirmish';
   let scene = skirmish || query.get('scene') === 'detail' ? 'detail' : 'feed';
   let layout,
@@ -56,7 +57,8 @@ export function webPreview() {
     document.body.dataset.scene = scene;
     enter.hidden = !ready || scene !== 'feed';
     back.hidden = !ready || scene !== 'detail';
-    label.textContent = scene === 'feed' ? '抖音小站  /  网页试玩' : '详情页试玩';
+    label.textContent =
+      scene === 'feed' ? '抖音小站  /  网页试玩' : canvasTrial ? '小站竖屏模拟' : '详情页试玩';
   }
   function snapshot() {
     const screen = document.getElementById('surface');
@@ -99,6 +101,7 @@ export function webPreview() {
   controls();
   return {
     skirmish,
+    canvasTrial,
     setBattleView,
     viewPoint(e, r) {
       const x = e.clientX - r.left,
