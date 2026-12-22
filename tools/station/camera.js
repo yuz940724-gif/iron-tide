@@ -171,6 +171,19 @@ function moveCamera(dt, snap = false) {
   cam.y += (2 * delta(ey, Math.min(13, usable * 0.036), t.dy, Math.min(38, usable * 0.07))) / cam.z;
   bounded();
 }
+// Holding a compact map opens the overview without losing the squad.
+// Only a tap or a deliberate drag changes the camera position.
+function stationRadarTouch(press, p, end) {
+  if (press.r.id === 'radar') {
+    const compact = inFocus(),
+      distance = dist(press.p, p);
+    const still = compact ? !press.scanning && distance < 6 : distance < 12;
+    if (end && still && nowMs() - press.at > 450) return panel('map');
+    if (compact && !end && still) return;
+  }
+  press.scanning = true;
+  radarTouch(press.r, p, end);
+}
 function trackGesture(pointerId, phase, p) {
   const press = presses.get(pointerId);
   if (dragBuilding(press, p, phase)) {
@@ -182,7 +195,7 @@ function trackGesture(pointerId, phase, p) {
   touch({ identifier: pointerId, clientX: p.x, clientY: p.y }, phase);
   if (!run || !tracking) return;
   syncTracking();
-  if (radar && (!business || business === 'bomb')) releaseCamera();
+  if (radar && press.scanning && (!business || business === 'bomb')) releaseCamera();
   if (
     phase === 'move' &&
     held?.drag &&

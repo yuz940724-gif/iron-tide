@@ -25,6 +25,14 @@ globalThis.v3={
   },
   step(t) {for(let i=0;i<Math.round(t*20);i++)run.tick(.05);paint()},
   blackout(){for(const a of run.own(0,'power'))a.hp=0;run.refresh();paint()},
+  raid(){
+    const p=run.p[0], plants=run.own(0,'power');
+    const hp=plants.map(a=>a.hp);
+    for(const a of plants)a.hp=0;
+    run.refresh();noteDanger(base());paint();
+    this.recover=()=>{plants.forEach((a,i)=>{a.hp=hp[i]});run.refresh();paint()};
+    return {use:p.use,out:p.out};
+  },
   screen(name){panel(name);paint()},
   fixture(){
     const b=base();
@@ -232,8 +240,21 @@ globalThis.v3={
     await shot('army-wide', 'device');
     await press('focusView');
     const focusKeys = (await state()).targets.map((t) => t.id).sort();
-    assert.deepEqual(focusKeys, ['advance', 'camera', 'focusView', 'home', 'tactical']);
+    assert.deepEqual(focusKeys, ['advance', 'camera', 'focusView', 'grid', 'home', 'radar', 'tactical']);
     await shot('army-focus', 'device');
+    await press('radar');
+    const outage = await page.evaluate(() => v3.raid());
+    await draw();
+    assert(outage.use > 0 && outage.out === 0);
+    await shot('raid-focus');
+    for (const id of ['radar', 'danger', 'grid']) await control(id);
+    await press('grid');
+    assert.equal((await state()).sheet, 'grid');
+    await press('back');
+    await press('danger');
+    assert(!(await state()).targets.some((t) => t.id === 'danger'));
+    await page.evaluate(() => v3.recover());
+    await press('camera');
     await press('focusView');
     for (const k of ['tank', 'rifle', 'fighter']) {
       await page.evaluate((k) => v3.focus(k), k);

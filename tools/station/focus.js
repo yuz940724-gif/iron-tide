@@ -76,16 +76,85 @@ function focusOrders(list) {
   if (sessionDrill && !completed && canDeployLine(team)) return ['line', '布阵', 'troop'];
   return team.some(isArmy) ? ['advance', '推进', 'forward'] : ['move', '移动', 'forward'];
 }
+// The same live radar texture and player ledger are used in both views.
+// A small drawn face still has a 44-unit hit area for tapping or holding.
+function focusStatus(d, p) {
+  const { x, y, w } = d;
+  const stacked = w < 213;
+  const pauseW = w < 277 ? 44 : 50,
+    expandW = w < 277 ? 50 : 66;
+  const buttons = stacked ? expandW : pauseW + expandW + 2;
+  const space = Math.min(154, w - buttons - 5);
+  const mapW = clamp(Math.round(space * 0.4), 44, 61),
+    sx = x + mapW + 3,
+    readoutW = space - mapW - 3;
+  const alarm = activeDanger();
+  plate(x, y, mapW, 44, seaGlass, alarm ? '#ff9176' : edge, 5);
+  ui.drawImage(radarCanvas, x + 2, y + 2, mapW - 4, 40);
+  spot('radar', x, y, mapW, 44);
+  if (alarm) {
+    // Keep attacks legible even when individual blips are only a pixel.
+    const mx = x + clamp((mapW * danger.x) / W, 6, mapW - 6);
+    const my = y + clamp((44 * danger.y) / H, 6, 38);
+    ui.save();
+    ui.beginPath();
+    ui.arc(mx, my, 4, 0, Math.PI * 2);
+    ui.fillStyle = '#f34932';
+    ui.fill();
+    ui.lineWidth = 1.5;
+    ui.strokeStyle = '#fff1b3';
+    ui.stroke();
+    ui.restore();
+    if (!onScreen(danger)) {
+      const beside = w >= space + buttons + 108;
+      const title = danger.k === 'hq' ? '基地' : shortUnitName(danger.k);
+      button(
+        'danger',
+        title + '遇袭',
+        beside ? sx + readoutW + 5 : x,
+        beside ? y : y + 46,
+        96,
+        44,
+        'alert',
+        12,
+      );
+    }
+  }
+  const outage = !statPower(p) && (p.use > 0 || p.hadPower);
+  const waiting = p.pendingLoad > 0;
+  const load = p.out ? p.use / p.out : 0;
+  const label = outage ? '停电' : waiting ? '缺电' : !p.out ? (p.owned.hq ? '待供电' : '待展开') : '';
+  const tint = outage ? '#ffad94' : waiting || load > 0.85 ? gold : p.out ? mint : muted;
+  plate(sx, y, readoutW, 44, outage ? '#481b1afa' : seaGlass, outage ? '#ff8366' : waiting ? gold : rim, 5);
+  const margin = readoutW < 75 ? 3 : 5,
+    icon = readoutW < 75 ? 12 : 14;
+  glyph('funds', sx + margin, y + 5, icon, 2);
+  glyph('power', sx + margin, y + 22, icon, statPower(p) && !waiting ? 3 : 2);
+  const tx = sx + margin + icon + 3,
+    textW = sx + readoutW - margin - tx;
+  words(fmt(p.money), tx, y + 12, 13, gold, 'left', textW, true);
+  const balance = p.use + '/' + p.out;
+  const power = label && (outage || waiting || textW >= 62) ? label + ' ' + balance : balance;
+  words(power, tx, y + 29, 12, tint, 'left', textW, true);
+  bar(sx + margin, y + 38, readoutW - 2 * margin, outage ? 1 : load, tint);
+  spot('grid', sx, y, readoutW, 44);
+  button(
+    'tactical',
+    commandPause ? '继续' : '暂停',
+    x + w - (stacked ? pauseW : buttons),
+    y,
+    pauseW,
+    44,
+    commandPause ? 'primary' : '',
+  );
+  button('focusView', '展开', x + w - expandW, y + (stacked ? 46 : 0), expandW, 44, 'on', 13, 'full');
+}
 function focusOverlay(d, list) {
   const { x, y, w, h } = d,
     right = x + w;
   const p = run.p[0],
     a = list[0];
-  // Only show a warning when an immediate decision is useful.
-  if (restartNeeded(p) && p.hadPower) button('grid', '补电', x, y, 66, 44, 'alert', 13, 'power');
-  else if (activeDanger() && !onScreen(danger)) button('danger', '遇袭', x, y, 66, 44, 'alert');
-  button('tactical', commandPause ? '继续' : '暂停', right - 118, y, 50, 44, commandPause ? 'primary' : '');
-  button('focusView', '展开', right - 66, y, 66, 44, 'on', 13, 'full');
+  focusStatus(d, p);
   const footer = y + h - 45;
   const [id, title, icon] = focusOrders(list);
   const width = id === 'deploy' ? 94 : 74;

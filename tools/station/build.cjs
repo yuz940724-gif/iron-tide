@@ -152,6 +152,10 @@ function bundle() {
         'if (finished) return openPlan(finished);',
         'if (sessionDrill && finished) return openPlan(finished);',
       ],
+      [
+        cut('wechat/game.js', "    if(id==='radar' && end", '  }\n  if (touchControl('),
+        '    return stationRadarTouch(press,p,end);\n',
+      ],
       ['bad = previewError(),', 'bad = plan.dragging ? plan.error : previewError(),'],
       ["plan.batch ? '点此定址'", "plan.dragging ? '松手搭建' : plan.batch ? '点此定址'"],
       ['(vh * 2) / H), 3.4);', '(vh * 2) / H), 10);'],

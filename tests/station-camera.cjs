@@ -195,7 +195,7 @@ async function test() {
     assert(Math.abs(s.cam.z - zoomed.cam.z) < 0.001);
     assert(Math.abs(s.selected[0].point.x - 195) < 150);
     await shot('return');
-    await press('focusView');
+    assert(!s.controls.some((t) => t.id === 'menu') && s.controls.some((t) => t.id === 'grid'));
     await press('radar', 0.66, 0.38);
     s = await state();
     assert.equal(s.locked, false);
@@ -214,7 +214,10 @@ async function test() {
     await ready();
     s = await state();
     assert(
-      !s.drawer && s.controls.some((t) => t.id === 'facility') && !s.controls.some((t) => t.id === 'radar'),
+      !s.drawer &&
+        s.controls.some((t) => t.id === 'facility') &&
+        s.controls.some((t) => t.id === 'radar') &&
+        !s.controls.some((t) => t.id === 'menu'),
     );
     await press('front');
     assert.deepEqual((await state()).tracked, squad);

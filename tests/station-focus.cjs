@@ -38,6 +38,12 @@ globalThis.focusProbe={
       readySite:!!readyProject(p),repeat:repeatOrder,point:selected&&field(selected),site:v&&xy({x:v.x,y:v.y+30}),expected:draftSite,
       cash:p.money,locked:tracking.locked,own:p.owned};
   },
+  readout(){
+    const p=run.p[0],original=ui.fillText,labels=[];
+    ui.fillText=function(s,...args){ labels.push(String(s));original.call(this,s,...args) };
+    try{paint()}finally{ui.fillText=original}
+    return {labels,money:String(fmt(p.money)),load:p.use+'/'+p.out};
+  },
   step(t){for(let i=0;i<t*20;i++)run.tick(.05);paint()}
 }
 `;
@@ -149,7 +155,14 @@ globalThis.focusProbe={
     s = await state();
     assert(s.focus && s.cmd);
     assert.deepEqual(s.selected, original);
-    assert.deepEqual(Object.keys(s.controls).sort(), ['camera', 'focusView', 'line', 'tactical']);
+    assert.deepEqual(Object.keys(s.controls).sort(), [
+      'camera',
+      'focusView',
+      'grid',
+      'line',
+      'radar',
+      'tactical',
+    ]);
     await shot('entry-focus');
     await press('line');
     assert.equal((await state()).mode, 'line');
@@ -181,7 +194,14 @@ globalThis.focusProbe={
     await press('tactical');
     s = await state();
     assert(s.cmd && s.turned && s.focus && !s.drawer);
-    assert.deepEqual(Object.keys(s.controls).sort(), ['camera', 'deploy', 'focusView', 'tactical']);
+    assert.deepEqual(Object.keys(s.controls).sort(), [
+      'camera',
+      'deploy',
+      'focusView',
+      'grid',
+      'radar',
+      'tactical',
+    ]);
     if (canvasTrial) await shot('turn-mcv');
     await tap(s.point);
     s = await state();
@@ -255,6 +275,40 @@ globalThis.focusProbe={
     assert(s.focus && s.selected.length >= 4 && s.locked && s.controls.home && !s.drawer);
     assert.equal(s.repeat, 1);
     await shot('focused-army');
+    const funds = await page.evaluate(() => focusProbe.readout());
+    assert(funds.labels.includes(funds.money) && funds.labels.includes(funds.load), JSON.stringify(funds));
+    assert.equal(funds.load, '65/185');
+    await press('grid');
+    assert.equal((await state()).sheet, 'grid');
+    await press('back');
+    const map = s.controls.radar;
+    assert(map.w >= 44 && map.w <= 62 && map.h === 44);
+    await touch('touchStart', [{ x: map.x, y: map.y }]);
+    await page.waitForTimeout(540);
+    await touch('touchEnd');
+    await draw();
+    assert.equal((await state()).sheet, 'map');
+    await press('back');
+    r = await state();
+    assert(r.focus && r.locked);
+    assert.deepEqual(r.selected, s.selected);
+    assert.deepEqual(r.cam, s.cam);
+    await press('radar');
+    r = await state();
+    assert(r.focus && !r.locked && Math.abs(r.cam.x - s.cam.x) > 200);
+    assert.deepEqual(r.orders, s.orders);
+    await press('camera');
+    assert((await state()).locked);
+    // Drag a short distance and hold. Releasing must not open the full map.
+    await touch('touchStart', [{ x: map.x, y: map.y }]);
+    await touch('touchMove', [{ x: map.x, y: map.y + 9 }]);
+    await page.waitForTimeout(505);
+    await touch('touchEnd');
+    await draw();
+    r = await state();
+    assert(r.focus && !r.locked && r.sheet === '');
+    await press('camera');
+    console.log('PASS focused money, live power, grid, hold map, tap, drag and refollow');
     await press('advance');
     assert.equal((await state()).sheet, 'map');
     await press('overview');

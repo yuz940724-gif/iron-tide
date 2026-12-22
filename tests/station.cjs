@@ -226,7 +226,7 @@ globalThis.stationTest={
       const resumed = await state();
       assert(resumed.owned.power);
       assert.equal(resumed.map, 2);
-      assert(!resumed.targets.some((t) => t.id === 'radar'));
+      assert(resumed.targets.some((t) => t.id === 'radar') && !resumed.targets.some((t) => t.id === 'menu'));
       await click('focusView');
       await click('menu');
       await click('setup');

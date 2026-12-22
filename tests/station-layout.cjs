@@ -98,9 +98,50 @@ async function run(browser, width, height, dpr) {
     };
     await press('focusView');
     await page.waitForFunction(
-      () => checkLayout().some((t) => t.id === 'focusView') && !checkLayout().some((t) => t.id === 'radar'),
+      () =>
+        checkLayout().some((t) => t.id === 'focusView') &&
+        checkLayout().some((t) => t.id === 'radar') &&
+        !checkLayout().some((t) => t.id === 'menu'),
     );
     await shot('focus');
+    const checkFocus = async () => {
+      const { targets, box } = await page.evaluate(() => ({ targets: checkLayout(), box: testApp.box }));
+      for (const key of ['grid', 'radar', 'tactical', 'focusView']) assert(targets.some((t) => t.id === key));
+      for (const t of targets) {
+        assert(
+          t.w >= 44 &&
+            t.h >= 44 &&
+            t.x >= box.x &&
+            t.y >= box.y &&
+            t.x + t.w <= box.x + box.w + 0.01 &&
+            t.y + t.h <= box.y + box.h + 0.01,
+          JSON.stringify({ t, box }),
+        );
+        for (const o of targets)
+          if (t !== o)
+            assert(
+              t.x + t.w <= o.x + 0.01 ||
+                o.x + o.w <= t.x + 0.01 ||
+                t.y + t.h <= o.y + 0.01 ||
+                o.y + o.h <= t.y + 0.01,
+              JSON.stringify({ t, o, box }),
+            );
+      }
+    };
+    await checkFocus();
+    await page.evaluate(() => {
+      resetLayout(null);
+      testScene('');
+    });
+    await checkFocus();
+    await page.evaluate(() => {
+      testApp.host.refreshSafeArea();
+      testScene('');
+    });
+    await press('grid');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'back'));
+    await press('back');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'focusView'));
     await press('focusView');
     await page.waitForFunction(() => checkLayout().some((t) => t.id === 'fullBattle'));
     await press('fullBattle');
