@@ -7,12 +7,13 @@ function actionRow(items, x, y, w, h = 48, gap = 5) {
 }
 function tacticalStatus({ x, y, w, h }) {
   const p = run.p[0],
-    small = w < 256;
+    small = w < 256,
+    showFocus = !mode && !drawer;
   const mw = clamp(w * 0.21, 48, 75),
     mh = small ? 44 : 57;
   const b = x + mw + 4,
     l = w - mw - 4,
-    n = small ? 2 : 3;
+    n = small || !showFocus ? 2 : 3;
   const aw = clamp((l - 76) / n - 3, 44, 54);
   const width = l - n * (aw + 3);
   const icons = width >= 76;
@@ -54,17 +55,8 @@ function tacticalStatus({ x, y, w, h }) {
   const r = x + w;
   const tx = r - aw - (n - 1) * (aw + 3);
   button('tactical', commandPause ? '继续' : '暂停', tx, y, aw, 44, commandPause ? 'primary' : '', 13);
-  if (!mode)
-    button(
-      'focusView',
-      focusBattle ? '还原' : '聚焦',
-      small ? r - aw : r - aw * 2 - 3,
-      small ? y + 46 : y,
-      aw,
-      44,
-      focusBattle ? 'on' : '',
-      13,
-    );
+  if (showFocus)
+    button('focusView', '聚焦', small ? r - aw : r - aw * 2 - 3, small ? y + 46 : y, aw, 44, '', 13);
   button('menu', '战局', r - aw, y, aw, 44, '', 13);
   const q = projects(p),
     cap = sessionDrill && !completed ? '防守 ' + defense.wave + '/3' : fieldTitle(run);

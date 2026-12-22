@@ -159,6 +159,7 @@ async function test() {
     await press('camera');
     assert((await state()).locked);
     await press('tactical');
+    await press('focusView');
     await press('line');
     const frozen = (await state()).cam;
     await step(2);
@@ -194,6 +195,7 @@ async function test() {
     assert(Math.abs(s.cam.z - zoomed.cam.z) < 0.001);
     assert(Math.abs(s.selected[0].point.x - 195) < 150);
     await shot('return');
+    await press('focusView');
     await press('radar', 0.66, 0.38);
     s = await state();
     assert.equal(s.locked, false);
@@ -210,6 +212,10 @@ async function test() {
     assert.equal((await state()).sheet, 'setup');
     await press('resume');
     await ready();
+    s = await state();
+    assert(
+      !s.drawer && s.controls.some((t) => t.id === 'facility') && !s.controls.some((t) => t.id === 'radar'),
+    );
     await press('front');
     assert.deepEqual((await state()).tracked, squad);
     await press('advance');

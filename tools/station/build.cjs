@@ -141,7 +141,17 @@ function bundle() {
       ),
     [
       ['cam.x = a.x;\n    cam.y = 2 * groundY(a);', 'centerStation(a);'],
-      [cut('orders.js', '    zoomTo(typeof floatingHud', '    hud();'), '    cam.z=homeZoom(); panTo(m);\n'],
+      // Open on deploy before framing the HQ, so it clears the side panel.
+      [
+        cut('orders.js', '    zoomTo(typeof floatingHud', '    hud();'),
+        '    drawer=true; cam.z=homeZoom(); panTo(m);\n',
+      ],
+      // In a full match the HQ always opens construction. Completed jobs
+      // stay in the queue with manual / automatic site controls available.
+      [
+        'if (finished) return openPlan(finished);',
+        'if (sessionDrill && finished) return openPlan(finished);',
+      ],
       ['bad = previewError(),', 'bad = plan.dragging ? plan.error : previewError(),'],
       ["plan.batch ? '点此定址'", "plan.dragging ? '松手搭建' : plan.batch ? '点此定址'"],
       ['(vh * 2) / H), 3.4);', '(vh * 2) / H), 10);'],

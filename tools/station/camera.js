@@ -31,6 +31,12 @@ function syncTracking() {
   if (!t || t.selection === sel) return;
   t.selection = sel;
   t.watching = picked().filter(ownUnit);
+  // Taps, group selection, hangar slots and returning to the front all
+  // arrive here. A manual expansion stays open until leaving production.
+  if (!sessionDrill && drawer && t.watching.length) {
+    closeProduction();
+    focusBattle = true;
+  }
   t.locked = !!t.watching.length;
   t.lead = t.last = null;
   t.dx = t.dy = 0;
@@ -60,9 +66,9 @@ function returnToAction() {
     if (!group.length) return announce('还没有部队，先在兵营训练步兵');
     cam.z = t.army.some(ownUnit) ? t.zoom : clamp(app.box.w / 465, 0.55, 0.98);
     choose(group);
-    drawer = false;
     adding = false;
     syncTracking();
+    drawer = false;
   }
   t.locked = true;
   t.last = null;

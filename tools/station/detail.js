@@ -50,10 +50,14 @@ async function startEncounter(saved = null, prepared = null) {
     await preloadArt(assetIndex(opts.map, saved));
     if (id !== loadSequence) return;
     sessionDrill = false;
-    focusBattle = false;
+    focusBattle = true;
     writableBattle = canSave;
     restoreBattle(opts, saved);
     if (!saved) pointAtHome();
+    // Restoring the previous selection is not a tap on a production building.
+    // Prime the shared selection cache so only a fresh tap opens its drawer.
+    syncMobile(picked());
+    closeProduction();
     resetTracking(saved);
     toastUntil = 0;
     missionSeen = false;
@@ -258,13 +262,7 @@ function go(id, long = false) {
     else openBuilding(base());
     return;
   }
-  if (id === 'close') {
-    drawer = false;
-    chosenUnit = '';
-    repeatOrder = 1;
-    operationPage = cardPage = 0;
-    return;
-  }
+  if (id === 'close') return closeProduction();
   if (id === 'build') {
     buildingId = 0;
     drawer = true;

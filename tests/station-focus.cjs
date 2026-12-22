@@ -17,6 +17,14 @@ globalThis.focusProbe={
       {x:rect.right-y*rect.width/sh,y:rect.top+x*rect.height/sw}:
       {x:rect.left+x*rect.width/sw,y:rect.top+y*rect.height/sh};
     const field=point=>xy(project(point));
+    const visiblePoint=k=>{
+      for(const a of run.own(0,k)){
+        const v=project(a);
+        v.y-=(D[k].b?14:9)*cam.z;
+        if(!inside(app.box,v)||targets.some(t=>inside(t,v))||hitTest(v.x,v.y)!==a)continue;
+        return {...xy(v),id:a.id};
+      }
+    };
     const selection=picked();
     const selected=selection[0];
     const p=run.p[0],q=projects(p);
@@ -24,13 +32,13 @@ globalThis.focusProbe={
     const v=draftSite&&project(draftSite);
     const controls=Object.fromEntries(targets.map(t=>[t.id,{...xy({x:t.x+t.w*.5,y:t.y+t.h*.5}),w:t.w,h:t.h}]));
     return {turned,wide:app.wide,sheet,cmd:commandPause,ready:!!targets.length,focus:inFocus(),mode,
-      drawer,job:q.map(({k,site})=>({k,site})),controls,cam:{...cam},time:run.time,
+      drawer,message:nowMs()<toastUntil?screenMessage:'',job:q.map(({k,site})=>({k,site})),controls,cam:{...cam},time:run.time,
       selected:selection.map(a=>a.id),orders:selection.map(a=>a.order?.kind),road:xy({x:sw*.6,y:sh*.55}),
-      point:selected&&field(selected),site:v&&xy({x:v.x,y:v.y+30}),expected:draftSite,
+      hq:visiblePoint('hq'),rifle:visiblePoint('rifle'),barracks:visiblePoint('barracks'),
+      readySite:!!readyProject(p),repeat:repeatOrder,point:selected&&field(selected),site:v&&xy({x:v.x,y:v.y+30}),expected:draftSite,
       cash:p.money,locked:tracking.locked,own:p.owned};
   },
-  step(t){for(let i=0;i<t*20;i++)run.tick(.05);paint()},
-  open(){openBuilding(run.own(0,'barracks')[0]);paint()}
+  step(t){for(let i=0;i<t*20;i++)run.tick(.05);paint()}
 }
 `;
 (async () => {
@@ -172,11 +180,12 @@ globalThis.focusProbe={
     await draw();
     await press('tactical');
     s = await state();
-    assert(s.cmd && s.turned);
+    assert(s.cmd && s.turned && s.focus && !s.drawer);
+    assert.deepEqual(Object.keys(s.controls).sort(), ['camera', 'deploy', 'focusView', 'tactical']);
     if (canvasTrial) await shot('turn-mcv');
     await tap(s.point);
     s = await state();
-    assert(s.drawer && s.own.hq);
+    assert(s.drawer && s.own.hq && s.controls['buy/power'] && !s.focus);
     const cdp = await page.context().newCDPSession(page);
     const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
     const start = s.controls['buy/power'],
@@ -227,21 +236,25 @@ globalThis.focusProbe={
       'PASS portrait entry, auto landscape, rotated drag & double tap, manual rotation, safe return',
     );
     await step(26);
-    await press('focusView');
+    await press('close');
     assert((await state()).focus);
     await press('facility');
     assert((await state()).drawer);
     await press('close');
     assert((await state()).focus);
-    await page.evaluate(() => focusProbe.open());
+    const barracks = (await state()).barracks;
+    assert(barracks, 'barracks not visible');
+    await tap(barracks);
+    assert((await state()).controls['buy/rifle']);
     await press('batch');
     await press('buy/rifle');
     await step(20);
-    await press('close');
-    assert((await state()).focus);
+    assert((await state()).drawer, 'training should not dismiss production');
     await press('front');
     s = await state();
-    assert(s.focus && s.selected.length >= 4 && s.locked);
+    assert(s.focus && s.selected.length >= 4 && s.locked && s.controls.home && !s.drawer);
+    assert.equal(s.repeat, 1);
+    await shot('focused-army');
     await press('advance');
     assert.equal((await state()).sheet, 'map');
     await press('overview');
@@ -287,6 +300,38 @@ globalThis.focusProbe={
     r = await state();
     assert(!r.focus && r.controls.radar && r.controls.more);
     assert.deepEqual(r.selected, s.selected);
+    // Use the real battlefield hit boxes. Tapping a soldier with construction
+    // open must take us straight back into focus even from a manual expansion.
+    await press('home');
+    r = await state();
+    assert(r.drawer && r.controls['buy/power']);
+    await press('buy/power');
+    r = await state();
+    assert(r.drawer && r.job.length === 1 && !r.job[0].site);
+    await shot('manage-base');
+    assert(r.rifle, 'No infantry accessible at base');
+    await tap(r.rifle);
+    let returned = await state();
+    assert.deepEqual(returned.selected, [r.rifle.id]);
+    assert(returned.focus && !returned.drawer && returned.locked && !returned.controls['buy/power']);
+    assert.deepEqual(returned.job, r.job);
+    assert.equal(returned.message, '');
+    assert.equal(returned.cash, r.cash);
+    await shot('selected-rifle');
+    await press('home');
+    await press('close');
+    await step(8);
+    r = await state();
+    assert(r.focus && r.readySite && r.hq);
+    await tap(r.hq);
+    r = await state();
+    assert(r.drawer && r.readySite && r.mode === '' && r.controls['buy/power'] && r.controls.autoSites);
+    await press('front');
+    returned = await state();
+    assert(returned.focus && returned.readySite && !returned.drawer && returned.selected.length === 1);
+    assert.equal(returned.orders[0], 'march');
+    console.log('PASS direct base and infantry taps, auto focus, ready queue, front recall and orders');
+    await press('focusView');
     await press('menu');
     await press('returnDefense');
     await page.waitForFunction(() => focusProbe.state().ready && !focusProbe.state().wide);

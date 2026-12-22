@@ -228,10 +228,11 @@ globalThis.v3={
     await rotate(844, 390);
     await page.evaluate(() => v3.fixture());
     await draw();
+    await press('focusView');
     await shot('army-wide', 'device');
     await press('focusView');
     const focusKeys = (await state()).targets.map((t) => t.id).sort();
-    assert.deepEqual(focusKeys, ['advance', 'camera', 'focusView', 'tactical']);
+    assert.deepEqual(focusKeys, ['advance', 'camera', 'focusView', 'home', 'tactical']);
     await shot('army-focus', 'device');
     await press('focusView');
     for (const k of ['tank', 'rifle', 'fighter']) {

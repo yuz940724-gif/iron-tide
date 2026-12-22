@@ -37,10 +37,18 @@ let focusBattle = false;
 function inFocus() {
   return focusBattle && !sheet && !drawer && !mode;
 }
+function closeProduction() {
+  if (drawer) toastUntil = 0;
+  drawer = false;
+  chosenUnit = drawerType = '';
+  repeatOrder = 1;
+  operationPage = cardPage = 0;
+  lastBuild = null;
+}
 function toggleFocus() {
   focusBattle = !focusBattle;
   if (focusBattle) {
-    drawer = false;
+    closeProduction();
     adding = false;
     quickOrders = peekQueue = false;
     toastUntil = 0;
@@ -81,6 +89,11 @@ function focusOverlay(d, list) {
   const footer = y + h - 45;
   const [id, title, icon] = focusOrders(list);
   const width = id === 'deploy' ? 94 : 74;
+  // Keep a one-tap route home when the tracked squad has left the base.
+  if (!sessionDrill && p.owned.hq && id !== 'home' && !(a?.s === 0 && a.k === 'hq')) {
+    const room = w - width - 94;
+    if (room >= 44) button('home', '基地', x, footer, Math.min(68, room), 44, '', 13, 'base');
+  }
   button(id, title, right - width, footer, width, 44, 'primary', 13, icon);
   const watched = tracking.watching.some(ownUnit);
   if (watched) {

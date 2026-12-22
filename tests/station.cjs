@@ -183,6 +183,7 @@ globalThis.stationTest={
       await click('buy/rifle');
       assert.equal((await state()).troops, 5);
       await click('close');
+      await click('focusView');
       await click('menu');
       await click('teams');
       await click('back');
@@ -208,6 +209,7 @@ globalThis.stationTest={
       await click('radar');
       assert.equal((await state()).air[1][1], 'patrol');
       assert((await state()).following);
+      await click('focusView');
       await click('menu');
       const key = 'iron-tide-station-preview-v1';
       await page.waitForFunction(
@@ -224,6 +226,8 @@ globalThis.stationTest={
       const resumed = await state();
       assert(resumed.owned.power);
       assert.equal(resumed.map, 2);
+      assert(!resumed.targets.some((t) => t.id === 'radar'));
+      await click('focusView');
       await click('menu');
       await click('setup');
       await click('start');
