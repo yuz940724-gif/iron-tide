@@ -75,8 +75,8 @@ function pauseSettings(x, y, w, h) {
     [
       ['help', '手册'],
       ['tree', '科技树'],
-      ['save', '保存进度'],
-      ['restart', '重新开始'],
+      run.opt.drill ? ['deck', '编队'] : ['save', '保存进度'],
+      run.opt.drill ? ['drill', '重置练习'] : ['restart', '重新开始'],
       ['sound', '声音'],
     ],
     l,
@@ -85,7 +85,7 @@ function pauseSettings(x, y, w, h) {
     h * 0.135
   );
   const by = y + h * 0.79;
-  button('leave', '保存并退出', l, by, bw, h * 0.17, '', 17, 'base');
+  button('leave', run.opt.drill ? '退出练习' : '保存并退出', l, by, bw, h * 0.17, '', 17, 'base');
   button('back', '继续战斗', r, by, bw, h * 0.17, 'primary', 18, 'forward');
 }
 function technologyPanel(x, y, w, h) {

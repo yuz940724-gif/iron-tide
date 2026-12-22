@@ -69,7 +69,7 @@
   // Keep the preview tiles in sync with the packaged collision map.
   class PreviewImage extends Image {
     set src(url) {
-      super.src = url + '?v=18';
+      super.src = url + '?v=19';
     }
     get src() {
       return super.src;
@@ -78,6 +78,7 @@
   const unified = new URLSearchParams(location.search).get('web') === '1';
   const storeKey = (key) => (unified ? key : 'wx-preview-' + key);
   window.wx = {
+    getLaunchOptionsSync: () => ({ query: { drill: new URLSearchParams(location.search).get('drill') } }),
     toggleFullScreen: document.fullscreenEnabled
       ? () => {
           const action = document.fullscreenElement
@@ -95,7 +96,7 @@
     createImage: () => new PreviewImage(),
     getFileSystemManager: () => ({
       readFile: ({ filePath, success, fail }) =>
-        fetch(filePath + '?v=18')
+        fetch(filePath + '?v=19')
           .then((r) => {
             if (!r.ok) throw Error(filePath);
             return r.arrayBuffer();

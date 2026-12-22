@@ -33,11 +33,40 @@ function studyMenu() {
   panel('study');
 }
 function finish() {
-  storage.put('battle', null);
+  if (!run.opt.drill) storage.put('battle', null);
   resumeSave = null;
   panel('finish');
   bitmap('victory.jpg').then(img=>{endArt=img;hud()}).catch(err=>console.warn(err));
   sfx.play(run.result === 0 ? 'win' : 'lose');
+}
+// Optional command practice uses a fresh match. Ordinary matches still start
+// with just the MCV. The drill never takes ownership of the user's save slot.
+function commandDrill() {
+  return start(null, { country: 0, map: 0, enemy: 1, enemies: [1], diff: 0, size: 2, drill: true });
+}
+function prepareDrill() {
+  const hq = base(), x = hq.x + 740, y = hq.y - 330;
+  run.deploy(hq);
+  for (const k of ['power', 'refinery']) {
+    const p = run.suggest(0, k);
+    if (!p) break;
+    const facility = run.add(k, 0, p.x, p.y);
+    run.refresh();
+    if (k === 'refinery') run.spawn(0, 'miner', facility);
+  }
+  const troop = (k, dx, dy) => run.add(k, 0, x + dx, y + dy);
+  const squad = [troop('tank', -58, 25), troop('heavy', 20, 38), troop('rifle', -123, 60),
+    troop('rifle', 91, 43), troop('flakcar', 58, 117), troop('repairvan', -97, 116), troop('volley', -18, 161)];
+  squad[0].hp -= 210;
+  const scouts = ['tank', 'rifle', 'rocket'].map((k,i) => run.add(k, 1, x - 75 + i * 80, y - 1160));
+  run.refresh();
+  run.command(scouts, {x, y}, 'march');
+  cam = { x, y, z: Math.min(1.12, vw / 680, vh / 344) };
+  bounded();
+  choose(squad);
+  rememberSquad(1);
+  commandPause = true;
+  lastFog = lastMini = -100;
 }
 async function start(saved = null, opts = saved?.match.opt || newBattle()) {
   if (loading) return;
@@ -56,6 +85,7 @@ async function start(saved = null, opts = saved?.match.opt || newBattle()) {
     );
     await loadArt(assetIndex(opts.map, saved));
     restoreBattle(opts, saved);
+    if (opts.drill) prepareDrill();
     loadingSave = resumeSave = null;
     panel(hidden ? 'pause' : '');
     storeGame();
@@ -112,6 +142,7 @@ function go(id, long = false) {
     }
     return panel('');
   }
+  if (id === 'drill' && (!run || run.opt.drill)) return commandDrill();
   if (id === 'start') return resumeSave ? panel('replace') : start();
   if (id === 'resume') return start(resumeSave);
   if (id === 'restart') return panel('replace');
@@ -218,7 +249,7 @@ function touch(t, phase) {
   if (phase === 'down') {
     sfx.unlock();
     if (dirty) paint();
-    let r = targetAt(p);
+    let r = commandRing ? null : targetAt(p);
     const field = run && !sheet && local.x >= 0 && local.x < vw && local.y >= 0 && local.y < vh;
     // Once a map gesture has started, its second finger always belongs to it.
     if (points.size && field) r = null;
@@ -345,3 +376,4 @@ maps.forEach((_, i) =>
     .catch((e) => console.warn(e))
 );
 requestAnimationFrame(frame);
+if (wx.getLaunchOptionsSync?.().query?.drill === '1') commandDrill();

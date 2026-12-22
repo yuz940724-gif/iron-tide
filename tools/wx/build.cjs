@@ -104,6 +104,7 @@ function bundle(iconNames) {
     'surface.js',
     'tracks.js',
     'orders.js',
+    'tactics.js',
     'gestures.js',
     'teams.js',
     'wechat/hud.js',

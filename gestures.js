@@ -9,6 +9,7 @@ let held = null,
   fieldHold = 0,
   suppress = null;
 function resetFieldInput() {
+  commandRing = null;
   box = null;
   points.clear();
   keys.clear();
@@ -176,6 +177,14 @@ function usePoint(loc, u, force = false, onPreview = false) {
     hud();
     return;
   }
+  if (mode === 'followUnit') {
+    if (u && run.command(team, u, 'escort', u)) {
+      clearMode();
+      marker(u);
+      announce('跟随' + shortUnitName(u.k), 'move', 1.4);
+    } else announce('点选可支援的友军');
+    return;
+  }
   const engineer = team.some((b) => b.k === 'engineer');
   const support = team.length && team.every(isFieldSupport);
   if (
@@ -282,7 +291,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
   if (enemyTarget(u) && (!mode || mode === 'march' || mode === 'attack')) {
     order = 'attack';
     goal = u;
-  } else if (!mode && team.every((a) => a.k === 'miner')) {
+  } else if ((!mode || mode === 'mining') && team.every((a) => a.k === 'miner')) {
     const pointer = project(loc);
     let nearest = Math.max(36, cam.z * 20);
     for (const ore of run.ores) {
@@ -294,6 +303,7 @@ function usePoint(loc, u, force = false, onPreview = false) {
       order = 'mine';
     }
   }
+  if (mode === 'mining' && !goal) return announce('请点选有矿石的矿脉');
   if (!goal && team.every((v) => plane(v.k) === 0)) {
     const i = ix(loc.x, loc.y);
     if (run.world.steep(i)) {
@@ -340,9 +350,20 @@ function fieldDown(e, p) {
   points.set(e.pointerId, p);
   clearTimeout(fieldHold);
   if (points.size >= 2) {
+    commandRing = null;
     pinch = { ...twoPointers(), zoom: cam.z };
     held = null;
     box = null;
+    return;
+  }
+  if (commandRing) {
+    held = { p, ring: true };
+    commandRing.hot = ringHit(p);
+    return;
+  }
+  if (mode === 'line' && !e.button) {
+    held = { p, last: p, path: [], ranks: new Map() };
+    extendLine(held, p, true);
     return;
   }
   let mouse = e.pointerType === 'mouse',
@@ -358,10 +379,17 @@ function fieldDown(e, p) {
   // Remember what was under the finger, but never act until a tap is confirmed.
   const pressed = mode === 'attack' ? focusAt(p, !mouse) : mode ? null : hitTest(p.x, p.y, !mouse);
   held = { p, cam: { ...cam }, mouse, drag: false, select, placing, button: e.button, pressed };
-  if (!mouse && !mode && !inTag(p)) {
+  const ringTarget = !mode && !e.button && pressed?.s === 0 && !keys.has(' ') && !keys.has('Shift');
+  if ((!mouse || ringTarget) && !mode && !inTag(p)) {
     const press = held;
     fieldHold = setTimeout(() => {
       if (held !== press || held.drag || paused || mode || points.size !== 1) return;
+      if (ringTarget && openRing(p, pressed)) {
+        held.ring = held.openedRing = true;
+        held.select = false;
+        return;
+      }
+      if (mouse) return;
       held.select = true;
       held.longPress = true;
       box = { x: p.x - 13, y: p.y - 13, w: 26, h: 26 };
@@ -371,6 +399,10 @@ function fieldDown(e, p) {
 }
 function fieldMove(e, p) {
   if (paused || !run) return;
+  if (commandRing) {
+    if (held?.ring || !held) commandRing.hot = ringHit(p);
+    return;
+  }
   if (e.pointerType === 'mouse' && !held) {
     hover = (mode === 'attack' ? focusAt(p, false) : hitTest(p.x, p.y, false))?.id;
     setCursor(p);
@@ -391,6 +423,12 @@ function fieldMove(e, p) {
     return;
   }
   if (!held) return;
+  if (held.path) {
+    if (mode !== 'line') return;
+    if (dist(held.p, p) > 12) held.drag = true;
+    extendLine(held, p);
+    return;
+  }
   if (dist(p, held.p) > (held.mouse ? 5 : held.pressed && !held.select ? 14 : 9)) held.drag = true;
   if (!held.drag) return;
   let dx = p.x - held.p.x,
@@ -416,6 +454,15 @@ function fieldUp(e, p) {
   pinch = null;
   if (!h || paused || e.type === 'pointercancel') {
     box = null;
+    commandRing = null;
+    return;
+  }
+  if (h.ring) {
+    if (commandRing) finishRing(p, h);
+    return;
+  }
+  if (h.path) {
+    if (mode === 'line') releaseLine(h, p);
     return;
   }
   if (box) {

@@ -1700,6 +1700,8 @@ function draw() {
   drawIncome(healing?.bodies);
   if (healing) drawHealing(healing);
   if (typeof floatingHud === 'undefined') drawConstructionQueue();
+  if (held?.path && mode === 'line') drawLinePreview(c, held);
+  if (typeof floatingHud === 'undefined') drawCommandRing(c);
   if (box) {
     c.lineWidth = 1.3;
     c.strokeStyle = '#80fee1';

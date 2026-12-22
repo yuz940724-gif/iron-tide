@@ -32,7 +32,7 @@ class Match {
     this.notify = () => {};
     if (save) {
       // Duels saved before free-for-all used side 2 for neutral wells and a single AI timer.
-      const { ai, ...state } = save;
+      const { ai, traffic, ...state } = save;
       Object.assign(this, state);
       if (ai) {
         this.ais = [null, ai];
@@ -75,6 +75,17 @@ class Match {
     this.recount();
     if (save) this.reconcileConstruction();
     this.world.refresh(this.a);
+    // Resume the same delivery and observation cadence, including the last
+    // known position of mobile threats. Navigation grids remain transient.
+    for (const { id, until, haul } of save?.traffic || []) {
+      const a = this.alive(id);
+      if (!a) continue;
+      if (until > this.time) this.world.detours.set(a, until);
+      if (!haul || a.k !== 'miner') continue;
+      const site = haul.unloading ? this.alive(haul.site) : this.ores.find(o => o.id === haul.site);
+      const region = this.world.landRegion(this.world.nearest(0, a));
+      this.world.hauls.set(a, { ...haul, site, region });
+    }
   }
   expandSave(oldWidth, diff) {
     const scale = W / oldWidth;
@@ -115,6 +126,18 @@ class Match {
   }
   data() {
     const { world, trees, notify, travel, ...data } = this;
+    const traffic = [];
+    for (const a of this.a) {
+      const trip = world.hauls.get(a), until = world.detours.get(a);
+      const record = { id: a.id };
+      if (until > this.time) record.until = until;
+      if (trip) {
+        const { region, site, point, ...info } = trip;
+        record.haul = { ...info, site: site?.id, point: point && { x: point.x, y: point.y } };
+      }
+      if (record.haul || record.until) traffic.push(record);
+    }
+    if (traffic.length) data.traffic = traffic;
     return data;
   }
   add(k, s, x, y) {
@@ -1075,7 +1098,122 @@ class Match {
       return null;
     return post;
   }
-  openSlot(a, desired, taken, focus) {
+  // A line is sampled by distance, not by the number or speed of pointer events.
+  // Keep the preview and the orders on precisely the same reachable cells.
+  lineFormation(units, stroke) {
+    const w = this.world, ranks = new Map();
+    const army = units.filter(canDrawRank);
+    if (army.length < 2 || stroke.length < 2) return ranks;
+    const domain = rankDomain(army);
+    const group = army.filter(a => plane(a.k) === domain);
+    if (group.length < 2) return ranks;
+    const first = stroke[0], last = stroke[stroke.length - 1];
+    const lengths = [0], path = [first];
+    for (const v of stroke.slice(1)) {
+      const i = path.length - 1, delta = dist(path[i], v);
+      if (delta < 1) continue;
+      lengths.push(lengths[i] + delta);
+      path.push(v);
+    }
+    let length = lengths[lengths.length - 1];
+    if (length < 35) return ranks;
+    const loop = length > 215 && dist(first, last) < Math.min(105, length * 0.15);
+    if (loop && dist(first, last) > 0) {
+      length += dist(first, last);
+      path.push(first);
+      lengths.push(length);
+    }
+    function at(s) {
+      s = loop ? (s + length) % length : clamp(s, 0, length);
+      let i = 1;
+      while (i < lengths.length - 1 && lengths[i] < s) i++;
+      const a = path[i - 1], b = path[i], t = (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1]);
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    const avg = (points, key) => points.reduce((s, a) => s + a[key], 0) / points.length;
+    const origin = { x: avg(group, 'x'), y: avg(group, 'y') }, mid = at(length / 2);
+    const close = group.every(a => dist(a, origin) < 780);
+    const bridge = !domain && close && this.formationBridge(origin, mid);
+    const pace = Math.min(...group.map(a => D[a.k].speed));
+    const gap = Math.max(55, ...group.map(a => D[a.k].r * 2.4 + 12));
+    const axis = Math.atan2(last.y - first.y, last.x - first.x);
+    const dx = Math.cos(axis), dy = Math.sin(axis);
+    // Reversing the stroke shouldn't put the guns ahead of the armor.
+    const side = (a) => (a.x - origin.x) * dx + (a.y - origin.y) * dy;
+    const normal = (mid.y - origin.y) * dx - (mid.x - origin.x) * dy;
+    let area = 0;
+    for (let i = 1; i < path.length; i++)
+      area += path[i - 1].x * path[i].y - path[i].x * path[i - 1].y;
+    const sign = loop ? Math.sign(area) || 1 : Math.sign(normal) || (dx < 0 ? -1 : 1);
+    const bySide = (a, b) => side(a) - side(b) || a.id - b.id;
+    const filter = (...roles) => group.filter(a => roles.includes(formationRole(a))).sort(bySide);
+    const armor = filter('armor'), flank = filter('flank');
+    const half = Math.ceil(flank.length / 2);
+    const rows = [[...flank.slice(0, half), ...armor, ...flank.slice(half)],
+      filter('cover'), filter('medical', 'recovery'), filter('guns')].filter(row => row.length);
+    const taken = [];
+    let depth = 0;
+    for (const row of rows) {
+      const cols = Math.max(1, Math.floor(length / gap) + (loop ? 0 : 1));
+      for (let j = 0; j < row.length; j += cols) {
+        const members = row.slice(j, j + cols);
+        const n = members.length;
+        // Keep smaller support ranks centered within the main defensive line.
+        const span = loop || !depth ? length : Math.min(length, gap * 2.4 * (n - 1));
+        for (const [i, a] of members.entries()) {
+          // Stagger isolated rear units so a line viewed from above doesn't
+          // hide the medic or the gunner behind the neighboring vehicle.
+          const stagger = depth && !loop ? (Math.round(depth / gap) % 2 ? -1 : 1) * Math.min(gap * 0.52, length * 0.16) : 0;
+          const s = n === 1 ? length / 2 + stagger * sign : (length - span) / 2 + span * i / (loop ? n : n - 1);
+          const here = at(s), before = at(s - 28), after = at(s + 28);
+          const tangent = Math.atan2(after.y - before.y, after.x - before.x);
+          const ux = -Math.sin(tangent) * sign, uy = Math.cos(tangent) * sign;
+          const desired = { x: here.x - ux * depth, y: here.y - uy * depth };
+          const region = w.regionAt(domain, w.nearest(domain, a));
+          const rawCell = ix(desired.x, desired.y);
+          if (!region || (w.free(domain, rawCell) && w.regionAt(domain, rawCell) !== region)) continue;
+          const spot = this.openSlot(a, desired, taken, null, region);
+          if (!spot) continue;
+          taken.push({ ...spot, r: D[a.k].r });
+          const slot = { role: formationRole(a), post: true, ux, uy, dx: spot.x - mid.x, dy: spot.y - mid.y };
+          if (close) Object.assign(slot, { pace, distance: dist(a, spot), start: this.time });
+          if (bridge) {
+            const edge = Math.max(0, bridge.w / 2 - CELL);
+            slot.via = { x: bridge.x + clamp(spot.x - mid.x, -edge, edge),
+              y: bridge.y, direction: bridge.direction };
+          }
+          ranks.set(a, { ...spot, slot });
+        }
+        depth += gap;
+      }
+    }
+    return ranks;
+  }
+  deployLine(ranks) {
+    if (ranks.size < 2) return 0;
+    // Stagger the first route lookup by at most a few simulation ticks.
+    // All units receive the command immediately, even during tactical pause.
+    let index = 0;
+    for (const { slot } of ranks.values()) slot.depart = this.time + STEP * Math.floor(index++ / 8);
+    return this.command([...ranks.keys()], null, 'march', null, ranks);
+  }
+  occupyPost(a, o, dt) {
+    // Keep shooting while taking position, without chasing a contact off the line.
+    if (isFieldSupport(a)) this.treat(a, null, false, null);
+    else if (D[a.k].damage && a.cool <= 0 && (a.id + this.tickID) % 3 === 0) {
+      const enemy = this.acquire(a);
+      if (enemy && dist(a, enemy) <= this.reach(a, enemy) && this.clearShot(a, enemy)) {
+        a.dir = Math.atan2(enemy.y - a.y, enemy.x - a.x);
+        this.fire(a, enemy);
+      }
+    }
+    if (this.time <= o.slot.depart || !this.followFormation(a, o, dt)) return;
+    a.hold = true;
+    a.dir = Math.atan2(o.slot.uy, o.slot.ux);
+    a.order = a.goal = null;
+    a.route = [];
+  }
+  openSlot(a, desired, taken, focus, region = 0) {
     const domain = plane(a.k),
       r = D[a.k].r;
     // Resolve overlapping ranks, shorelines, buildings and map edges once,
@@ -1087,12 +1225,13 @@ class Match {
         y: clamp(desired.y + Math.sin(i * 2.4) * radius, 25, H - 25),
       };
       if (!this.world.free(domain, ix(point.x, point.y))) continue;
+      if (region && this.world.regionAt(domain, ix(point.x, point.y)) !== region) continue;
       if (focus && dist(point, focus) > this.reach(a, focus) - 10) continue;
       if (!taken.some((b) => between(b, point) < (r + b.r + 10) ** 2)) return point;
     }
-    return center(this.world.nearest(domain, desired));
+    return region ? null : center(this.world.nearest(domain, desired));
   }
-  command(units, p, mode = 'move', target = null) {
+  command(units, p, mode = 'move', target = null, ranks = null) {
     if (mode === 'escort') {
       if (!target || this.alive(target.id) !== target) return 0;
       units = units.filter((a) => canAssist(a, target));
@@ -1114,7 +1253,7 @@ class Match {
     const regular = list.filter((a) => !isFixedWing(a));
     const focus = mode === 'attack' && target;
     const eligible = focus ? regular.filter((a) => this.canFire(a, focus)) : regular;
-    const slots = (moving || focus) && eligible.length > 1 ? this.formation(eligible, focus || p, focus) : null;
+    const slots = ranks || ((moving || focus) && eligible.length > 1 ? this.formation(eligible, focus || p, focus) : null);
     let count = 0;
     for (const a of list) {
       if (isFixedWing(a)) {
@@ -1177,6 +1316,7 @@ class Match {
         if (cover) a.order.squad = escorts.map((u) => u.id);
       } else if (mode === 'mine' || (mode === 'stop' && a.k === 'miner')) {
         a.ore = mode === 'mine' ? target.id : null;
+        a.pinOre = a.ore;
         a.returning = mode === 'mine' ? a.cargo >= 480 : !!a.cargo;
       } else if (mode !== 'stop' && mode !== 'hold') {
         const dest = slots?.get(a) || p;
@@ -1448,6 +1588,31 @@ class Match {
     a.flight = 'patrol';
     this.orbit(a, a.patrol, dt);
   }
+  // Economic AI sees the same enemies as the player. Ignore dormant towers,
+  // parked aircraft, AA-only weapons and contacts outside the local haul.
+  haulThreats(a) {
+    const threats = [];
+    if (!this.world.roadGrid) return threats;
+    for (const e of this.a) {
+      if (e.s === a.s || e.s === NEUTRAL || e.hp <= 0 || !D[e.k].damage || isParked(e) ||
+          !this.canFire(e, a) || (D[e.k].b && !statPower(this.p[e.s])) ||
+          between(a, e) > 2000 ** 2 || !this.visible(e, a.s)) continue;
+      threats.push({ id: e.id, x: e.x, y: e.y, r: this.reach(e, a) + 80, danger: true });
+    }
+    return threats;
+  }
+  driveObstacles(a, goal) {
+    const obstacles = [...(this.world.hauls.get(a)?.threats || [])];
+    for (const b of this.a) {
+      if (b === a || b.hp <= 0 || b.s !== a.s || plane(b.k) || D[b.k].b) continue;
+      if (!b.hold && !(isVehicle(b) && !b.order && !b.guard && !b.moving && b.k !== 'miner')) continue;
+      if (between(a, b) < 48 ** 2 || between(goal, b) < 62 ** 2) continue;
+      if (Math.abs(b.x - a.x) + Math.abs(b.x - goal.x) > Math.abs(a.x - goal.x) + 500 ||
+          Math.abs(b.y - a.y) + Math.abs(b.y - goal.y) > Math.abs(a.y - goal.y) + 500) continue;
+      obstacles.push({ x: b.x, y: b.y, r: D[a.k].r + D[b.k].r + 23 });
+    }
+    return obstacles;
+  }
   walk(a, to, dt, range = 9) {
     const type = plane(a.k),
       w = this.world;
@@ -1456,7 +1621,9 @@ class Match {
     if (a.goal !== end || !a.route.length || !w.free(type, ix(a.x, a.y))) {
       if (!a.route.length && a.goal === end && a.retry > this.time) return true;
       a.goal = end;
-      a.route = w.route(type, a, to);
+      // Keep existing bridge approaches on maps without a navigation grid.
+      const drive = w.roadGrid && type === 0 && !D[a.k].inf && dist(a, to) > 100;
+      a.route = w.route(type, a, to, drive ? this.driveObstacles(a, to) : null);
       if (!a.route.length) {
         a.retry = this.time + 1;
         return true;
@@ -1479,7 +1646,10 @@ class Match {
       const lag = dist(a, a.order) - expected;
       if (expected > 0) speed = Math.min(speed, Math.max(slot.pace * 0.44, slot.pace + lag * 0.9));
     }
-    if (type === 0) speed *= w.climb(a, v, len);
+    if (type === 0) {
+      speed *= w.climb(a, v, len);
+      if (isVehicle(a) && a.hp < a.max * 0.4) speed *= 0.68 + 0.8 * a.hp / a.max;
+    }
     let step = Math.min(speed * dt, len);
     const x = a.x + Math.cos(angle) * step,
       y = a.y + Math.sin(angle) * step;
@@ -1509,7 +1679,8 @@ class Match {
   planHaul(a, region, avoid) {
     const w = this.world,
       unloading = !!a.returning;
-    const trip = { region, unloading, x: a.x, y: a.y, since: this.time };
+    const threats = this.haulThreats(a);
+    const trip = { region, unloading, x: a.x, y: a.y, since: this.time, threats, check: this.time + 1.4 };
     w.hauls.set(a, trip);
     let cost = Infinity,
       available = false;
@@ -1530,6 +1701,11 @@ class Match {
         else if (traffic.get(site.id) >= 2) score += 160 ** 2;
       }
       if (site === avoid) score += 440 ** 2;
+      if (unloading || a.pinOre !== site.id) {
+        for (const e of threats) {
+          if (between(site, e) < e.r ** 2) score += 1550 ** 2;
+        }
+      }
       if (score >= cost) continue;
       const point = w.servicePoint(a, site, region);
       if (!point) continue;
@@ -1548,7 +1724,10 @@ class Match {
       trip.retry = this.time + 2;
     } else {
       delete a.mineIssue;
-      if (!unloading) a.ore = trip.site.id;
+      if (!unloading) {
+        a.ore = trip.site.id;
+        if (a.ore !== a.pinOre) delete a.pinOre;
+      }
       // Old saves and manual orders may carry a route to a different
       // destination, even within the same grid cell.
       if (a.route.length && dist(a.route[a.route.length - 1], trip.point) > 1) {
@@ -1573,6 +1752,16 @@ class Match {
         : trip.site.q <= 0 || trip.site.id !== a.ore)
     ) {
       trip = this.planHaul(a, region);
+    }
+    if (trip.site && this.time >= trip.check) {
+      trip.check = this.time + 1.4;
+      const threats = this.haulThreats(a);
+      if (threats.length !== trip.threats.length ||
+          threats.some((e, i) => e.id !== trip.threats[i].id || between(e, trip.threats[i]) > 160 ** 2)) {
+        a.route = [];
+        delete a.goal;
+        trip = this.planHaul(a, region);
+      }
     }
     const site = trip.site;
     if (!site) return;
@@ -2075,6 +2264,7 @@ class Match {
       }
       return;
     }
+    if (o?.slot?.post) return this.occupyPost(a, o, dt);
     if (d.healRange) return this.fieldSupport(a, dt);
     let target = o?.kind === 'attack' ? this.alive(o.id) : null;
     if (a.defending && target) {
@@ -2213,6 +2403,23 @@ class Match {
             let min = (D[a.k].r + D[b.k].r) * (a.s === b.s && !a.moving && !b.moving ? 1.16 : 0.96),
               dx = a.x - b.x,
               dy = a.y - b.y;
+            // A unit may have parked in a lane after the convoy departed.
+            // Reuse the neighbor grid to reconsider that segment before contact.
+            if (!t && this.world.roadGrid && a.s === b.s && a.moving !== b.moving) {
+              const car = a.moving ? a : b, parked = a.moving ? b : a;
+              if (isVehicle(car) && parked.hold && car.route.length &&
+                  dx * dx + dy * dy < (min + 27) ** 2 &&
+                  (this.world.detours.get(car) || 0) <= this.time) {
+                const next = car.route[0];
+                const vx = next.x - car.x, vy = next.y - car.y;
+                if (vx * (parked.x - car.x) + vy * (parked.y - car.y) > 0 &&
+                    between(car, car.route[car.route.length - 1]) > 112 ** 2) {
+                  car.route = [];
+                  delete car.goal;
+                  this.world.detours.set(car, this.time + 1.5);
+                }
+              }
+            }
             if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
             let r = Math.hypot(dx, dy);
             if (r >= min) continue;

@@ -114,6 +114,7 @@ const commandIcons = {
   march: 'forward',
   deploy: 'full',
   assign: 'troop',
+  line: 'troop',
   stop: 'stop',
   rally: 'flag',
   cancel: 'close',
@@ -389,6 +390,8 @@ function statusStrip(d) {
   if (!warning && !player.raids && urgency && !mode && !drawer && player.owned.hq && !picked().some(ownUnit))
     warning = '首波出兵 ' + clock(Math.max(0, countdown));
   if (!warning && mode && !plan) warning = modeTitles[mode];
+  if (run.opt.drill && commandPause && !mode && !commandRing)
+    warning = picked().some(a => a.order?.slot?.post) ? '点「继续」看部队就位' : '练习 · 点布阵画线，长按开轮盘';
   if (warning && !held && !peekQueue) {
     const bx = tx + (commandPause && extra < mapW + 63 ? 63 : 0),
       bw = Math.min(a, Math.max(78, warning.length * 13 + 21));
@@ -869,10 +872,11 @@ function fieldCommands(d, list) {
       ['stop', '停止'],
       ['hold', '驻守'],
     ];
-  } else if (a?.k === 'fighter' && ownUnit(a)) {
+    if (canDeployLine(list)) extra.unshift(['line', '布阵']);
+  } else if (a?.k === 'fighter' && ownUnit(a) && !list.some(canFocus)) {
     primary = ['patrol', a.patrol ? '调整巡逻区' : '巡逻'];
     extra = [['return', '返航']];
-  } else if (a?.k === 'jet' && ownUnit(a)) {
+  } else if (a?.k === 'jet' && ownUnit(a) && !list.some(canFocus)) {
     primary = ['bomb', '轰炸'];
     extra = [['return', '返航']];
   } else if (list.some(canFocus)) {
@@ -881,7 +885,8 @@ function fieldCommands(d, list) {
       ['hold', '驻守'],
       ['march', '推进'],
     ];
-    if (!small) button('box', '框选', left + width + 8, y, 87, h, '', 15);
+    if (canDeployLine(list)) extra.unshift(['line', '布阵']);
+    if (!small) button('box', '框选', left + width + 8, y, 76, h, '', 15);
     if (list.length > 1 && !groups[activeSlot])
       button('assign', '编入' + activeSlot + '队', left, y - 45, 106, 39, 'on', 14, 'troop');
   } else if (enemyTarget(a)) primary = ['screenAttack', '本屏集火'];
@@ -904,7 +909,8 @@ function fieldCommands(d, list) {
     pk = primary[1].length;
   const big = Math.min(clamp(pk * 17 + 68, 112, 164), space * 0.43);
   const more = exclusive ? 0 : 45;
-  const unit = Math.min(103, (space - big - more - gap * (extra.length + 1)) / Math.max(1, extra.length));
+  const reservedWidth = !small && list.some(canFocus) && !mode && extra.some(([id]) => id === 'march') ? 86 : 0;
+  const unit = Math.min(103, (space - reservedWidth - big - more - gap * (extra.length + 1)) / Math.max(1, extra.length));
   let cursor = right - big;
   button(primary[0], primary[1], cursor, y, big, h, primary[2] ?? 'primary', 18);
   for (const [id, title] of extra.reverse()) {
@@ -998,6 +1004,7 @@ function battleScreen() {
   if (drawer) orderTiles(d);
   else fieldCommands(d, list);
   if (aimDrag) glyph('aim', aimDrag.x - 15, aimDrag.y - 15, 30, 2);
+  drawCommandRing(ui);
   interfaceBounds = targets.slice();
 }
 function toggleDrawer(t = 0) {

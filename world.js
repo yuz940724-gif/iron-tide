@@ -31,6 +31,10 @@ const dirs = [1, -1, NX, -NX, NX + 1, NX - 1, -NX + 1, -NX - 1];
 class World {
   constructor(map) {
     this.map = map;
+    // The older river maps store low-resolution artwork masks rather than
+    // navigation cells. Do not read those pixels as world coordinates.
+    this.roadGrid = map.roads?.length === NY && map.roads[0]?.length === NX;
+    this.road = new Uint8Array(N);
     this.height = new Int8Array(N);
     this.mask = [new Uint8Array(N), new Uint8Array(N)];
     this.paths = new Map();
@@ -39,6 +43,7 @@ class World {
     for (let i = 0; i < N; i++) {
       const p = center(i),
         v = landInfo(map, p.x, p.y);
+      if (this.roadGrid) this.road[i] = map.roads[Math.floor(i / NX)][i % NX] === '1' ? 1 : 0;
       this.height[i] = v.wet ? 0 : reliefCode(map, i);
       this.mask[0][i] = (!v.wet || v.bridge) && !this.steep(i);
       this.mask[1][i] = v.wet;
@@ -103,8 +108,10 @@ class World {
     this.buildRevision = (this.buildRevision || 0) + 1;
     this.paths.clear();
     this.regions.fill(0);
+    this.waterRegions = null;
     this.regionSizes = new Map();
     this.hauls = new WeakMap();
+    this.detours = new WeakMap();
     this.blocks.fill(0);
     for (let a of army)
       if (D[a.k].b && a.hp > 0) {
@@ -145,25 +152,29 @@ class World {
   // Label a connected land mass once, on demand. All trucks reuse it until
   // the next building actually enters or leaves the movement grid.
   landRegion(i) {
-    if (!this.free(0, i)) return 0;
-    if (this.regions[i]) return this.regions[i];
+    return this.regionAt(0, i);
+  }
+  regionAt(t, i) {
+    if (!this.free(t, i)) return 0;
+    const regions = t ? (this.waterRegions ??= new RouteIndex(N)) : this.regions;
+    if (regions[i]) return regions[i];
     const region = i + 1;
     let head = 0,
       tail = 1;
     this.list[0] = i;
-    this.regions[i] = region;
+    regions[i] = region;
     while (head < tail) {
       const v = this.list[head++],
-        exits = this.exits[0][v];
+        exits = this.exits[t][v];
       for (let d = 0; d < 4; d++) {
         if (!(exits & (1 << d))) continue;
         const j = v + dirs[d];
-        if (this.regions[j]) continue;
-        this.regions[j] = region;
+        if (regions[j]) continue;
+        regions[j] = region;
         this.list[tail++] = j;
       }
     }
-    this.regionSizes.set(region, tail);
+    if (!t) this.regionSizes.set(region, tail);
     return region;
   }
   // A fresh truck can roll out on another side of the same building if
@@ -292,7 +303,110 @@ class World {
     this.paths.set(key, { next, complete: head === tail });
     return next;
   }
-  route(t, a, p) {
+  // Local weighted A* for vehicles. A fixed expansion budget bounds work on
+  // phones. The shared field remains the fallback for long/disconnected paths.
+  drivePath(a, goal, start, end, obstacles) {
+    const work = this.driveWork ??= {
+      cost: new Float32Array(N), prev: new RouteIndex(N), weight: new Float32Array(N),
+      heap: [], closed: new Uint8Array(N),
+    };
+    const { cost, prev, heap, closed, weight } = work;
+    heap.length = 0;
+    closed.fill(0);
+    cost.fill(Infinity);
+    weight.fill(0);
+    for (const { x, y, r, danger } of obstacles) {
+      const lo = Math.max(0, Math.floor((x - r) / CELL)), hi = Math.min(NX - 1, Math.floor((x + r) / CELL));
+      for (let j = Math.max(0, Math.floor((y - r) / CELL)); j <= Math.min(NY - 1, (y + r) / CELL); j++)
+        for (let i = lo; i <= hi; i++) {
+          const sq = ((i + 0.5) * CELL - x) ** 2 + ((j + 0.5) * CELL - y) ** 2;
+          if (sq > r * r) continue;
+          const k = i + j * NX;
+          weight[k] = Math.max(weight[k], danger ? 3 + 9 * (1 - sq / (r * r)) : 6);
+        }
+    }
+    const tx = end % NX, ty = Math.floor(end / NX);
+    const push = (k) => {
+      const x = Math.abs(k % NX - tx), y = Math.abs(Math.floor(k / NX) - ty);
+      const score = cost[k] + (Math.max(x, y) + Math.min(x, y) * 0.414) * 0.9;
+      let i = heap.length;
+      while (i) {
+        const parent = (i - 1) >> 1;
+        if (heap[parent].score <= score) break;
+        heap[i] = heap[parent];
+        i = parent;
+      }
+      heap[i] = { k, score };
+    };
+    const pop = () => {
+      const k = heap[0].k, tail = heap.pop();
+      if (heap.length) {
+        let i = 0;
+        while (i * 2 + 1 < heap.length) {
+          let child = i * 2 + 1;
+          if (child + 1 < heap.length && heap[child + 1].score < heap[child].score) child++;
+          if (heap[child].score >= tail.score) break;
+          heap[i] = heap[child];
+          i = child;
+        }
+        heap[i] = tail;
+      }
+      return k;
+    };
+    cost[start] = 0;
+    push(start);
+    let expanded = 0;
+    while (heap.length && expanded < 2400) {
+      const i = pop();
+      if (closed[i]) continue;
+      closed[i] = 1;
+      expanded++;
+      if (i === end) break;
+      let exits = this.exits[0][i];
+      while (exits) {
+        const n = 31 - Math.clz32(exits & -exits);
+        exits &= exits - 1;
+        const j = i + dirs[n];
+        if (closed[j]) continue;
+        const grade = Math.max(0, this.height[j] - this.height[i]);
+        const narrow = this.exits[0][j] !== 255 ? 0.17 : 0;
+        const next = cost[i] + (n < 4 ? 1 : Math.SQRT2) *
+          ((this.road[j] ? 0.78 : 1) + narrow + grade * 0.16 + weight[j]);
+        if (next >= cost[j]) continue;
+        cost[j] = next;
+        prev[j] = i;
+        push(j);
+      }
+    }
+    if (!closed[end]) return null;
+    const cells = [end];
+    while (cells[cells.length - 1] !== start) cells.push(prev[cells[cells.length - 1]]);
+    cells.reverse();
+    // Simplify bends only if the shortcut keeps the benefit of the detour.
+    const path = [];
+    let from = a, i = 0;
+    while (i < cells.length - 1) {
+      let j = Math.min(cells.length - 1, i + 18);
+      for (; j > i + 1; j--) {
+        const v = j === cells.length - 1 ? goal : center(cells[j]);
+        if (!this.line(0, from, v)) continue;
+        const len = dist(from, v) / CELL, count = Math.ceil(len * 2);
+        let price = 0, prevCell = cells[i];
+        for (let s = 1; s <= count; s++) {
+          const k = ix(from.x + (v.x - from.x) * s / count, from.y + (v.y - from.y) * s / count);
+          price += ((this.road[k] ? 0.78 : 1) + weight[k]) * len / count +
+            Math.max(0, this.height[k] - this.height[prevCell]) * 0.16;
+          prevCell = k;
+        }
+        if (price <= (cost[cells[j]] - cost[cells[i]]) * 1.04 + 0.25) break;
+      }
+      from = j === cells.length - 1 ? goal : center(cells[j]);
+      path.push(from);
+      i = j;
+    }
+    return path;
+  }
+  route(t, a, p, obstacles = null) {
     if (t === 2) return [{ x: p.x, y: p.y }];
     let end = this.nearest(t, p),
       goal = end === ix(p.x, p.y) ? { x: p.x, y: p.y } : center(end);
@@ -300,6 +414,11 @@ class World {
       prev = center(i);
     let out = this.free(t, ix(a.x, a.y)) ? [] : [prev];
     if (!out.length) prev = a;
+    if (obstacles && !t && !out.length && i !== end &&
+        (obstacles.length || (this.roadGrid && between(a, goal) > 240 ** 2))) {
+      const weighted = this.drivePath(a, goal, i, end, obstacles);
+      if (weighted) return weighted;
+    }
     if (this.line(t, prev, goal)) return [...out, goal];
     let next = this.field(t, end, i);
     if (next[i] === NO_ROUTE) {

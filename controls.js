@@ -173,6 +173,7 @@ window.onkeyup = (e) => keys.delete(keyName(e));
 window.onkeydown = (e) => {
   if (loading) return;
   if (e.key === 'Escape') {
+    if (commandRing) return resetFieldInput();
     if (modal) return hideModal();
     if (run) go(mode ? 'cancel' : 'pause');
     return;
@@ -197,6 +198,7 @@ window.onkeydown = (e) => {
     x: 'stop',
     c: 'attack',
     m: 'march',
+    z: 'line',
     f: 'move',
     h: 'hold',
     r: 'rally',

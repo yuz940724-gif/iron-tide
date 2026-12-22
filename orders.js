@@ -150,6 +150,7 @@ function eventFX(type, a, squad) {
   }
 }
 function storeGame(show = false) {
+  if (run?.opt.drill) return true;
   if (!run || run.result !== -1) return;
   const ok = storage.put('battle', {
     match: run.data(),
@@ -364,6 +365,7 @@ function movePlan(loc) {
   if (plan) Object.assign(plan, run.snapSite(0, loc));
 }
 function clearMode() {
+  commandRing = null;
   patrolPreview = bombPreview = null;
   mode = '';
   box = null;
@@ -446,6 +448,14 @@ function battleOrder(a) {
         else announce('当前画面没有我方战斗部队');
         break;
       }
+      case 'line':
+        if (!canDeployLine(units)) return announce('选中至少两名地面部队或两艘舰艇');
+        ability('line');
+        break;
+      case 'followUnit':
+      case 'mining':
+        ability(a);
+        break;
       case 'attack':
         if (units.some(canFocus)) ability(a);
         break;
@@ -669,6 +679,7 @@ function unitState(a) {
     if (a.mineIssue === 'empty') return '矿脉已采完';
     if (a.mineIssue === 'refinery') return '缺精炼厂';
     if (a.mineIssue === 'blocked') return a.returning ? '交矿路被堵' : '采矿路被堵';
+    if (!a.mining && run.world.hauls.get(a)?.threats.length) return a.returning ? '避敌回厂' : '避敌采矿';
     return a.returning ? '运矿回厂' : a.mining ? '采矿中' : '前往矿区';
   }
   if ((a.flight === 'resupply' || isAirRepairing(a)) && !statPower(run.p[a.s])) return '缺电';
@@ -687,6 +698,8 @@ function unitState(a) {
     if (a.tending) return repair ? '前往维修' : '前往救治';
     if (!a.order) return a.guard ? '归位' : repair ? '自动维修' : '自动救护';
   }
+  if (a.order?.slot?.post) return '前往布阵';
+  if (a.moving && isVehicle(a) && a.hp < a.max * 0.4) return '重伤减速';
   if (a.hold) return '驻守';
   if (a.healing) return '维修';
   if (a.mining) return '采矿';

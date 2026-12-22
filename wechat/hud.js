@@ -105,6 +105,7 @@ const modeTitles = {
   followUnit: '点选要跟随的友军',
   mining: '点选目标矿脉',
   march: '点目标推进，沿途迎战',
+  line: '画线或圈，松开驻守',
   move: '强制移动，途中不开火',
   box: '拖动框选',
   rally: '点战场或雷达设置集结点',
@@ -154,6 +155,7 @@ function ordersFor(list) {
   if (troops.some((v) => v.k === 'jet')) add('bomb', '轰炸', 'primary');
   if (troops.some((v) => D[v.k].air)) add('return', '返航');
   if (regular.length) {
+    if (canDeployLine(troops)) add('line', '布阵');
     add('march', '推进', 'primary');
     add('move', '强移');
     add('hold', '驻守', regular.every((v) => v.hold) ? 'on' : '');
@@ -178,7 +180,7 @@ function ordersFor(list) {
   return actions;
 }
 function toast() {
-  if (nowMs() >= toastUntil || !alertText || loading) return;
+  if (commandRing || nowMs() >= toastUntil || !alertText || loading) return;
   const area = sw - safeX - rightGap;
   const w = Math.min(area - 24, alertText.length * 14 + 28),
     x = (sw + safeX - rightGap - w) / 2;
@@ -272,10 +274,11 @@ function showSheet() {
       [
         '展开基地车，点建发电站。可接着排精炼厂、兵营。',
         '点「预选位置」，拖到绿格逐个确认，完工自动放置。点「调整位置」可重选，长按卡片退款。',
-        '拖地图，双指缩放。长按拖动框选，双击选同类。「本屏」选画面里的战斗部队。',
-        '点地面推进。「集火」可拖动瞄准，松开下令。也可先点敌军，再点「本屏集火」。',
+        '双指缩放，长按空地框选。长按己方开轮盘，点旁边的头像精确选兵。',
+        '点地推进，拖「集火」瞄准。选两名陆军或两艘舰艇，点「布阵」画线，松开驻守。',
         '点「更多」可编队和补员。战术暂停时仍可下令。长按小地图打开全图。',
-      ].forEach((s, i) => line(s, i, i % 2 ? muted : ink));
+      ].forEach((s, i) => { if (run || i < 4) line(s, i, i % 2 ? muted : ink); });
+      if (!run) buttons([['drill', '进入指挥练习  ·  不影响存档', 'primary']], 4);
       break;
     case 'sound':
       ['effects', 'music'].forEach((key, i) => {

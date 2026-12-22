@@ -1,12 +1,26 @@
 # 钢铁潮汐 · Iron Tide
 
-[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=18) · [手机横屏试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=18&web=1) · [独立小游戏界面预览](https://yuz940724-gif.github.io/iron-tide/mini/?v=18) · [微信测试工程](mini/)
+[打开网页版](https://yuz940724-gif.github.io/iron-tide/?v=19) · [手机横屏试玩](https://yuz940724-gif.github.io/iron-tide/mini/?v=19&web=1) · [独立小游戏界面预览](https://yuz940724-gif.github.io/iron-tide/mini/?v=19) · [微信测试工程](mini/)
 
 原创单机即时战略遭遇战。选择国家、地图、参战规模和难度后直接开战。默认四国混战，也可选三国混战或 1 对 1。每国一辆基地车和 10,000 初始资金。至多三名电脑对手随机使用不同的国家，独立建造、生产并互相交战。网页版和微信小游戏共用对战规则、战场渲染与手势逻辑。网页版直接打开即可游玩，两个版本的原创资源都随项目提供。
 
 ![从基地车开始](art/cover.webp)
 
-手机进入网页版自动使用与微信小游戏一致的横屏界面，竖屏打开时请侧握手机。电脑保留键鼠布局。桌面浏览器可用「手机横屏试玩」体验触控布局，手机也可用[经典布局](https://yuz940724-gif.github.io/iron-tide/?v=18&classic=1)切回原界面。两种布局在同一浏览器、同一站点共用原网页版进度。独立预览另存进度，适合测试新局。
+手机进入网页版自动使用与微信小游戏一致的横屏界面，竖屏打开时请侧握手机。电脑保留键鼠布局。桌面浏览器可用「手机横屏试玩」体验触控布局，手机也可用[经典布局](https://yuz940724-gif.github.io/iron-tide/?v=19&classic=1)切回原界面。两种布局在同一浏览器、同一站点共用原网页版进度。独立预览另存进度，适合测试新局。
+
+## v19 指挥练习
+
+[横屏直接进入指挥练习](https://yuz940724-gif.github.io/iron-tide/mini/?v=19&drill=1)。微信小游戏里从大厅「手册」打开「进入指挥练习」。练习独立运行，不会覆盖正式战局进度。想重来或离开，点顶部暂停按钮，再点「重置练习」或「退出练习」。
+
+1. 练习开始时已暂停并选好 7 个单位。点「布阵」，在部队上方从左向右画一条弧线，松手后点顶部「继续」。看坦克就位、步兵分守两翼、防空和支援车留在后方。也能画直线或闭合的包围圈。电脑经典布局选好部队后可按 Z 开始画。
+2. 长按己方单位或建筑打开指令轮盘。滑向命令松手，或原地松手后再点选。多辆车叠在一起时，点轮盘旁带血条的兵种卡单独选车。长按空地拖动仍可框选。
+3. 选中至少两名陆战单位或两艘军舰才能布阵。混选时数量较多的一方就位，数量相同优先陆军。飞机、矿车和基地车继续原任务。部队会边走边还击，到位后驻守，拖动时可预览实际站位。双指缩放会取消未画完的阵线。
+
+| 拖动画出阵线 | 长按精确选兵 |
+| --- | --- |
+| ![布阵时预览七个站位](docs/v19/line.jpg) | ![密集单位的指令轮盘与点选卡](docs/v19/wheel.jpg) |
+
+三张现用地图上，车辆会权衡路面、坡度和友军占位。矿车会尝试绕开己方已经发现的敌方火力，路口被完全封锁时仍需要护送。车辆生命低于 40% 后逐步减速，修复后恢复车速。旧河道存档保留原有过桥路线。
 
 ## 打第一局
 
@@ -178,7 +192,7 @@
 | --- | --- | --- |
 | 查看战场 | 单指拖动、双指缩放 | 中键拖动、方向键或 WASD、滚轮 |
 | 全图 | 点「全图」暂停，点地图定位并继续 | V 打开，点击定位，Esc 关闭 |
-| 选择 | 点名称、双击同类、长按战场后拖动框选 | 左键点选或框选，Shift 加选，E 本屏 |
+| 选择 | 点名称、双击同类、长按空地拖动框选 | 左键点选或框选，Shift 加选，E 本屏 |
 | 集结 | 选生产建筑后点空地，或点「集结点」再点小地图 | 选生产建筑后右键插旗，R 设置集结点 |
 | 行动 | 点地面推进，点敌人集火，强移撤离，驻守原地迎战 | 右键下令，C 集火，M 推进，F 强移，H 驻守，X 停止 |
 | 空军 | 选飞机后点巡逻、轰炸或返航 | G 巡逻，J 轰炸，L 返航 |
@@ -208,7 +222,7 @@ node tools/wx/build.cjs
 node tools/wx/test.cjs
 ```
 
-`wechat/` 负责小游戏画布、界面、触控和生命周期。近景渲染由 `models.js` 负责。公共逻辑位于根目录的 `rules.js`、`world.js`、`match.js`、`orders.js`、`teams.js`、`gestures.js`、`render.js` 和音频脚本。只改代码时可运行 `node tools/wx/build.cjs --code`。离线测试通过模拟微信接口验证启动、分包重试、触摸、建造和存档。请在发布前另做开发者工具编译和真机测试。
+`wechat/` 负责小游戏画布、界面、触控和生命周期。近景渲染由 `models.js` 负责。公共逻辑位于根目录的 `rules.js`、`world.js`、`match.js`、`orders.js`、`teams.js`、`tactics.js`、`gestures.js`、`render.js` 和音频脚本。只改代码时可运行 `node tools/wx/build.cjs --code`。离线测试通过模拟微信接口验证启动、分包重试、触摸、建造和存档。请在发布前另做开发者工具编译和真机测试。
 
 ## 本地运行与测试
 
@@ -231,6 +245,7 @@ node tests/opening.cjs
 node tests/tactics.cjs
 node tests/capture.cjs
 node tests/formation.cjs
+node tests/line.cjs
 node tests/medic.cjs
 node tests/repair.cjs
 node tests/tender.cjs
@@ -251,6 +266,7 @@ node tests/balance.cjs
 node tests/construction-ui.cjs IronTide.html
 node tests/mobile-teams.cjs IronTide.html
 node tests/wechat.cjs http://127.0.0.1:8000/mini/
+node tests/touch-orders.cjs http://127.0.0.1:8000/mini/
 node tests/mobile-hud.cjs http://127.0.0.1:8000/
 node tests/ui.cjs IronTide.html
 node tests/tempo.cjs IronTide.html

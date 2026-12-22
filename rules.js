@@ -727,6 +727,16 @@ const canAssist = (a, b) =>
     (a.k === 'repairvan' && isVehicle(b)) ||
     (a.k === 'tender' && isVessel(b)));
 const isArmy = (a) => !D[a.k].b && (D[a.k].damage > 0 || isFieldSupport(a));
+const canDrawRank = (a) => a.hp > 0 && isArmy(a) && plane(a.k) !== 2;
+function rankDomain(army) {
+  const ships = army.filter(a => plane(a.k) === 1).length;
+  return ships * 2 > army.length ? 1 : 0;
+}
+function canDeployLine(units) {
+  const army = units.filter(a => a.s === 0 && canDrawRank(a));
+  const domain = rankDomain(army);
+  return army.filter(a => plane(a.k) === domain).length >= 2;
+}
 const FORMATION_ROLES = {
   armor: ['装甲前排', '#ffc468'],
   flank: ['两翼', '#9bf3ae'],

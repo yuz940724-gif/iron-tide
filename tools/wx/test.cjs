@@ -113,7 +113,16 @@ async function waitFor(text) {
 }
 async function check() {
   const source = fs.readFileSync('game.js', 'utf8');
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'globalThis.findButton=id=>targets.find(t=>t.id===id);})();'), context, { filename: 'game.js' });
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
+    globalThis.findButton=id=>targets.find(t=>t.id===id);
+    globalThis.drillStatus=()=>({
+      active:!!run?.opt.drill && !loading,
+      ring:!!commandRing,
+      at:run && picked().length && project(picked()[0]),
+      assigned:run && picked().filter(a=>a.order?.slot?.post).length,
+      queued:held?.ranks?.size
+    });
+  })();`), context, { filename: 'game.js' });
   paint();
   tap('开始作战');
   await waitFor('重试');
@@ -145,6 +154,52 @@ async function check() {
   callbacks.TouchEnd({changedTouches});
   paint();
   assert.equal(JSON.parse(save.get('tide-battle')).match.time, data.match.time);
+  function finger(phase,p) {
+    callbacks['Touch'+phase]({changedTouches:[{clientX:p.x,clientY:p.y,identifier:1}]});
+  }
+  function press(id) {
+    const r=context.findButton(id);
+    assert(r,'missing '+id);
+    const p={x:r.x+r.w/2,y:r.y+r.h/2};
+    finger('Start',p);
+    finger('End',p);
+    paint();
+  }
+  press('leave');
+  const previous=save.get('tide-battle');
+  press('help');
+  press('drill');
+  for (let i=0;i<150 && !context.drillStatus().active;i++) {
+    await new Promise(resolve=>setTimeout(resolve,30));
+    paint();
+  }
+  paint();
+  assert(context.drillStatus().active);
+  const tank=context.drillStatus().at;
+  finger('Start',tank);
+  await new Promise(resolve=>setTimeout(resolve,405));
+  finger('End',tank);
+  paint();
+  assert(context.drillStatus().ring);
+  callbacks.TouchCancel();
+  paint();
+  assert(!context.drillStatus().ring);
+  press('line');
+  finger('Start',{x:215,y:155});
+  finger('Move',{x:421,y:92});
+  finger('Move',{x:633,y:155});
+  paint();
+  assert.equal(context.drillStatus().queued,7);
+  finger('End',{x:633,y:155});
+  paint();
+  assert.equal(context.drillStatus().assigned,7);
+  callbacks.Hide();
+  callbacks.Show();
+  paint();
+  press('leave');
+  assert.equal(save.get('tide-battle'),previous);
+  assert(context.findButton('resume'));
+  console.log('PASS wx touch callbacks, long press, cancel, drawing, seven assigned posts and isolated practice');
   assert.equal(failures.length, 1);
   console.log(
     'PASS offline game entry without DOM, failed package retry, power, pause, memory warning, storage and resume',
