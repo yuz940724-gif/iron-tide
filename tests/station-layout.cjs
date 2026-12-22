@@ -59,7 +59,8 @@ async function run(browser, width, height, dpr) {
     await wait();
     await shot('feed');
     let box = await page.evaluate(() => testApp.box);
-    assert(box.x + box.w <= width - 65 && box.y + box.h <= height - 132);
+    const unit = await page.evaluate(() => innerWidth / testApp.width);
+    assert((box.x + box.w) * unit <= width - 65 && (box.y + box.h) * unit <= height - 132);
     await page.evaluate(({ x, y, w, h }) => {
       const c = testApp.canvas;
       for (const type of ['pointerdown', 'pointerup']) {
@@ -81,10 +82,35 @@ async function run(browser, width, height, dpr) {
     await page.locator('#enter').click();
     await wait();
     await shot('field');
+    const press = async (id) => {
+      const t = await page.evaluate((id) => checkLayout().find((t) => t.id === id), id);
+      assert(t, 'SDK control missing ' + id);
+      await page.touchscreen.tap((t.x + t.w / 2) * unit, (t.y + t.h / 2) * unit);
+    };
+    await press('focusView');
+    await page.waitForFunction(
+      () => checkLayout().some((t) => t.id === 'focusView') && !checkLayout().some((t) => t.id === 'radar'),
+    );
+    await shot('focus');
+    await press('focusView');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'fullBattle'));
+    await press('fullBattle');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'start'));
+    assert(
+      await page.evaluate(
+        () =>
+          !testApp.preview &&
+          !testApp.wide &&
+          !document.body.classList.contains('turned') &&
+          document.querySelector('#turn').hidden,
+      ),
+    );
+    await press('back');
+    await page.waitForFunction(() => checkLayout().some((t) => t.id === 'fullBattle'));
     for (const missing of [false, true]) {
       if (missing) await page.evaluate(() => resetLayout(null));
       box = await page.evaluate(() => testApp.box);
-      assert(box.x + box.w <= width - 44);
+      assert((box.x + box.w) * unit <= width - 44);
       for (const name of ['', 'commands', 'menu', 'setup', 'teams', 'tech', 'map']) {
         const controls = await page.evaluate((n) => {
           testScene(n);
@@ -101,6 +127,7 @@ async function run(browser, width, height, dpr) {
             JSON.stringify({ name, t, box }),
           );
           assert(t.w >= 44 && t.h >= 44, JSON.stringify({ name, t, box }));
+          assert(Math.min(t.w, t.h) * unit + 0.001 >= (width * 88) / 720);
         }
       }
     }
@@ -111,7 +138,7 @@ async function run(browser, width, height, dpr) {
       height,
       'DPR',
       dpr,
-      'safe/avoid areas, physical pointer, hide and resume, control bounds',
+      'safe/avoid areas, physical pointer, hide and resume, SDK portrait setup, focus and control bounds',
     );
   } finally {
     await page.close();
@@ -122,6 +149,7 @@ async function run(browser, width, height, dpr) {
   try {
     await run(b, 320, 568, 1);
     await run(b, 390, 844, 2);
+    await run(b, 430, 932, 3);
   } finally {
     await b.close();
   }

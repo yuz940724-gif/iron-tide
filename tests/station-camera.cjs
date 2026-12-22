@@ -97,6 +97,10 @@ async function test() {
     assert.equal((await state()).sheet, 'commands');
     await press('back');
     await press('fullBattle');
+    assert(await page.evaluate(() => document.body.classList.contains('turned')));
+    await page.locator('#turn').click();
+    await draw();
+    assert(!(await page.evaluate(() => document.body.classList.contains('turned'))));
     assert.equal((await state()).sheet, 'setup');
     await press('set/size/2');
     await press('start');

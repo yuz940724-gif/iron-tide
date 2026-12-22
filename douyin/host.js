@@ -2,6 +2,7 @@
 export function webPreview() {
   const enter = document.querySelector('#enter'),
     back = document.querySelector('#back'),
+    turn = document.querySelector('#turn'),
     label = document.querySelector('#host');
   const storageKey = 'iron-tide-station-preview-v1';
   const query = new URLSearchParams(location.search);
@@ -10,7 +11,48 @@ export function webPreview() {
   let layout,
     life,
     ready = false;
+  // The web shell alone can turn a portrait viewport into a landscape
+  // play surface. Both this file and the CSS are left out of the SDK build.
+  let battle = false,
+    preferWide = null,
+    turned = false;
+  function size() {
+    const { style, classList } = document.body;
+    const portrait = innerHeight > innerWidth;
+    const prefer = battle && (preferWide ?? query.get('view') !== 'portrait');
+    turned = scene === 'detail' && portrait && prefer;
+    const wide =
+      turned ||
+      (innerWidth > innerHeight &&
+        (prefer ||
+          query.get('view') === 'landscape' ||
+          innerHeight <= 590 ||
+          matchMedia('(pointer:coarse)').matches));
+    classList.toggle('wide', wide);
+    classList.toggle('turned', turned);
+    const width = turned ? innerHeight : innerWidth,
+      height = turned ? innerWidth : innerHeight;
+    const scale = Math.min(1, height / 304, width / 568);
+    style.setProperty('--fit', Math.min(1, innerHeight / 640, innerWidth / 360));
+    style.setProperty('--wide-scale', scale);
+    style.setProperty('--wide-width', width / scale + 'px');
+    style.setProperty('--wide-height', height / scale + 'px');
+    style.setProperty('--physical-width', innerWidth + 'px');
+    turn.hidden = !battle || scene !== 'detail' || !portrait;
+    turn.textContent = turned ? '竖屏' : '横屏';
+  }
+  function reflow() {
+    size();
+    layout?.(snapshot());
+  }
+  function setBattleView(on, direct = false) {
+    if (on && !battle && direct) preferWide = query.get('view') === 'landscape';
+    if (!on) preferWide = null;
+    battle = on;
+    reflow();
+  }
   function controls() {
+    size();
     document.body.dataset.scene = scene;
     enter.hidden = !ready || scene !== 'feed';
     back.hidden = !ready || scene !== 'detail';
@@ -22,7 +64,8 @@ export function webPreview() {
       h = screen.clientHeight,
       compact = h < 620;
     const insets = getComputedStyle(document.querySelector('#insets'));
-    const pad = (e) => parseFloat(insets.getPropertyValue('padding-' + e)) || 0;
+    const physical = turned ? { left: 'top', top: 'right', right: 'bottom', bottom: 'left' } : null;
+    const pad = (e) => parseFloat(insets.getPropertyValue('padding-' + (physical?.[e] || e))) || 0;
     const wide = scene === 'detail' && w > h;
     const top = pad('top') + (wide ? 8 : scene === 'feed' ? 44 : 58);
     const left = wide ? pad('left') + 56 : Math.max(12, pad('left') + 6),
@@ -41,7 +84,11 @@ export function webPreview() {
   }
   enter.onclick = () => switchTo('detail');
   back.onclick = () => switchTo('feed');
-  addEventListener('resize', () => layout?.(snapshot()));
+  turn.onclick = () => {
+    preferWide = !turned;
+    reflow();
+  };
+  addEventListener('resize', reflow);
   document.addEventListener('visibilitychange', () =>
     life?.({ type: document.hidden ? 'hide' : 'show', scene, visible: !document.hidden }),
   );
@@ -52,6 +99,12 @@ export function webPreview() {
   controls();
   return {
     skirmish,
+    setBattleView,
+    viewPoint(e, r) {
+      const x = e.clientX - r.left,
+        y = e.clientY - r.top;
+      return turned ? { x: y / r.height, y: 1 - x / r.width } : { x: x / r.width, y: y / r.height };
+    },
     assetRoot: '../mini/game/',
     deferFeedReady() {
       return () => {

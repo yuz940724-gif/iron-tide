@@ -72,7 +72,10 @@ globalThis.stationTest={
           ' ' +
           current.targets.map((t) => t.id),
       );
-      await tap(target.x, target.y);
+      // Browser preview can be a rotated play surface inside a portrait window.
+      const turned = await page.evaluate(() => document.body.classList.contains('turned'));
+      if (turned) await tap(page.viewportSize().width - target.y, target.x);
+      else await tap(target.x, target.y);
       await settle();
     }
     async function drag(x, y, tx, ty, ms = 0) {

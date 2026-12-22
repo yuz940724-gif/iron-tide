@@ -134,8 +134,8 @@ function moveCamera(dt, snap = false) {
   if (living.some(isArmy)) t.zoom = cam.z;
   const { x, y } = focusOf(living, t),
     b = app.box;
-  const top = b.y + (app.wide ? 61 : 80),
-    usable = Math.max(90, b.h - (app.wide ? 70 : 190));
+  const top = b.y + (inFocus() ? 0 : app.wide ? 53 : 68),
+    usable = Math.max(90, b.h - (inFocus() ? 0 : app.wide ? 62 : 157));
   const defenseView = sessionDrill && !completed && living.length > 1;
   const cx = stationCenter().x,
     cy = top + usable * (defenseView && cam.z < 2 ? 0.59 : 0.52);
@@ -195,7 +195,7 @@ function trackGesture(pointerId, phase, p) {
 // The command deck floats on the right in landscape. Share its dimensions
 // between the camera, player input and HUD, including on rotation.
 function sideDeck(b) {
-  const w = Math.round(clamp(b.w * 0.3, 204, 286));
+  const w = Math.round(clamp(b.w * 0.245, 181, 224));
   return { ...b, w, x: b.x + b.w - w };
 }
 function homeZoom() {
@@ -206,6 +206,7 @@ function homeZoom() {
 }
 function stationCenter() {
   const b = app.box;
+  if (inFocus()) return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
   return app.wide
     ? { x: b.x + (b.w - sideDeck(b).w - 6) / 2, y: b.y + b.h * 0.56 }
     : { x: b.x + b.w / 2, y: b.y + b.h * 0.5 };

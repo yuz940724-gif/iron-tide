@@ -80,8 +80,8 @@
         bottom: calc(env(safe-area-inset-bottom) + clamp(14px, 3.2vh, 32px));
         left: 50%;
         transform: translateX(-50%);
-        width: min(86%, 390px);
-        height: 50px;
+        width: min(75%, 320px);
+        height: 44px;
         border-radius: 12px;
         background: #f93256;
         box-shadow: 0 4px 12px #0002;
@@ -90,14 +90,14 @@
       #enter span {
         position: absolute;
         right: 22px;
-        font-size: 24px;
-        top: 6px;
+        font-size: 22px;
+        top: 5px;
       }
       #back {
         left: calc(env(safe-area-inset-left) + 10px);
         top: calc(env(safe-area-inset-top) + 6px);
         border-radius: 20px;
-        padding: 8px 14px;
+        padding: 6px 10px;
         font-size: 14px;
         background: #07171ac9;
         border: 1px solid #ffffff40;
@@ -132,31 +132,39 @@
         content: '‹';
         font-size: 27px;
       }
+      body.turned[data-scene='detail'] {
+        transform: translateX(var(--physical-width)) rotate(90deg) scale(var(--wide-scale));
+      }
+      #turn {
+        right: calc(env(safe-area-inset-right) + 10px);
+        top: calc(env(safe-area-inset-top) + 6px);
+        width: 48px;
+        height: 44px;
+        color: #cbebdf;
+        font-size: 12px;
+        background: #07171ac9;
+        border: 1px solid #ffffff40;
+        border-radius: 8px;
+      }
+      body.turned[data-scene='detail'] #back,
+      body.turned[data-scene='detail'] #turn {
+        left: calc(env(safe-area-inset-top) + 6px);
+        top: calc(env(safe-area-inset-right) + 8px);
+        width: 44px;
+      }
+      body.turned[data-scene='detail'] #turn {
+        top: calc(env(safe-area-inset-right) + 58px);
+      }
     </style>
   </head>
   <body>
     <div id="insets"></div>
     <canvas id="surface" aria-label="钢铁潮汐"></canvas>
     <div id="host"></div>
+    <button hidden id="turn">横屏</button>
     <button hidden id="enter">进入战场<span>›</span></button><button hidden id="back">‹　返回</button>
     <script type="module">
       import { webPreview } from './host.js';
-      const widePreview = new URLSearchParams(location.search).get('view') === 'landscape';
-      function size() {
-        const { style, classList } = document.body;
-        const wide =
-          innerWidth > innerHeight &&
-          (widePreview || innerHeight <= 590 || matchMedia('(pointer:coarse)').matches);
-        classList.toggle('wide', wide);
-        style.setProperty('--fit', Math.min(1, innerHeight / 640, innerWidth / 360));
-        // Leave enough room for two rows of cards with browser toolbars visible.
-        const scale = Math.min(1, innerHeight / 304, innerWidth / 568);
-        style.setProperty('--wide-scale', scale);
-        style.setProperty('--wide-width', innerWidth / scale + 'px');
-        style.setProperty('--wide-height', innerHeight / scale + 'px');
-      }
-      size();
-      addEventListener('resize', size);
       window.dy = webPreview();
       await import('./main.js');
     </script>

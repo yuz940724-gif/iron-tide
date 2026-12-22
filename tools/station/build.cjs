@@ -124,7 +124,8 @@ function bundle() {
         'teams.js',
       ].map(read),
       cut('wechat/hud.js', null, 'function toast()'),
-      cut('wechat/mobile.js', null, 'function dimensions()'),
+      cut('wechat/mobile.js', null, 'function button('),
+      read('tools/station/focus.js'),
       cut('wechat/mobile.js', 'function reopenFacility()', 'function statusStrip('),
       cut('wechat/mobile.js', 'function touchControl('),
       cut('wechat/game.js', 'function inside(', 'function onTouch('),
@@ -159,7 +160,10 @@ function bundle() {
         "if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {",
         "if (!inspectHUD(a) && (selected || a.hp < a.max * .99 || (a.s !== 0 && a.k !== 'oil'))) {",
       ],
-      ['if (portable && !detail && repeat', 'if(inspectHUD(a))continue; if (portable && !detail && repeat'],
+      [
+        'if (portable && !detail && repeat',
+        'if(inspectHUD(a)||(inFocus() && a.s===0 && !a.mineIssue))continue; if (portable && !detail && repeat',
+      ],
     ],
   );
   if (!sources.includes('opts.drill && defense ? defense.match'))

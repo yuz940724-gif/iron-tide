@@ -16,6 +16,8 @@ async function preloadArt(id) {
   ]);
 }
 function attachDefense() {
+  setBrowserBattle(false);
+  focusBattle = false;
   defense = app.defense;
   restoreBattle(defense.match.opt, null);
   sessionDrill = true;
@@ -48,6 +50,7 @@ async function startEncounter(saved = null, prepared = null) {
     await preloadArt(assetIndex(opts.map, saved));
     if (id !== loadSequence) return;
     sessionDrill = false;
+    focusBattle = false;
     writableBattle = canSave;
     restoreBattle(opts, saved);
     if (!saved) pointAtHome();
@@ -70,7 +73,11 @@ async function startEncounter(saved = null, prepared = null) {
     }
   }
 }
+function setBrowserBattle(on, direct = false) {
+  if (app.preview) app.host.setBattleView?.(on, direct);
+}
 function selectMission(reset) {
+  setBrowserBattle(false);
   if (!sessionDrill && run.result === -1) storeGame();
   if (reset) app.restart();
   retryStart = () => selectMission(false);
@@ -122,6 +129,7 @@ function go(id, long = false) {
     return;
   }
   if (!id.startsWith('buy/') || long) lastBuild = null;
+  if (id === 'focusView') return toggleFocus();
   if (id === 'grid') return panel('grid');
   if (id === 'fastPower') return fastPower();
   if (id === 'inspect') return inspectUnit();
@@ -131,6 +139,7 @@ function go(id, long = false) {
   }
   if (sheet === 'commands' && id !== 'back') panel('');
   if (id === 'back') {
+    if (sheet === 'setup' && sessionDrill) setBrowserBattle(false);
     if (sheet === 'map' && mode === 'march') clearMode();
     panel(run.result >= 0 ? 'finish' : sessionDrill && defense.done && !completed ? 'outcome' : '');
     return;
@@ -140,7 +149,8 @@ function go(id, long = false) {
     panel('menu');
     return;
   }
-  if (id === 'fullBattle' || id === 'setup') {
+  if (id === 'fullBattle' || id === 'setup' || id === 'directSetup') {
+    setBrowserBattle(true, id === 'directSetup');
     Object.assign(sceneConfig, opt);
     panel('setup');
     return;
@@ -173,7 +183,10 @@ function go(id, long = false) {
   }
   if (id === 'resume') {
     const saved = storage.get('battle', null);
-    if (saved) return startEncounter(JSON.parse(JSON.stringify(saved)));
+    if (saved) {
+      setBrowserBattle(true);
+      return startEncounter(JSON.parse(JSON.stringify(saved)));
+    }
     return;
   }
   if (id === 'restartDefense') return selectMission(true);
@@ -381,9 +394,12 @@ function paint() {
   ui.drawImage(stage, 0, 0, sw, sh);
   const d = app.box;
   const deck = app.wide ? sideDeck(d) : d;
-  tacticalStatus(app.wide ? { ...d, w: Math.min(365, d.w - deck.w - 12) } : d);
-  if (drawer) production(deck);
-  else commands(mode ? d : deck, list);
+  if (inFocus()) focusOverlay(d, list);
+  else {
+    tacticalStatus(app.wide ? { ...d, w: Math.min(323, d.w - deck.w - 12) } : d);
+    if (drawer) production(deck);
+    else commands(mode ? d : deck, list);
+  }
   if (aimDrag) glyph('aim', aimDrag.x - 15, aimDrag.y - 15, 30, 2);
   drawCommandRing(ui);
   interfaceBounds = targets.slice();
@@ -453,6 +469,7 @@ export function createScene() {
       suspended = false;
       if (!run || (sessionDrill && defense !== app.defense)) attachDefense();
       else if (sessionDrill) {
+        if (!completed) setBrowserBattle(false);
         run.notify = eventFX;
         if (!completed) {
           if (defense.state === 'live') commandPause = defense.frozen;
@@ -465,7 +482,7 @@ export function createScene() {
           missionSeen = false;
         }
       }
-      if (firstEntry && app.preview && app.host.skirmish) go('fullBattle');
+      if (firstEntry && app.preview && app.host.skirmish) go('directSetup');
       firstEntry = false;
       paused = !!sheet;
       lastFog = lastMini = -100;

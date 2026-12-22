@@ -38,13 +38,19 @@ let current = null,
 const fit = (x, a, b) => Math.min(b, Math.max(a, x));
 function layout(snapshot) {
   if (snapshot !== undefined) app.safe = snapshot;
-  const w = app.preview ? canvas.clientWidth : window.innerWidth,
-    h = app.preview ? canvas.clientHeight : window.innerHeight;
+  const viewportW = app.preview ? canvas.clientWidth : window.innerWidth,
+    viewportH = app.preview ? canvas.clientHeight : window.innerHeight;
+  // In the portrait SDK, 44 logical units cover at least 88 design units
+  // at a reference width of 720. Keep the safe area in viewport coordinates
+  // until after all host obstructions are removed.
+  const unit = app.preview ? 1 : Math.max(1, viewportW / 360);
+  const w = viewportW / unit,
+    h = viewportH / unit;
   app.width = w;
   app.height = h;
   const scale = (app.scale = Math.max(
     1,
-    Math.min(2, window.devicePixelRatio || 1, Math.sqrt(1850000 / w / h)),
+    Math.min(2, (window.devicePixelRatio || 1) * unit, Math.sqrt(1850000 / w / h)),
   ));
   if (canvas.width !== Math.round(w * scale)) canvas.width = Math.round(w * scale);
   if (canvas.height !== Math.round(h * scale)) canvas.height = Math.round(h * scale);
@@ -58,8 +64,8 @@ function layout(snapshot) {
     (s.bottom ?? s.top + s.height) > s.top;
   const box = valid
     ? { l: s.left, t: s.top, r: s.right ?? s.left + s.width, b: s.bottom ?? s.top + s.height }
-    : { l: (w * 56) / 720, t: (h * 196) / 1560, r: w * 0.8, b: h * 0.75 };
-  if (!app.preview && detailMode) box.r = Math.min(box.r, w - 44);
+    : { l: (viewportW * 56) / 720, t: (viewportH * 196) / 1560, r: viewportW * 0.8, b: viewportH * 0.75 };
+  if (!app.preview && detailMode) box.r = Math.min(box.r, viewportW - 44);
   // Remove each actual obstruction along the edge that retains the most playable area.
   for (const raw of app.safe?.avoidAreas || []) {
     const v = raw.rect || raw;
@@ -78,6 +84,7 @@ function layout(snapshot) {
     ].sort((u, v) => v[2] - u[2])[0];
     box[side[0]] = side[1];
   }
+  for (const edge of Object.keys(box)) box[edge] /= unit;
   app.wide = detailMode && w > h && box.r - box.l >= 460 && box.b - box.t >= 248;
   const fieldW = app.wide
     ? box.r - box.l - margin * 2
@@ -170,14 +177,24 @@ async function switchScene(name, force = false) {
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
   canvas.addEventListener(type, (e) => {
     if (!app.active) return;
-    const r = canvas.getBoundingClientRect?.() || { left: 0, top: 0, width: app.width, height: app.height };
-    const p =
-      Number.isFinite(e.canvasX) && Number.isFinite(e.canvasY)
-        ? { x: (e.canvasX * app.width) / canvas.width, y: (e.canvasY * app.height) / canvas.height }
+    const r = canvas.getBoundingClientRect?.() || {
+      left: 0,
+      top: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    let p;
+    if (Number.isFinite(e.canvasX) && Number.isFinite(e.canvasY)) {
+      p = { x: (e.canvasX * app.width) / canvas.width, y: (e.canvasY * app.height) / canvas.height };
+    } else {
+      const uv = app.preview && app.host.viewPoint?.(e, r);
+      p = uv
+        ? { x: uv.x * app.width, y: uv.y * app.height }
         : {
             x: ((e.clientX - r.left) * app.width) / (r.width || app.width),
             y: ((e.clientY - r.top) * app.height) / (r.height || app.height),
           };
+    }
     const rect = app.box;
     const inside = p.x >= rect.x && p.x < rect.x + rect.w && p.y >= rect.y && p.y < rect.y + rect.h;
     if (type === 'pointerdown' && !inside) return;

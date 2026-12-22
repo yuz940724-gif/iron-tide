@@ -1,0 +1,238 @@
+'use strict';
+// The rotated web shell is tested separately from SDK mode. Never route a
+// synthetic pointer directly into the game: use the visible viewport coords.
+const { chromium } = require('playwright-core'),
+  assert = require('node:assert/strict'),
+  path = require('node:path');
+const url = new URL(process.argv[2] || 'http://127.0.0.1:18684/douyin/');
+url.searchParams.set('scene', 'detail');
+const probe = `
+globalThis.focusProbe={
+  state(){
+    if(!active||!run||loading)return {};
+    const rect=display.getBoundingClientRect(), turned=document.body.classList.contains('turned');
+    const xy=({x,y})=>turned?
+      {x:rect.right-y*rect.width/sh,y:rect.top+x*rect.height/sw}:
+      {x:rect.left+x*rect.width/sw,y:rect.top+y*rect.height/sh};
+    const field=point=>xy(project(point));
+    const selection=picked();
+    const selected=selection[0];
+    const p=run.p[0],q=projects(p);
+    const draftSite=run.suggest(0,'power',null,{k:'power'},true);
+    const v=draftSite&&project(draftSite);
+    const controls=Object.fromEntries(targets.map(t=>[t.id,{...xy({x:t.x+t.w*.5,y:t.y+t.h*.5}),w:t.w,h:t.h}]));
+    return {turned,wide:app.wide,sheet,cmd:commandPause,ready:!!targets.length,focus:inFocus(),mode,
+      drawer,job:q.map(({k,site})=>({k,site})),controls,cam:{...cam},time:run.time,
+      selected:selection.map(a=>a.id),orders:selection.map(a=>a.order?.kind),road:xy({x:sw*.6,y:sh*.55}),
+      point:selected&&field(selected),site:v&&xy({x:v.x,y:v.y+30}),expected:draftSite,
+      cash:p.money,locked:tracking.locked,own:p.owned};
+  },
+  step(t){for(let i=0;i<t*20;i++)run.tick(.05);paint()},
+  open(){openBuilding(run.own(0,'barracks')[0]);paint()}
+}
+`;
+(async () => {
+  const b = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await b.newPage({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
+    });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => {
+      if (r.status() >= 400) errors.push(r.url());
+    });
+    await page.route('**/scenes/detail.js*', async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, body: (await res.text()) + '\n' + probe });
+    });
+    const state = () => page.evaluate(() => focusProbe.state());
+    const draw = () =>
+      page.evaluate(
+        () =>
+          new Promise((f) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => f()))),
+          ),
+      );
+    const shot = async (name) => {
+      if (process.env.SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.SHOTS, name + '.jpg'),
+          quality: 96,
+          scale: 'css',
+        });
+    };
+    const tap = async (pos) => {
+      assert(pos);
+      await page.touchscreen.tap(pos.x, pos.y);
+      await draw();
+    };
+    async function press(id, n = 1) {
+      const s = await state(),
+        p = s.controls[id];
+      assert(p, id + ' missing in ' + JSON.stringify(Object.keys(s.controls)));
+      assert(p.w >= 43.99 && p.h >= 43.99, id + ' touch target too small');
+      for (let i = 0; i < n; i++) await page.touchscreen.tap(p.x, p.y);
+      await draw();
+    }
+    const step = (t) => page.evaluate((t) => focusProbe.step(t), t);
+    await page.goto(url.href, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.focusProbe?.state().ready);
+    let s = await state();
+    assert(!s.turned && !s.wide);
+    const original = s.selected;
+    await shot('entry');
+    await press('focusView');
+    s = await state();
+    assert(s.focus && s.cmd);
+    assert.deepEqual(s.selected, original);
+    assert.deepEqual(Object.keys(s.controls).sort(), ['camera', 'focusView', 'line', 'tactical']);
+    await shot('entry-focus');
+    await press('line');
+    assert.equal((await state()).mode, 'line');
+    await press('cancel');
+    assert((await state()).focus);
+    await press('focusView');
+    assert.deepEqual((await state()).selected, original);
+    await press('fullBattle');
+    s = await state();
+    assert(s.turned && s.wide && s.sheet === 'setup');
+    await press('back');
+    s = await state();
+    assert(!s.turned && !s.wide);
+    assert.deepEqual(s.selected, original);
+    await press('fullBattle');
+    await press('set/size/2');
+    await press('start');
+    await page.waitForFunction(() => focusProbe.state().own?.mcv);
+    await draw();
+    await press('tactical');
+    s = await state();
+    assert(s.cmd && s.turned);
+    await tap(s.point);
+    s = await state();
+    assert(s.drawer && s.own.hq);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const start = s.controls['buy/power'],
+      end = s.site;
+    await touch('touchStart', [{ x: start.x, y: start.y }]);
+    for (let i = 1; i <= 6; i++)
+      await touch('touchMove', [
+        { x: start.x + ((end.x - start.x) * i) / 6, y: start.y + ((end.y - start.y) * i) / 6 },
+      ]);
+    await touch('touchEnd');
+    await draw();
+    assert.deepEqual((await state()).job[0].site, s.expected);
+    await press('buy/refinery', 2);
+    await press('buy/barracks', 2);
+    s = await state();
+    assert(s.job.length === 3 && s.job.every((j) => j.site));
+    assert.equal(s.cash, 7750);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await draw();
+    let r = await state();
+    assert(!r.turned && r.wide);
+    assert.deepEqual(s.job, r.job);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await draw();
+    assert((await state()).turned);
+    await page.locator('#turn').click();
+    await draw();
+    r = await state();
+    assert(!r.turned && !r.wide);
+    assert.deepEqual(s.job, r.job);
+    await page.locator('#turn').click();
+    await draw();
+    assert((await state()).turned);
+    console.log(
+      'PASS portrait entry, auto landscape, rotated drag & double tap, manual rotation, safe return',
+    );
+    await step(26);
+    await press('focusView');
+    assert((await state()).focus);
+    await press('facility');
+    assert((await state()).drawer);
+    await press('close');
+    assert((await state()).focus);
+    await page.evaluate(() => focusProbe.open());
+    await press('batch');
+    await press('buy/rifle');
+    await step(20);
+    await press('close');
+    assert((await state()).focus);
+    await press('front');
+    s = await state();
+    assert(s.focus && s.selected.length >= 4 && s.locked);
+    await press('advance');
+    assert.equal((await state()).sheet, 'map');
+    await press('overview');
+    r = await state();
+    assert(r.focus && r.orders.includes('march'));
+    assert.deepEqual(s.selected, r.selected);
+    await press('tactical');
+    await page.waitForTimeout(420);
+    await press('tactical');
+    assert((await state()).time > r.time);
+    await press('camera');
+    assert(!(await state()).locked);
+    await press('camera');
+    assert((await state()).locked);
+    // The selection rectangle is drawn on the phone as held in portrait.
+    await press('focusView');
+    await press('more');
+    await press('box');
+    assert.equal((await state()).mode, 'box');
+    await touch('touchStart', [{ x: 270, y: 112 }]);
+    for (let i = 1; i <= 8; i++)
+      await touch('touchMove', [{ x: 270 - (192 * i) / 8, y: 112 + (470 * i) / 8 }]);
+    await touch('touchEnd');
+    await draw();
+    const boxed = await state();
+    assert.equal(boxed.mode, '');
+    assert(boxed.selected.length >= 4);
+    assert.deepEqual(boxed.selected, s.selected);
+    await press('focusView');
+    assert((await state()).focus);
+    const z = (await state()).cam.z;
+    const fingers = (d) => [
+      { x: 188, y: 390 - d, id: 1 },
+      { x: 188, y: 390 + d, id: 2 },
+    ];
+    await touch('touchStart', fingers(27));
+    for (const d of [38, 44, 54, 62]) await touch('touchMove', fingers(d));
+    await touch('touchEnd');
+    await draw();
+    assert((await state()).cam.z > z * 1.4);
+    await cdp.detach();
+    await press('focusView');
+    r = await state();
+    assert(!r.focus && r.controls.radar && r.controls.more);
+    assert.deepEqual(r.selected, s.selected);
+    await press('menu');
+    await press('returnDefense');
+    await page.waitForFunction(() => focusProbe.state().ready && !focusProbe.state().wide);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await draw();
+    await press('tactical');
+    await page.waitForTimeout(1250);
+    await press('tactical');
+    await draw();
+    await shot('battle-normal');
+    await press('focusView');
+    await shot('battle-focus');
+    assert((await state()).focus);
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS focus drawer, move orders, field follow, pause, rotated pinch, box selection & defense restored',
+    );
+  } finally {
+    await b.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

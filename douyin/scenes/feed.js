@@ -379,7 +379,7 @@ export function createScene() {
       pad = Math.max(5, w * 0.021),
       cx = x + w / 2;
     const head = Math.min(h * 0.21, 144),
-      foot = Math.min(156, Math.max(107, h * 0.215));
+      foot = Math.min(120, Math.max(96, h * 0.18));
     const top = y + head,
       bottom = y + h - foot;
     const k = Math.min(w / 505, (bottom - top) / 532, 1.02) * scaleFactor;
@@ -442,7 +442,7 @@ export function createScene() {
       (barW * s.friends.length) / Math.max(1, s.enemies.length + s.friends.length),
       4,
     );
-    const bh = clamp(foot * 0.57, 60, 88),
+    const bh = clamp(foot * 0.54, 53, 64),
       by = y + h - bh - 3;
     const prompt = s.done
       ? '坚持 ' + clock(s.match.time) + '  ·  击破 ' + s.match.p[0].kills + ' 个目标'
@@ -462,14 +462,23 @@ export function createScene() {
         hot = s.done || s.choice === i || press?.i === i;
       buttons.push({ x: bx, y: by, w: bw, h: bh, i });
       const f = hot ? '#152120' : white;
-      plate(c, bx, by, bw, bh, hot ? yellow : '#0b2730f5', hot ? '#ffe59f' : '#709693', notch);
+      plate(
+        c,
+        bx + 2,
+        by + 2,
+        bw - 4,
+        bh - 4,
+        hot ? yellow : '#0b2730f5',
+        hot ? '#ffe59f' : '#709693',
+        notch,
+      );
       if (!s.done) icon(c, i, bx + bw / 2, by + bh * 0.33, hot ? ink : mint);
       label(
         c,
         s.done ? '重新布防' : formations[i][0],
         bx + bw / 2,
         by + bh * (s.done ? 0.51 : 0.736),
-        Math.min(17, Math.floor(bw / 5.1)),
+        Math.min(14, Math.floor(bw / 5.1)),
         f,
         'center',
         bw - 6,

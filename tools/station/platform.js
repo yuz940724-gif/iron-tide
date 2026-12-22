@@ -71,7 +71,7 @@ function resize() {
   safeBottom = height - b.y - b.h;
   capsuleX = b.x + b.w;
   capsuleBottom = b.y;
-  buttonH = clamp(b.h * 0.077, 48, 56);
+  buttonH = 44;
   ratio = uiRatio = Math.min(scale, touchSettings.economy ? 1.25 : 2);
   const w = Math.round(vw * ratio),
     h = Math.round(vh * ratio);

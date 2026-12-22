@@ -7,113 +7,107 @@ function actionRow(items, x, y, w, h = 48, gap = 5) {
 }
 function tacticalStatus({ x, y, w, h }) {
   const p = run.p[0],
-    compact = w < 245,
-    mw = clamp(w * 0.26, compact ? 54 : 68, 104),
-    mh = clamp(mw * 0.76, 53, 78);
-  const b = x + mw + 6,
-    l = w - mw - 6;
-  shade(0, 0, sw, y + mh + 40, '#061620fa', '#06162000');
-  plate(x, y, mw, mh, seaGlass, edge);
-  ui.drawImage(radarCanvas, x + 3, y + 3, mw - 6, mh - 6);
-  spot('radar', x, y, mw, mh);
-  const aw = clamp(l * 0.233, compact ? 44 : 48, 69);
+    small = w < 256;
+  const mw = clamp(w * 0.21, 48, 75),
+    mh = small ? 44 : 57;
+  const b = x + mw + 4,
+    l = w - mw - 4,
+    n = small ? 2 : 3;
+  const aw = clamp((l - 76) / n - 3, 44, 54);
+  const width = l - n * (aw + 3);
+  const icons = width >= 76;
   const drill = sessionDrill && !completed && !drawer && !mode;
-  if (drill) {
-    const width = l - aw * 2 - 10;
-    button('fullBattle', '完整对战', b, y, width, 49, 'on', width < 74 ? 12 : 14);
-  } else {
-    const width = l - aw * 2 - 10;
+  plate(x, y + 2, mw, mh, seaGlass, edge, 5);
+  ui.drawImage(radarCanvas, x + 2, y + 4, mw - 4, mh - 4);
+  spot('radar', x, y, mw, mh + 2);
+  if (drill) button('fullBattle', '完整对战', b, y, width, 44, 'on', width < 69 ? 11 : 13);
+  else {
     const blackout = !statPower(p) && p.idle > 0;
     const needPower = restartNeeded(p) && p.hadPower;
-    plate(b, y, width, 49, blackout ? '#501e1ff5' : seaGlass, blackout ? '#ff9f72' : rim);
-    spot('grid', b, y, width, 49);
-    if (p.out) {
+    plate(b, y + 2, width, 40, blackout ? '#501e1ff5' : seaGlass, blackout ? '#ff9f72' : rim, 5);
+    spot('grid', b, y, width, 44);
+    if (p.out)
       bar(
-        b + 8,
-        y + 45,
-        width - 16,
+        b + 6,
+        y + 38,
+        width - 12,
         p.use / p.out,
         p.use > p.out ? '#ff876a' : p.use > p.out * 0.85 ? gold : mint,
       );
+    if (icons) {
+      glyph('funds', b + 4, y + 6, 14, 2);
+      glyph('power', b + 4, y + 22, 14, statPower(p) ? 3 : 2);
     }
-    glyph('funds', b + 4, y + 6, 17, 2);
-    glyph('power', b + 4, y + 26, 16, statPower(p) ? 3 : 2);
-    words(fmt(p.money), b + 24, y + 15, 14, gold, 'left', width - 28, true);
-    words(
-      blackout
-        ? '停电 · 补电'
-        : needPower
-          ? '缺电 · 补电'
-          : !p.out
-            ? p.owned.hq
-              ? '待供电'
-              : '待展开'
-            : p.use + '/' + p.out,
-      b + 24,
-      y + 35,
-      12,
-      statPower(p) ? mint : '#ff9981',
-      'left',
-      width - 28,
-      true,
-    );
+    const indent = icons ? 21 : 5;
+    const balance = blackout
+      ? '停电 · 补电'
+      : needPower
+        ? '缺电 · 补电'
+        : !p.out
+          ? p.owned.hq
+            ? '待供电'
+            : '待展开'
+          : p.use + '/' + p.out;
+    words(fmt(p.money), b + indent, y + 13, 13, gold, 'left', width - indent - 4, true);
+    words(balance, b + indent, y + 29, 12, statPower(p) ? mint : '#ffad8d', 'left', width - indent - 4, true);
   }
-  button(
-    'tactical',
-    commandPause ? '继续' : '暂停',
-    x + w - 2 * aw - 5,
-    y,
-    aw,
-    49,
-    commandPause ? 'primary' : '',
-    14,
-  );
-  button('menu', '战局', x + w - aw, y, aw, 49, '', 14);
+  const r = x + w;
+  const tx = r - aw - (n - 1) * (aw + 3);
+  button('tactical', commandPause ? '继续' : '暂停', tx, y, aw, 44, commandPause ? 'primary' : '', 13);
+  if (!mode)
+    button(
+      'focusView',
+      focusBattle ? '还原' : '聚焦',
+      small ? r - aw : r - aw * 2 - 3,
+      small ? y + 46 : y,
+      aw,
+      44,
+      focusBattle ? 'on' : '',
+      13,
+    );
+  button('menu', '战局', r - aw, y, aw, 44, '', 13);
   const q = projects(p),
-    cap = sessionDrill && !completed ? '防守  ' + defense.wave + '/3' : fieldTitle(run);
-  const tt = clock(run.time) + '   ' + SPEEDS[pace] + '×';
-  plate(b, y + 53, l, 25, '#061d26dc', '', 4);
-  words(cap, b + 9, y + 65, 12, mint, 'left', l * 0.5 - 6, true);
-  words(tt, x + w - 9, y + 65, 12, ink, 'right', l * 0.5 - 8, true);
+    cap = sessionDrill && !completed ? '防守 ' + defense.wave + '/3' : fieldTitle(run);
+  if (!small) {
+    plate(b, y + 44, l, 17, '#061d26c7', '', 3);
+    words(cap, b + 6, y + 53, 11, mint, 'left', l * 0.5 - 6, true);
+    words(clock(run.time) + '   ' + SPEEDS[pace] + '×', r - 6, y + 53, 11, ink, 'right', l * 0.5 - 6, true);
+  }
   if (q.length && !mode) {
     const job = q.find((j) => !j.left && !j.site) || q[0];
-    const u = clamp(w * 0.44, 98, 172);
-    plate(x, y + 84, u, 48, seaGlass, '#c9ae65');
-    words(
-      buildName(job.k) + (q.length > 1 ? ' +' + (q.length - 1) : ''),
-      x + 10,
-      y + 99,
-      13,
-      gold,
-      'left',
-      u - 16,
-      true,
-    );
-    words(
+    const u = clamp(w * 0.42, 95, 137),
+      top = y + (small ? 46 : 64);
+    plate(x, top + 2, u, 40, seaGlass, '#ac995c', 5);
+    const name = buildName(job.k) + (q.length > 1 ? ' +' + (q.length - 1) : '');
+    const state =
       job.k !== 'power' && (!statPower(p) || needsCapacity(p, job.k))
-        ? '等供电 · 已暂停'
+        ? '等待供电'
         : job.site
           ? '自动放置 · ' + Math.ceil(job.left) + 's'
           : job.left
-            ? '点此预选位置'
-            : '待放置',
-      x + 10,
-      y + 117,
-      12,
-      ink,
-      'left',
-      u - 16,
-    );
-    bar(x + 7, y + 126, u - 14, 1 - job.left / Math.max(1, job.duration || D[job.k].time));
-    spot('queue', x, y + 84, u, 48);
+            ? '预选位置'
+            : '待放置';
+    words(name, x + 7, top + 13, 12, gold, 'left', u - 14, true);
+    words(state, x + 7, top + 28, 11, ink, 'left', u - 14);
+    bar(x + 5, top + 37, u - 10, 1 - job.left / Math.max(1, job.duration || D[job.k].time));
+    spot('queue', x, top, u, 44);
   }
   if (activeDanger() && !mode && !onScreen(danger)) {
-    const span = Math.min(124, w * 0.46);
-    button('danger', shortUnitName(danger.k) + '遇袭', x + w - span, y + 84, span, 48, 'alert', 13);
+    const span = Math.min(102, w * 0.4);
+    button(
+      'danger',
+      shortUnitName(danger.k) + '遇袭',
+      r - span,
+      y + (small ? 91 : 64),
+      span,
+      44,
+      'alert',
+      12,
+    );
   }
   const pulse = incomePulses.get('hud');
   if (!drill && pulse && nowMs() - pulse.at < 850 && !q.length) {
-    words('+' + pulse.amount, b + 8, y + 91 - (nowMs() - pulse.at) * 0.009, 14, mint, 'left', 110, true);
+    words('+' + pulse.amount, b + 8, y + 72 - (nowMs() - pulse.at) * 0.009, 14, mint, 'left', 110, true);
   }
 }
 function displayLine(d, y, main, secondary = '', tint = ink) {
@@ -136,21 +130,11 @@ function displayLine(d, y, main, secondary = '', tint = ink) {
 // A contextual strip stays beside the player's thumb. No cycling pages:
 // less frequent commands share one paused tactical screen.
 function thumbRow(items, x, y, w, h) {
-  const bw = (w - (items.length - 1) * 6) / items.length;
-  for (const [i, [id, text, icon, accent]] of items.entries()) {
-    const l = x + i * (bw + 6),
-      c = l + bw / 2,
-      hot = accent === 'primary';
-    const down = [...presses.values()].some((p) => p.r?.id === id);
-    plate(l, y, bw, h, down ? '#8ce4cc' : hot ? amber : '#0a202bf7', hot ? '#ffdf8d' : '#668590', 8);
-    const dark = hot || down;
-    if (icon) glyph(icon, c - 10, y + h * 0.29 - 10, 20, dark ? 1 : 0);
-    else {
-      for (let n = -1; n <= 1; n++) rect(c + 8 * n - 2, y + h * 0.29 - 2, 4, 4, dark ? '#07151b' : mint);
-    }
-    words(text, c, y + h * 0.74, 14, dark ? '#0c1b21' : ink, 'center', bw - 7, true);
-    spot(id, l, y, bw, h);
-  }
+  const gap = 3;
+  const bw = (w - (items.length - 1) * gap) / items.length;
+  items.forEach(([id, text, icon, accent], i) => {
+    button(id, text, x + i * (bw + gap), y, bw, h, accent, 13, icon);
+  });
 }
 function cameraChip(d, y) {
   const { x, w } = d;
@@ -163,14 +147,14 @@ function cameraChip(d, y) {
   }
   const locked = watched && tracking.locked;
   const label = locked ? '跟随中' : watched ? '跟随' : tracking.army.some(ownUnit) ? '回前线' : '选部队';
-  const width = clamp(w * 0.27, 76, 108),
+  const width = clamp(w * 0.23, 66, 86),
     l = x + w - width;
-  const zoom = !drawer && (watched || near) ? clamp(w * 0.175, 48, 68) : 0;
+  const zoom = !drawer && (watched || near) ? clamp(w * 0.16, 45, 58) : 0;
   if (zoom) button('inspect', near ? '拉远' : '近景', l - 6 - zoom, y, zoom, 44, near ? 'on' : '', 14);
   const color = locked ? mint : gold;
-  plate(l, y, width, 44, locked ? '#073738fa' : '#15232bfa', color, 10);
-  glyph(watched ? 'aim' : 'troop', l + 7, y + 12, 20, locked ? 3 : 2);
-  words(label, l + 28 + (width - 32) / 2, y + 22, 13, color, 'center', width - 32, true);
+  plate(l, y + 5, width, 34, locked ? '#073738fa' : '#15232bfa', color, 5);
+  glyph(watched ? 'aim' : 'troop', l + 5, y + 14, 16, locked ? 3 : 2);
+  words(label, l + 22 + (width - 26) / 2, y + 22, 12, color, 'center', width - 26, true);
   spot(watched ? 'camera' : 'front', l, y, width, 44);
   return width + 6 + (zoom ? zoom + 6 : 0);
 }
@@ -178,7 +162,7 @@ function fieldLine(d, y, primary, secondary) {
   const { x, w } = d,
     ww = app.wide ? w : w - cameraChip(d, y);
   const message = nowMs() < toastUntil && screenMessage;
-  plate(x, y, ww, 44, '#081d26eb', '', 7);
+  plate(x, y + 3, ww, 38, '#081d26db', '', 5);
   if (message) {
     const pieces = screenMessage.split(' · ');
     words(pieces[0], x + 10, y + (pieces.length === 1 ? 22 : 14), 13, gold, 'left', ww - 18, true);
@@ -326,16 +310,16 @@ function commands(d, list) {
   push('more', '指令', '');
   if (app.wide) {
     const n = key.length > 2 ? 2 : 1;
-    const lineY = foot - (height + 6) * n - 44;
+    const lineY = foot - (height + 1) * n - 44;
     fieldLine(d, lineY, title, hint);
-    if (n === 2) thumbRow(key.slice(0, 2), x, lineY + 50, w, height);
+    if (n === 2) thumbRow(key.slice(0, 2), x, lineY + 45, w, height);
     thumbRow(key.slice((n - 1) * 2), x, baseY, w, height);
     cameraChip(
       { ...d, w: Math.min(w, app.box.w - w - 8), x: x - Math.min(w, app.box.w - w - 8) - 8 },
       foot - 44,
     );
   } else {
-    const lineY = baseY - 50;
+    const lineY = baseY - 44;
     shade(0, lineY - 30, sw, sh - lineY + 30, '#03151b00', '#05171ec7');
     fieldLine(d, lineY, title, hint);
     thumbRow(key, x, baseY, w, height);
@@ -361,9 +345,9 @@ function production(d) {
         );
   const wide = app.wide,
     cols = wide ? 2 : w > 355 ? 4 : 3;
-  const bh = wide ? Math.min(118, (h - 157) / 2) : clamp(h * 0.12, 68, 92),
-    top = wide ? y + h - 2 * bh - 157 : y + h - 3 - buttonH - bh - 46,
-    cardY = top + (wide ? 49 : 36);
+  const bh = wide ? Math.min(79, (h - 146) / 2) : clamp(h * 0.097, 65, 74),
+    top = wide ? y + h - 2 * bh - 146 : y + h - 3 - buttonH - bh - 46,
+    cardY = top + (wide ? 45 : 36);
   const count = wide ? 4 : cols;
   cardPages = Math.max(1, Math.ceil(items.length / count));
   cardPage %= cardPages;
@@ -470,9 +454,9 @@ function production(d) {
   options.push(['close', '收起']);
   if (wide) {
     if (options.length > 2) {
-      actionRow(options.slice(0, 2), x, y + h - 96, w, 44);
+      actionRow(options.slice(0, 2), x, y + h - 91, w, 44);
       actionRow(options.slice(2), x, y + h - 47, w, 44);
-    } else actionRow(options, x, y + h - 96, w, 44);
+    } else actionRow(options, x, y + h - 91, w, 44);
   } else actionRow(options, x, y + h - buttonH - 3, w, buttonH);
 }
 function strategyScreen() {
