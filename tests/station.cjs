@@ -7,7 +7,7 @@ const url = process.argv[2] || 'http://127.0.0.1:18644/douyin/';
 const probe = `
 globalThis.stationTest={
  same:()=>run===globalThis.initialRun,
- state:()=>({sheet,mode,loading,commandPause,targets:targets.map(({id,x,y,w,h})=>({id,x:x+w/2,y:y+h/2,w,h})),
+ state:()=>({sheet,mode,loading,commandPause,following:tracking?.locked,targets:targets.map(({id,x,y,w,h})=>({id,x:x+w/2,y:y+h/2,w,h})),
    selected:picked().map(a=>a.k),orders:picked().filter(a=>a.order?.slot?.post).length,
    time:run.time,country:run.opt.country,map:run.opt.map,teams:run.opt.enemies.length,owned:run.p[0].owned,
    queue:run.p[0].queues[0],troops:run.p[0].queues[2].length,air:run.a.filter(a=>a.s===0&&D[a.k].air).map(a=>[a.k,a.flight,a.id])}),
@@ -198,11 +198,13 @@ globalThis.stationTest={
       await click('overview');
       await click('strikeConfirm');
       assert.equal((await state()).air[0][1], 'strike');
+      assert((await state()).following);
       await page.evaluate(() => stationTest.focus());
       await click('air/' + air[1][2]);
       await click('patrol');
       await click('radar');
       assert.equal((await state()).air[1][1], 'patrol');
+      assert((await state()).following);
       await click('menu');
       const key = 'iron-tide-station-preview-v1';
       await page.waitForFunction(

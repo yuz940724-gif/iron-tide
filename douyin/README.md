@@ -4,10 +4,11 @@
 
 ## 试玩
 
-- [手机竖屏试玩](https://yuz940724-gif.github.io/iron-tide/douyin/?v=1) 或 [直接进详情](https://yuz940724-gif.github.io/iron-tide/douyin/?v=1&scene=detail)。
-- 推荐页单击重装坚守、两翼包抄或火力压制，战斗中可以换阵。守完三波可重新布防。
-- 进入战场会保留兵力、位置、损伤和波次。点「战术」暂停，点「布阵」后拖出防线，点「继续」执行。直接进详情时可以先布阵。
-- 「战局 → 新建遭遇战」可选三张地图、四个阵营、二至四方和三档难度。展开基地车，先建电站。建筑可排队后一次选好位置。长按生产卡撤单，双指缩放，长按己方单位打开指令轮盘。
+- [直接开完整对战](https://yuz940724-gif.github.io/iron-tide/douyin/?v=2&play=skirmish) 或 [先玩松岭防线](https://yuz940724-gif.github.io/iron-tide/douyin/?v=2)。直达参数仅用于浏览器试玩。
+- 推荐页选重装坚守、两翼包抄或火力压制。可以随时换阵，镜头会跟着交火位置移动。进入战场会保留兵力、损伤和波次。顶部可直接选「完整对战」，有存档时可选「继续上局」。
+- 点兵选中，点空地推进，点敌人集火。镜头默认跟随所选单位。拖动地图或点雷达可以自由观察，点「跟随」回到所选单位。双指缩放，长按单位打开指令轮盘，长按空地框选。
+- 打完整对战时，点「推进」后可点全图指定地点，也能点对手名称向其基地推进。点「基地」处理生产，点「回前线」找回同一队和原来的缩放比例。「指令」里可选全军、编队、驻守或撤回。打开时战斗暂停。
+- 从基地车开局，先建电站，再建矿厂和兵营。排队后点「自动选址」一次安排未选址的建筑，也可手动放置和调整。长按生产卡撤单。
 - 遭遇战单独存档。推荐页防守只保留本次会话。浏览器存档只在当前设备的同一浏览器中有效。抖音端通过 dy 存读档，首次读取失败或内容损坏时锁定写入，回前台重试。
 
 ## 使用独立源码包
@@ -36,5 +37,5 @@ node prepare.cjs --check
 
 - `node tools/station/build.cjs` 从共享引擎和触屏控制生成场景及首屏图集，加 `--code` 只更新代码。生成器依赖 tools/wx 中的 npm 依赖。
 - `node tools/station/audio.cjs` 在开发阶段用 Chrome 和 ffmpeg 烘焙 44.1 kHz MP3。音频已随源码提供。
-- `node tests/station-sim.mjs` 检查波次和存档保护。安装 playwright-core 和 Chrome 后，`node tests/station.cjs` 在本地 HTTP 服务上验证跨场景和触控，`node tests/station-layout.cjs` 检查安全区、两种像素密度及前后台切换。
+- `node tests/station-sim.mjs` 检查波次和存档保护。安装 playwright-core 和 Chrome 后，`node tests/station.cjs` 在本地 HTTP 服务上验证跨场景和触控，`node tests/station-layout.cjs` 检查安全区、两种像素密度及前后台切换。`node tests/station-camera.cjs` 覆盖行军、手势接管、回基地、续战和自动选址。
 - `node tools/station/export.cjs ../station-source` 导出到仓库外的新目录。导出的 h5 目录可独立运行，prepare.cjs 只在导出副本中执行。

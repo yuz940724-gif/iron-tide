@@ -26,6 +26,7 @@ const storage = {
   },
   put(k, value) {
     if (k === 'battle' && !writableBattle) return false;
+    if (k === 'battle' && value && tracking) value.stationView = cameraSave();
     return app?.archive.put(k, value) ?? false;
   },
 };

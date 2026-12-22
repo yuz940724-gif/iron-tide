@@ -88,6 +88,7 @@ function bundle() {
     cut('wechat/mobile.js', 'function reopenFacility()', 'function statusStrip('),
     cut('wechat/mobile.js', 'function touchControl('),
     cut('wechat/game.js', 'function inside(', 'function onTouch('),
+    read('tools/station/camera.js'),
     read('tools/station/portrait.js'),
     read('tools/station/detail.js'),
   ]

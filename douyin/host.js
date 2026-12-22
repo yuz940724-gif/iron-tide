@@ -4,7 +4,9 @@ export function webPreview() {
     back = document.querySelector('#back'),
     label = document.querySelector('#host');
   const storageKey = 'iron-tide-station-preview-v1';
-  let scene = new URLSearchParams(location.search).get('scene') === 'detail' ? 'detail' : 'feed';
+  const query = new URLSearchParams(location.search);
+  const skirmish = query.get('play') === 'skirmish';
+  let scene = skirmish || query.get('scene') === 'detail' ? 'detail' : 'feed';
   let layout,
     life,
     ready = false;
@@ -48,6 +50,7 @@ export function webPreview() {
   });
   controls();
   return {
+    skirmish,
     assetRoot: '../mini/game/',
     deferFeedReady() {
       return () => {

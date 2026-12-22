@@ -148,6 +148,27 @@ export function createScene() {
     marks = [],
     field,
     matched;
+  let centerX = 0,
+    centerY = 0,
+    scaleFactor = 1;
+  function followFight(s, dt) {
+    // Keep both sides of the engagement visible with a slow, bounded
+    // pan. The three tap targets stay still even when a wave spawns.
+    if (s.frozen || s.done || s.state === 'waiting') return;
+    const actors = s.friends.concat(s.enemies);
+    if (!actors.length) return;
+    const xs = actors.map((a) => a.x - front.x),
+      ys = actors.map((a) => (a.y - front.y) * 0.5);
+    const left = Math.min(...xs),
+      right = Math.max(...xs),
+      top = Math.min(...ys),
+      bottom = Math.max(...ys);
+    const k = 1 - Math.exp(-dt * 2.65);
+    centerX += (clamp((left + right) * 0.5, -95, 95) - centerX) * k;
+    centerY += (clamp((top + bottom) * 0.5, -195, 145) - centerY) * k;
+    const zoom = clamp(Math.min(476 / (right - left + 64), 480 / (bottom - top + 74)), 0.65, 1.18);
+    scaleFactor += (zoom - scaleFactor) * k;
+  }
   function notify(type, a) {
     if (type !== 'impact' && type !== 'fire' && type !== 'heal') return;
     if (Math.abs(a.x - front.x) > 440 || Math.abs(a.y - front.y) > 920) return;
@@ -161,6 +182,8 @@ export function createScene() {
   }
   function bind() {
     matched = app.defense;
+    centerX = centerY = 0;
+    scaleFactor = 1;
     matched.match.notify = notify;
     marks = [];
     events = [];
@@ -174,7 +197,12 @@ export function createScene() {
     c.fillStyle = '#254234';
     c.fillRect(0, 0, w, h);
     const [bg, sprites] = images;
-    const scale = Math.max(k / 1.25, w / bg.width, cy / (bg.height / 2), (h - cy) / (bg.height / 2));
+    const scale = Math.max(
+      k / 1.25,
+      (2 * Math.max(cx, w - cx)) / bg.width,
+      cy / (bg.height / 2),
+      (h - cy) / (bg.height / 2),
+    );
     c.drawImage(
       bg,
       cx - (bg.width * scale) / 2,
@@ -354,8 +382,8 @@ export function createScene() {
       foot = Math.min(156, Math.max(107, h * 0.215));
     const top = y + head,
       bottom = y + h - foot;
-    const k = Math.min(w / 505, (bottom - top) / 532, 1.02);
-    field = { cx, cy: (top + bottom) / 2 + 18 * k, k, top, bottom };
+    const k = Math.min(w / 505, (bottom - top) / 532, 1.02) * scaleFactor;
+    field = { cx: cx - centerX * k, cy: (top + bottom) / 2 + (18 - centerY) * k, k, top, bottom };
     c.save();
     world(c, s);
     const notch = compact ? 5 : 8;
@@ -504,6 +532,7 @@ export function createScene() {
       const s = app.defense;
       if (s !== matched) bind();
       s.tick(dt);
+      followFight(s, dt);
       events = events.filter((a) => a.time > phase - 0.64);
       marks = marks.filter((a) => a.at > phase - 3);
       if (Math.floor(phase * 7) !== Math.floor((phase - dt) * 7))

@@ -85,7 +85,7 @@ async function run(browser, width, height, dpr) {
       if (missing) await page.evaluate(() => resetLayout(null));
       box = await page.evaluate(() => testApp.box);
       assert(box.x + box.w <= width - 44);
-      for (const name of ['', 'menu', 'setup', 'teams', 'tech', 'map']) {
+      for (const name of ['', 'commands', 'menu', 'setup', 'teams', 'tech', 'map']) {
         const controls = await page.evaluate((n) => {
           testScene(n);
           return checkLayout();

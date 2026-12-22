@@ -17,24 +17,21 @@ function tacticalStatus({ x, y, w, h }) {
   ui.drawImage(radarCanvas, x + 3, y + 3, mw - 6, mh - 6);
   spot('radar', x, y, mw, mh);
   const aw = clamp(l * 0.233, compact ? 44 : 48, 69);
-  plate(b, y, l - aw * 2 - 9, 49, seaGlass, rim);
-  const available = l - aw * 2 - 22;
-  glyph('funds', b + 4, y + 6, 17, 2);
-  words(fmt(p.money), b + 24, y + 15, 14, gold, 'left', available - 14, true);
-  glyph('power', b + 4, y + 26, 16, statPower(p) ? 3 : 2);
-  words(
-    p.use + '/' + p.out,
-    b + 24,
-    y + 35,
-    12,
-    statPower(p) ? mint : '#ff9981',
-    'left',
-    available - 14,
-    true,
-  );
+  const drill = sessionDrill && !completed && !drawer && !mode;
+  if (drill) {
+    const width = l - aw * 2 - 10;
+    button('fullBattle', '完整对战', b, y, width, 49, 'on', width < 74 ? 12 : 14);
+  } else {
+    const width = l - aw * 2 - 10;
+    plate(b, y, width, 49, seaGlass, rim);
+    glyph('funds', b + 4, y + 6, 17, 2);
+    glyph('power', b + 4, y + 26, 16, statPower(p) ? 3 : 2);
+    words(fmt(p.money), b + 24, y + 15, 14, gold, 'left', width - 28, true);
+    words(p.use + '/' + p.out, b + 24, y + 35, 12, statPower(p) ? mint : '#ff9981', 'left', width - 28, true);
+  }
   button(
     'tactical',
-    commandPause ? '继续' : '战术',
+    commandPause ? '继续' : '暂停',
     x + w - 2 * aw - 5,
     y,
     aw,
@@ -75,12 +72,12 @@ function tacticalStatus({ x, y, w, h }) {
     bar(x + 7, y + 126, u - 14, 1 - job.left / Math.max(1, D[job.k].time));
     spot('queue', x, y + 84, u, 48);
   }
-  if (activeDanger() && !mode) {
+  if (activeDanger() && !mode && !onScreen(danger)) {
     const span = Math.min(124, w * 0.46);
     button('danger', shortUnitName(danger.k) + '遇袭', x + w - span, y + 84, span, 48, 'alert', 13);
   }
   const pulse = incomePulses.get('hud');
-  if (pulse && nowMs() - pulse.at < 850 && !q.length) {
+  if (!drill && pulse && nowMs() - pulse.at < 850 && !q.length) {
     words('+' + pulse.amount, b + 8, y + 91 - (nowMs() - pulse.at) * 0.009, 14, mint, 'left', 110, true);
   }
 }
@@ -101,6 +98,96 @@ function displayLine(d, y, main, secondary = '', tint = ink) {
   );
   if (hasRight) words(secondary, x + w - 10, y + 17, 12, mint, 'right', w * 0.33 - 5, true);
 }
+// A contextual strip stays beside the player's thumb. No cycling pages:
+// less frequent commands share one paused tactical screen.
+function thumbRow(items, x, y, w, h) {
+  const bw = (w - (items.length - 1) * 6) / items.length;
+  for (const [i, [id, text, icon, accent]] of items.entries()) {
+    const l = x + i * (bw + 6),
+      c = l + bw / 2,
+      hot = accent === 'primary';
+    const down = [...presses.values()].some((p) => p.r?.id === id);
+    plate(l, y, bw, h, down ? '#8ce4cc' : hot ? amber : '#0a202bf7', hot ? '#ffdf8d' : '#668590', 8);
+    const dark = hot || down;
+    if (icon) glyph(icon, c - 10, y + h * 0.29 - 10, 20, dark ? 1 : 0);
+    else {
+      for (let n = -1; n <= 1; n++) rect(c + 8 * n - 2, y + h * 0.29 - 2, 4, 4, dark ? '#07151b' : mint);
+    }
+    words(text, c, y + h * 0.74, 14, dark ? '#0c1b21' : ink, 'center', bw - 7, true);
+    spot(id, l, y, bw, h);
+  }
+}
+function cameraChip(d, y) {
+  const { x, w } = d;
+  const watched = tracking.watching.some(ownUnit);
+  if (!watched && !recallable()) return 0;
+  const locked = watched && tracking.locked;
+  const label = locked ? '跟随中' : watched ? '跟随' : tracking.army.some(ownUnit) ? '回前线' : '选部队';
+  const width = clamp(w * 0.285, 80, 111),
+    l = x + w - width;
+  const color = locked ? mint : gold;
+  plate(l, y, width, 44, locked ? '#073738fa' : '#15232bfa', color, 10);
+  glyph(watched ? 'aim' : 'troop', l + 7, y + 12, 20, locked ? 3 : 2);
+  words(label, l + 28 + (width - 32) / 2, y + 22, 13, color, 'center', width - 32, true);
+  spot(watched ? 'camera' : 'front', l, y, width, 44);
+  return width + 6;
+}
+function fieldLine(d, y, primary, secondary) {
+  const { x, w } = d,
+    ww = w - cameraChip(d, y);
+  const message = nowMs() < toastUntil && screenMessage;
+  plate(x, y, ww, 44, '#081d26eb', '', 7);
+  if (message) {
+    const pieces = screenMessage.split(' · ');
+    words(pieces[0], x + 10, y + (pieces.length === 1 ? 22 : 14), 13, gold, 'left', ww - 18, true);
+    if (pieces.length > 1) words(pieces.slice(1).join(' · '), x + 10, y + 31, 12, ink, 'left', ww - 18);
+  } else {
+    words(primary, x + 10, y + 14, 14, ink, 'left', ww - 18, true);
+    words(secondary, x + 10, y + 31, 12, mint, 'left', ww - 18);
+  }
+}
+function commandList(list) {
+  const options = [],
+    add = (id, name, style = '') => {
+      if (!options.some((o) => o[0] === id)) options.push([id, name, style, 13]);
+    };
+  const own = list.filter(ownUnit);
+  if (own.some(canFocus)) add('attack', '集火', 'primary');
+  if (canDeployLine(list)) add('line', '布阵');
+  if (own.some((a) => isArmy(a) && !isFixedWing(a))) add('advance', '全图推进', 'on');
+  if (own.length && own.every(isFieldSupport)) add('followUnit', '护送');
+  if (own.length && own.every((a) => a.k === 'miner')) add('mining', '采矿');
+  for (const [id, label, kind] of ordersFor(list)) {
+    if (
+      [
+        'tree',
+        'ping',
+        'generator',
+        'sites',
+        'ready',
+        'screen',
+        'box',
+        'deselect',
+        'all',
+        'multi',
+        'march',
+      ].includes(id)
+    )
+      continue;
+    add(id, label, kind === 'primary' ? '' : kind);
+  }
+  if (own.length && !own.some(isArmy)) add('move', '移动');
+  add('screen', '本屏');
+  add('all', '全军');
+  add('box', '框选');
+  add('multi', adding ? '结束加选' : '加选', adding ? 'on' : '');
+  add('teams', '编队', 'on');
+  add('map', '全图');
+  add('ping', '敌营');
+  if (list.length) add('deselect', '取消选择');
+  return options;
+}
+
 function commands(d, list) {
   const { x, w, y, h } = d,
     p = run.p[0],
@@ -136,66 +223,64 @@ function commands(d, list) {
     actionRow(actions, x, baseY, w, height);
     return;
   }
-  if (own && D[selected.k].b) {
-    add(
-      'facility',
-      selected.k === 'hq' ? '建造' : selected.k === 'lab' ? '研究' : producer(selected) ? '生产' : '管理',
-      'primary',
-    );
-    if (selected.k === 'airfield') add('hangar', '机位', 'on');
+  const armed = list.filter((a) => ownUnit(a) && isArmy(a));
+  const waiting = !list.length || !own;
+  const key = [],
+    push = (...o) => key.push(o);
+  let title = group ? '已选 ' + list.length + ' 个单位' : selected ? shortUnitName(selected.k) : '选择部队';
+  let hint = '点地推进 · 点敌集火';
+  const quickDefense = sessionDrill && !completed;
+  if (waiting) {
+    push('home', '基地', 'base');
+    push('army', '全军', 'troop', 'primary');
+    push('box', '框选', 'box');
+    hint = '点选己方 · 长按空地框选';
+  } else if (D[selected.k].b) {
+    if (selected.k === 'hq') push('facility', '建造', 'build', 'primary');
+    else push('home', '基地', 'base');
+    if (selected.k === 'lab') push('research', '研究', 'tree', 'primary');
+    else if (producer(selected)) push('facility', '生产', 'build', 'primary');
+    else if (D[selected.k].price) push('repair', selected.repair ? '停修' : '维修', 'repair');
+    if (selected.k === 'hq') push('map', '全图', 'scan');
+    hint = buildingStatus(selected);
+  } else if (selected.k === 'mcv' && !group) {
+    push('deploy', '展开基地', 'base', 'primary');
+    push('map', '全图', 'scan');
+    hint = '点空地移动 · 点车展开';
+  } else {
+    push('home', '基地', 'base');
+    if (armed.length && armed.every(isFixedWing)) {
+      if (armed.some((a) => a.k === 'jet')) push('bomb', '轰炸', 'strike', 'primary');
+      if (armed.some((a) => a.k === 'fighter')) push('patrol', '巡逻', 'patrol', 'primary');
+      if (key.length < 3) push('return', '返航', 'return');
+      hint = group ? '选定空域 · 自动返航' : flightStatus(selected);
+    } else if (list.every(isFieldSupport)) {
+      push('followUnit', '护送', 'repair', 'primary');
+      push('stop', '停止', 'stop');
+      hint = '点友军跟队支援';
+    } else if (list.every((a) => a.k === 'miner')) {
+      push('mining', '采矿', 'funds', 'primary');
+      push('resumeMine', '自动', 'forward');
+      hint = '点矿区指定开采';
+    } else if (!armed.length) {
+      push('map', '全图', 'scan');
+      push('stop', '停止', 'stop');
+      hint = selected.k === 'engineer' ? '点油井或受损建筑' : '点空地移动';
+    } else {
+      if (canDeployLine(list)) push('line', '布阵', 'troop', quickDefense ? 'primary' : '');
+      else push('attack', '集火', 'aim');
+      if (quickDefense && canDeployLine(list)) push('attack', '集火', 'aim');
+      else push('advance', '推进', 'forward', 'primary');
+    }
   }
-  if (list.some((a) => a.s === 0 && a.k === 'mcv')) add('deploy', '展开基地', 'primary');
-  if (canDeployLine(list)) add('line', '布阵', 'primary');
-  if (list.some(canFocus)) add('attack', '集火', canDeployLine(list) ? '' : 'primary');
-  if (list.some((a) => ownUnit(a) && isArmy(a) && !isFixedWing(a))) add('march', '推进');
-  if (list.length && list.every(isFieldSupport)) add('followUnit', '跟随', 'primary');
-  if (list.length && list.every((a) => a.k === 'miner' && ownUnit(a))) add('mining', '采矿', 'primary');
-  if (!list.length) {
-    add('all', '全军', 'primary');
-    add('screen', '本屏');
-    add('box', '框选');
-  }
-  for (const [id, title, kind] of all)
-    if (!['tree', 'ping', 'generator', 'sites', 'ready'].includes(id))
-      add(id, title, kind === 'primary' && actions.length ? '' : kind);
-  add('box', '框选');
-  add('teams', '编队');
-  add('ping', '敌营');
-  add('plus', '放大');
-  add('minus', '缩小');
-  const count = actions.length <= 4 ? actions.length : 3;
-  operationPages = Math.ceil(actions.length / count);
-  operationPage %= operationPages;
-  const visible = actions.slice(operationPage * count, (operationPage + 1) * count);
-  if (operationPages > 1)
-    visible.push(['more', operationPage === 0 ? '更多' : '更多 ' + (operationPage + 1), '', 13]);
-  const line2 = baseY - height - 6;
-  shade(0, line2 - 65, sw, sh - line2 + 65, '#03151b00', '#05171ef0');
-  const label = group ? '已选 ' + list.length + ' 个单位' : selected ? shortUnitName(selected.k) : '待命';
-  const small = group
-    ? '点地面移动'
-    : selected
-      ? D[selected.k].b
-        ? buildingStatus(selected)
-        : unitState(selected)
-      : '长按空地框选';
-  displayLine(
-    d,
-    line2 - 39,
-    commandPause && list.some((a) => a.order?.slot?.post) ? '阵线已定 · 点顶部继续' : label,
-    commandPause ? '战术暂停' : small,
-    teal,
-  );
-  const slot = squadUnits(1);
-  const quick = [
-    ['home', '基地'],
-    ['front', sessionDrill && !completed ? '前线' : '部队'],
-    slot.length ? ['recall', '1队 · ' + slot.length, 'on'] : ['teams', '编队'],
-    ['map', '全图'],
-  ];
-  actionRow(quick, x, line2, w, height);
-  footerBox = { x, y: baseY, w, h: height };
-  actionRow(visible, x, baseY, w, height);
+  if (adding) hint = '加选中 · 点单位增减';
+  else if (commandPause)
+    hint = list.some((a) => a.order?.slot?.post) ? '布阵完成 · 点继续' : '已暂停 · 可继续下令';
+  push('more', '指令', '');
+  const lineY = baseY - 50;
+  shade(0, lineY - 30, sw, sh - lineY + 30, '#03151b00', '#05171ec7');
+  fieldLine(d, lineY, title, hint);
+  thumbRow(key, x, baseY, w, height);
 }
 function planTitleSafe() {
   return plan ? (plan.batch ? planTitle() : buildName(plan.k) + ' · 拖动选址') : '选择位置';
@@ -231,7 +316,22 @@ function production(d) {
       ? buildName(a.k) + ' · 点选训练'
       : tabs[tab] + ' · 点选排队';
   const detail = jobs.length ? '在造 ' + jobs.length + ' · ' + Math.ceil(jobs[0].left) + 's' : '长按撤单';
-  displayLine(d, top, text, detail, gold);
+  const lineY = top - 13;
+  const gap = cameraChip(d, lineY);
+  const unplanned = tab < 2 && projects(p).some((job) => !job.site);
+  const room = w - gap;
+  if (unplanned) {
+    const span = room < 188 ? room : Math.min(119, room * 0.48);
+    button('autoSites', '自动选址', x + room - span, lineY, span, 44, 'primary', 14);
+    if (room >= 188) displayLine({ ...d, w: room - span - 5 }, top, detail, '', gold);
+  } else
+    displayLine(
+      { ...d, w: room },
+      top,
+      gap && w < 320 ? text.split(' · ')[0] : text,
+      room > 170 ? detail : '',
+      gold,
+    );
   if (!shown.length)
     words(
       hangar ? '暂无飞机 · 点训练造机' : '此处暂无可生产单位',
@@ -272,7 +372,7 @@ function production(d) {
   });
   const options = [];
   if (hangar) options.push(['trainAir', '训练', 'primary']);
-  else if (tab < 2 && projects(p).length) options.push(['sites', siteButton(p) || '调整位置', 'primary']);
+  else if (tab < 2 && projects(p).length) options.push(['sites', unplanned ? '手动选址' : '调整位置', 'on']);
   else if (tab >= 2) options.push(['batch', '×' + repeatOrder, 'on']);
   if (a && a.k === 'airfield' && !hangar) options.push(['hangar', '机位']);
   else if (a && producer(a)) options.push(['rally', '集结点']);
@@ -295,7 +395,8 @@ function strategyScreen() {
       teams: '编队指挥',
       outcome: defense?.state === 'won' ? '防线守住了' : '防线失守',
       finish: run?.result === 0 ? '作战胜利' : '作战失利',
-      map: '战术地图',
+      commands: '作战指令',
+      map: mode === 'march' ? '点地图下令推进' : '战术地图',
       error: '地图载入失败',
     }[sheet] || '战局指挥';
   const state = hall ? sceneConfig : run.opt;
@@ -314,7 +415,39 @@ function strategyScreen() {
     const step = Math.min(76, (bottom - top) / rows.length);
     rows.forEach((items, i) => actionRow(items, left, top + i * step, width, Math.min(step - 5, 56)));
   };
-  const back = () => button('back', '返回战场', left, foot, width, f, 'on', 16);
+  const back = () =>
+    button(
+      'back',
+      sheet === 'map' && mode === 'march' ? '取消推进' : '返回战场',
+      left,
+      foot,
+      width,
+      f,
+      'on',
+      16,
+    );
+  if (sheet === 'commands') {
+    const choices = commandList(picked());
+    const top = y + hh;
+    const cols = choices.length > 15 || h < 450 ? 4 : 3;
+    const n = Math.ceil(choices.length / cols);
+    const step = Math.min(72, (foot - top - 2) / n);
+    const cell = (width - 5 * (cols - 1)) / cols;
+    choices.forEach(([id, text, style, size], i) => {
+      button(
+        id,
+        text,
+        left + (i % cols) * (cell + 5),
+        top + Math.floor(i / cols) * step,
+        cell,
+        Math.min(58, step - 5),
+        style,
+        size,
+      );
+    });
+    back();
+    return;
+  }
   if (hall) {
     const c = sceneConfig,
       unit = nations[c.country],
@@ -356,6 +489,7 @@ function strategyScreen() {
     actionRow(
       [
         ['back', '返回'],
+        ...(sessionDrill && storage.get('battle', null) ? [['resume', '继续上局', 'on']] : []),
         ['start', previousChoice === 'replace' ? '确认开局' : '开始作战', 'primary', 16],
       ],
       left,
@@ -366,11 +500,51 @@ function strategyScreen() {
     return;
   }
   if (sheet === 'map') {
-    const mh = Math.min(foot - y - hh - 34, width * 1.16),
-      top = y + hh;
-    ui.drawImage(radarCanvas, left, top, width, mh);
-    spot('overview', left, top, width, mh);
-    words('点地图移至目标区域', x + w / 2, top + mh + 19, 14, ink, 'center', width);
+    // The source radar is isometric (2:1 ground projection). Never stretch it
+    // to fill the height of a portrait screen or the dots stop matching taps.
+    const advance = mode === 'march';
+    const sides = advance
+      ? run.p.map((p, i) => i).filter((i) => i > 0 && base(i)?.hp > 0 && run.visible(base(i)))
+      : [];
+    const shortcuts = sides.length !== 0;
+    const available = foot - y - hh;
+    const mw = Math.min(
+      width,
+      ((available - (shortcuts ? 93 : 44)) * radarCanvas.width) / radarCanvas.height,
+    );
+    const mh = (mw * radarCanvas.height) / radarCanvas.width;
+    const mx = x + (w - mw) / 2;
+    const top = y + hh + Math.max(0, (available - mh - (shortcuts ? 118 : 60)) * 0.34);
+    plate(mx - 2, top - 2, mw + 4, mh + 4, seaGlass, edge, 2);
+    ui.drawImage(radarCanvas, mx, top, mw, mh);
+    spot('overview', mx, top, mw, mh);
+    const caption = advance
+      ? '沿途自动迎敌 · 镜头跟随部队'
+      : mode === 'bomb'
+        ? '点轰炸位置，再确认投弹'
+        : mode === 'patrol'
+          ? '点地图指定巡逻区'
+          : '点地图移至目标区域';
+    words(caption, x + w / 2, top + mh + 18, 13, ink, 'center', width);
+    if (shortcuts) {
+      const cy = Math.min(foot - f - 5, top + mh + (short ? 33 : 54));
+      const cw = (width - 5 * (sides.length - 1)) / sides.length;
+      sides.forEach((side, i) => {
+        const a = base(side),
+          col = teamColors[side];
+        const px = mx + (mw * a.x) / W,
+          py = top + (mh * a.y) / H;
+        ui.strokeStyle = col;
+        ui.lineWidth = 2;
+        ui.beginPath();
+        ui.arc(px, py, 11, 0, Math.PI * 2);
+        ui.stroke();
+        const bx = left + (cw + 5) * i;
+        const label = (cw >= 90 ? '进攻' : '') + factions[run.p[side].c];
+        button('push/' + side, label, bx, cy, cw, f, '', 14);
+        rect(bx + 9, cy + 2, cw - 18, 3, col);
+      });
+    }
     back();
     return;
   }

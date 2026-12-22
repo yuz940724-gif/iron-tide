@@ -22,6 +22,7 @@ function attachDefense() {
   run.notify = eventFX;
   frontCamera();
   choose(defense.friends);
+  resetTracking();
   if (defense.friends.length) rememberSquad(1);
   commandPause = defense.state === 'waiting' || defense.done || defense.frozen;
   missionSeen = false;
@@ -50,6 +51,8 @@ async function startEncounter(saved = null, prepared = null) {
     writableBattle = canSave;
     restoreBattle(opts, saved);
     if (!saved) pointAtHome();
+    resetTracking(saved);
+    toastUntil = 0;
     missionSeen = false;
     sheet = '';
     storage.put('settings', { ...opt });
@@ -95,6 +98,22 @@ function selectMission(reset) {
       }
     });
 }
+function planRemainingSites() {
+  // Suggest and reserve in queue order so later projects respect earlier
+  // footprints. Already-reserved positions are never silently replaced.
+  const waiting = projects(run.p[0]).filter((job) => !job.site);
+  let placed = 0;
+  for (const job of waiting) {
+    const site = run.suggest(0, job.k, null, job, true);
+    if (site && run.reserveSite(0, job, site)) placed++;
+  }
+  const left = waiting.length - placed;
+  announce(
+    placed + ' 项已选址' + (left ? ' · 剩余 ' + left + ' 项请手动选址' : ' · 完工自动放置'),
+    placed ? 'ready' : 'error',
+    2.5,
+  );
+}
 function go(id, long = false) {
   hud();
   if (!id || id === 'surface') return;
@@ -102,7 +121,13 @@ function go(id, long = false) {
     retryStart?.();
     return;
   }
+  if (id === 'more') {
+    panel('commands');
+    return;
+  }
+  if (sheet === 'commands' && id !== 'back') panel('');
   if (id === 'back') {
+    if (sheet === 'map' && mode === 'march') clearMode();
     panel(run.result >= 0 ? 'finish' : sessionDrill && defense.done && !completed ? 'outcome' : '');
     return;
   }
@@ -111,7 +136,7 @@ function go(id, long = false) {
     panel('menu');
     return;
   }
-  if (id === 'setup') {
+  if (id === 'fullBattle' || id === 'setup') {
     Object.assign(sceneConfig, opt);
     panel('setup');
     return;
@@ -184,17 +209,35 @@ function go(id, long = false) {
     pointAtHome();
     return;
   }
-  if (id === 'front') {
-    if (sessionDrill && !completed) {
-      choose(defense.friends);
-      frontCamera();
-    } else if (squadUnits(activeSlot).length) recallSquad(activeSlot, true);
-    else {
-      battleOrder('all');
-      if (picked().length) locateSquad();
-    }
+  if (id === 'front') return returnToAction();
+  if (id === 'camera') {
+    if (tracking.locked) releaseCamera();
+    else returnToAction();
     return;
   }
+  if (id.startsWith('push/')) {
+    const side = Number(id.slice(5)),
+      target = base(side);
+    if (sheet !== 'map' || mode !== 'march' || !target || !enemyTarget(target) || !run.visible(target))
+      return;
+    panel('');
+    usePoint({ x: target.x, y: target.y }, null, true);
+    returnToAction();
+    return;
+  }
+  if (id === 'advance') {
+    battleOrder('march');
+    if (mode === 'march') panel('map');
+    return;
+  }
+  if (id === 'army') {
+    battleOrder('all');
+    syncTracking();
+    if (tracking.watching.length) returnToAction();
+    return;
+  }
+  if (id === 'ping') releaseCamera();
+  if (id === 'autoSites') return planRemainingSites();
   if (id === 'queue') {
     if (projects(run.p[0]).length) beginSites();
     else openBuilding(base());
@@ -231,7 +274,7 @@ function go(id, long = false) {
     plan.turned = !plan.turned;
     return;
   }
-  if (id === 'more') return pageCommands(1);
+
   if (id === 'cards') return pageCards(1);
   if (id === 'batch') {
     repeatOrder = repeatOrder === 1 ? 5 : repeatOrder === 5 ? 10 : 1;
@@ -301,7 +344,9 @@ function go(id, long = false) {
   if (id === 'strikeConfirm' && waitingStrike) {
     const { loc, target } = waitingStrike;
     waitingStrike = null;
-    return usePoint(loc, target && run.visible(target) && target.hp > 0 ? target : null);
+    usePoint(loc, target && run.visible(target) && target.hp > 0 ? target : null);
+    if (picked().some((a) => a.flight === 'strike')) returnToAction();
+    return;
   }
   if (id === 'overviewClose') return panel('');
   if (id === 'deploy') {
@@ -311,6 +356,7 @@ function go(id, long = false) {
     return;
   }
   if (id === 'danger') {
+    releaseCamera();
     goDanger();
     return;
   }
@@ -332,6 +378,7 @@ function paint() {
     strategyScreen();
     return;
   }
+  syncTracking();
   const list = picked();
   syncMobile(list);
   draw();
@@ -354,6 +401,7 @@ function update(dt) {
     if (s && !completed) s.monitor();
   }
   if (run.result !== -1) return;
+  moveCamera(dt);
   if (s?.done && !completed && !missionSeen) {
     missionSeen = true;
     panel('outcome');
@@ -374,7 +422,8 @@ function sleep() {
   if (run && !sessionDrill && !loading && run.result === -1) storeGame();
 }
 export function createScene() {
-  let prepared = false;
+  let prepared = false,
+    firstEntry = true;
   return {
     async prepareScene(context) {
       app = context;
@@ -410,15 +459,21 @@ export function createScene() {
         run.notify = eventFX;
         if (!completed) {
           if (defense.state === 'live') commandPause = defense.frozen;
-          choose(defense.friends);
-          frontCamera();
+          if (savedRevision !== defense.revision) {
+            choose(defense.friends);
+            frontCamera();
+            resetTracking();
+          }
           sheet = '';
           missionSeen = false;
         }
       }
+      if (firstEntry && app.preview && app.host.skirmish) go('fullBattle');
+      firstEntry = false;
       paused = !!sheet;
       lastFog = lastMini = -100;
-      if (sessionDrill && defense.state === 'waiting') announce('点上方继续开战，或先布阵', null, 5);
+      if (!sheet && sessionDrill && defense.state === 'waiting')
+        announce('点上方继续开战，或先布阵', null, 5);
       sounds();
       ready = true;
       hud();
@@ -451,7 +506,7 @@ export function createScene() {
         cancelTouches();
         return;
       }
-      touch({ identifier: e.pointerId, clientX: p.x, clientY: p.y }, type.slice(7));
+      trackGesture(e.pointerId, type.slice(7), p);
     },
     update,
     render: paint,
