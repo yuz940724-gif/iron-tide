@@ -106,6 +106,7 @@ function announce(text, tone, seconds = 2) {
   hud();
 }
 function cancelTouches() {
+  resetBuildTouch();
   if (aimDrag) {
     clearMode();
     aimDrag = null;
@@ -133,13 +134,16 @@ function finish() {
 }
 function frontCamera() {
   const box = app.box;
-  const zoom = clamp(Math.min(box.w / 506, (box.h - 244) / 452), 0.34, 1.06);
+  const zoom = app.wide
+    ? clamp((box.h - 68) / 473, 0.45, 1.06)
+    : clamp(Math.min(box.w / 506, (box.h - 244) / 452), 0.34, 1.06);
   const center = box.h * 0.5 - (box.h < 530 ? 34 : 20);
   cam = {
     x: front.x + (sw / 2 - box.x - box.w / 2) / zoom,
     y: 2 * groundY(front) + (2 * (sh / 2 - box.y - center)) / zoom,
     z: zoom,
   };
+  if (app.wide) centerStation(front);
   bounded();
   lastMini = lastFog = -100;
 }
@@ -150,7 +154,7 @@ function pointAtHome() {
   choose([b]);
   tab = 0;
   drawer = b.k === 'hq';
-  cam.z = b.k === 'mcv' ? 1.37 : clamp(app.box.w / 570, 0.54, 0.94);
+  cam.z = b.k === 'mcv' ? 1.37 : homeZoom();
   panTo(b);
   lastMini = lastFog = -100;
 }

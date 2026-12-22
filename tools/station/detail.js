@@ -121,6 +121,10 @@ function go(id, long = false) {
     retryStart?.();
     return;
   }
+  if (!id.startsWith('buy/') || long) lastBuild = null;
+  if (id === 'grid') return panel('grid');
+  if (id === 'fastPower') return fastPower();
+  if (id === 'inspect') return inspectUnit();
   if (id === 'more') {
     panel('commands');
     return;
@@ -334,11 +338,8 @@ function go(id, long = false) {
       giveOrder(k, true);
       return;
     }
-    const q = run.p[0].queues[D[k].tab],
-      n = q.length;
+    if (D[k].b) return tapBuilding(k);
     giveOrder(k);
-    if (q.length > n && D[k].b && q.length === 1 && !q[0].site)
-      announce('已排产 · 点预选位置放下地基', null, 1.7);
     return;
   }
   if (id === 'strikeConfirm' && waitingStrike) {
@@ -349,12 +350,7 @@ function go(id, long = false) {
     return;
   }
   if (id === 'overviewClose') return panel('');
-  if (id === 'deploy') {
-    battleOrder('deploy');
-    cam.z = clamp(app.box.w / 567, 0.53, 0.93);
-    panTo(base());
-    return;
-  }
+  if (id === 'deploy') return battleOrder('deploy');
   if (id === 'danger') {
     releaseCamera();
     goDanger();
@@ -381,12 +377,13 @@ function paint() {
   syncTracking();
   const list = picked();
   syncMobile(list);
-  draw();
+  drawWithSite();
   ui.drawImage(stage, 0, 0, sw, sh);
   const d = app.box;
-  tacticalStatus(d);
-  if (drawer) production(d);
-  else commands(d, list);
+  const deck = app.wide ? sideDeck(d) : d;
+  tacticalStatus(app.wide ? { ...d, w: Math.min(365, d.w - deck.w - 12) } : d);
+  if (drawer) production(deck);
+  else commands(mode ? d : deck, list);
   if (aimDrag) glyph('aim', aimDrag.x - 15, aimDrag.y - 15, 30, 2);
   drawCommandRing(ui);
   interfaceBounds = targets.slice();
@@ -499,6 +496,13 @@ export function createScene() {
     onLayout() {
       cancelTouches();
       resize();
+      if (run && tracking && !sheet) {
+        if (tracking.locked && !mode) moveCamera(0, true);
+        else if (!mode && drawer && picked()[0]?.k === 'hq') {
+          cam.z = homeZoom();
+          panTo(picked()[0]);
+        } else if (mode === 'place' && plan) panTo(plan);
+      }
     },
     onPointer(type, p, e, insideBox) {
       if (!active || suspended || loading) return;

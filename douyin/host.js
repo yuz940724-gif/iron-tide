@@ -23,10 +23,11 @@ export function webPreview() {
       compact = h < 620;
     const insets = getComputedStyle(document.querySelector('#insets'));
     const pad = (e) => parseFloat(insets.getPropertyValue('padding-' + e)) || 0;
-    const top = Math.max(pad('top'), 0) + (scene === 'feed' ? 44 : 58);
-    const left = Math.max(12, pad('left') + 6),
-      right = w - Math.max(pad('right') + 6, scene === 'detail' ? 14 : 16);
-    const bottom = h - pad('bottom') - (scene === 'feed' ? (compact ? 76 : 94) : 14);
+    const wide = scene === 'detail' && w > h;
+    const top = pad('top') + (wide ? 8 : scene === 'feed' ? 44 : 58);
+    const left = wide ? pad('left') + 56 : Math.max(12, pad('left') + 6),
+      right = w - Math.max(pad('right') + 6, wide ? 8 : scene === 'detail' ? 14 : 16);
+    const bottom = h - pad('bottom') - (wide ? 8 : scene === 'feed' ? (compact ? 76 : 94) : 14);
     return {
       safeArea: { left, right, top, bottom, width: right - left, height: bottom - top },
       avoidAreas: [],

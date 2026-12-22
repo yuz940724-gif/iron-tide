@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover" />
     <meta name="theme-color" content="#0b1920" />
-    <title>钢铁潮汐 · 松岭防线 · 竖屏试玩</title>
+    <title>钢铁潮汐 · 松岭防线 · 手机试玩</title>
     <style>
       * {
         margin: 0;
@@ -109,6 +109,29 @@
           height: 48px;
         }
       }
+      body.wide[data-scene='detail'] {
+        inset: 0 auto auto 0;
+        max-width: none;
+        width: var(--wide-width);
+        height: var(--wide-height);
+        transform-origin: top left;
+        transform: scale(var(--wide-scale));
+      }
+      body.wide[data-scene='detail'] #host {
+        display: none;
+      }
+      body.wide[data-scene='detail'] #back {
+        width: 44px;
+        padding: 0;
+        left: calc(env(safe-area-inset-left) + 6px);
+        top: calc(env(safe-area-inset-top) + 8px);
+        font-size: 0;
+        border-radius: 8px;
+      }
+      body.wide[data-scene='detail'] #back::after {
+        content: '‹';
+        font-size: 27px;
+      }
     </style>
   </head>
   <body>
@@ -118,8 +141,20 @@
     <button hidden id="enter">进入战场<span>›</span></button><button hidden id="back">‹　返回</button>
     <script type="module">
       import { webPreview } from './host.js';
-      const size = () =>
-        document.body.style.setProperty('--fit', Math.min(1, innerHeight / 640, innerWidth / 360));
+      const widePreview = new URLSearchParams(location.search).get('view') === 'landscape';
+      function size() {
+        const { style, classList } = document.body;
+        const wide =
+          innerWidth > innerHeight &&
+          (widePreview || innerHeight <= 590 || matchMedia('(pointer:coarse)').matches);
+        classList.toggle('wide', wide);
+        style.setProperty('--fit', Math.min(1, innerHeight / 640, innerWidth / 360));
+        // Leave enough room for two rows of cards with browser toolbars visible.
+        const scale = Math.min(1, innerHeight / 304, innerWidth / 568);
+        style.setProperty('--wide-scale', scale);
+        style.setProperty('--wide-width', innerWidth / scale + 'px');
+        style.setProperty('--wide-height', innerHeight / scale + 'px');
+      }
       size();
       addEventListener('resize', size);
       window.dy = webPreview();

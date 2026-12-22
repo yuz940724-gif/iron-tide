@@ -23,11 +23,40 @@ function tacticalStatus({ x, y, w, h }) {
     button('fullBattle', '完整对战', b, y, width, 49, 'on', width < 74 ? 12 : 14);
   } else {
     const width = l - aw * 2 - 10;
-    plate(b, y, width, 49, seaGlass, rim);
+    const blackout = !statPower(p) && p.idle > 0;
+    const needPower = restartNeeded(p) && p.hadPower;
+    plate(b, y, width, 49, blackout ? '#501e1ff5' : seaGlass, blackout ? '#ff9f72' : rim);
+    spot('grid', b, y, width, 49);
+    if (p.out) {
+      bar(
+        b + 8,
+        y + 45,
+        width - 16,
+        p.use / p.out,
+        p.use > p.out ? '#ff876a' : p.use > p.out * 0.85 ? gold : mint,
+      );
+    }
     glyph('funds', b + 4, y + 6, 17, 2);
     glyph('power', b + 4, y + 26, 16, statPower(p) ? 3 : 2);
     words(fmt(p.money), b + 24, y + 15, 14, gold, 'left', width - 28, true);
-    words(p.use + '/' + p.out, b + 24, y + 35, 12, statPower(p) ? mint : '#ff9981', 'left', width - 28, true);
+    words(
+      blackout
+        ? '停电 · 补电'
+        : needPower
+          ? '缺电 · 补电'
+          : !p.out
+            ? p.owned.hq
+              ? '待供电'
+              : '待展开'
+            : p.use + '/' + p.out,
+      b + 24,
+      y + 35,
+      12,
+      statPower(p) ? mint : '#ff9981',
+      'left',
+      width - 28,
+      true,
+    );
   }
   button(
     'tactical',
@@ -61,7 +90,13 @@ function tacticalStatus({ x, y, w, h }) {
       true,
     );
     words(
-      job.site ? '自动放置 · ' + Math.ceil(job.left) + 's' : job.left ? '点此预选位置' : '待放置',
+      job.k !== 'power' && (!statPower(p) || needsCapacity(p, job.k))
+        ? '等供电 · 已暂停'
+        : job.site
+          ? '自动放置 · ' + Math.ceil(job.left) + 's'
+          : job.left
+            ? '点此预选位置'
+            : '待放置',
       x + 10,
       y + 117,
       12,
@@ -69,7 +104,7 @@ function tacticalStatus({ x, y, w, h }) {
       'left',
       u - 16,
     );
-    bar(x + 7, y + 126, u - 14, 1 - job.left / Math.max(1, D[job.k].time));
+    bar(x + 7, y + 126, u - 14, 1 - job.left / Math.max(1, job.duration || D[job.k].time));
     spot('queue', x, y + 84, u, 48);
   }
   if (activeDanger() && !mode && !onScreen(danger)) {
@@ -120,21 +155,28 @@ function thumbRow(items, x, y, w, h) {
 function cameraChip(d, y) {
   const { x, w } = d;
   const watched = tracking.watching.some(ownUnit);
-  if (!watched && !recallable()) return 0;
+  const near = cam.z > 2.4;
+  if (!watched && !recallable()) {
+    if (!near) return 0;
+    button('inspect', '拉远', x + w - 64, y, 64, 44, 'on');
+    return 70;
+  }
   const locked = watched && tracking.locked;
   const label = locked ? '跟随中' : watched ? '跟随' : tracking.army.some(ownUnit) ? '回前线' : '选部队';
-  const width = clamp(w * 0.285, 80, 111),
+  const width = clamp(w * 0.27, 76, 108),
     l = x + w - width;
+  const zoom = !drawer && (watched || near) ? clamp(w * 0.175, 48, 68) : 0;
+  if (zoom) button('inspect', near ? '拉远' : '近景', l - 6 - zoom, y, zoom, 44, near ? 'on' : '', 14);
   const color = locked ? mint : gold;
   plate(l, y, width, 44, locked ? '#073738fa' : '#15232bfa', color, 10);
   glyph(watched ? 'aim' : 'troop', l + 7, y + 12, 20, locked ? 3 : 2);
   words(label, l + 28 + (width - 32) / 2, y + 22, 13, color, 'center', width - 32, true);
   spot(watched ? 'camera' : 'front', l, y, width, 44);
-  return width + 6;
+  return width + 6 + (zoom ? zoom + 6 : 0);
 }
 function fieldLine(d, y, primary, secondary) {
   const { x, w } = d,
-    ww = w - cameraChip(d, y);
+    ww = app.wide ? w : w - cameraChip(d, y);
   const message = nowMs() < toastUntil && screenMessage;
   plate(x, y, ww, 44, '#081d26eb', '', 7);
   if (message) {
@@ -276,11 +318,28 @@ function commands(d, list) {
   if (adding) hint = '加选中 · 点单位增减';
   else if (commandPause)
     hint = list.some((a) => a.order?.slot?.post) ? '布阵完成 · 点继续' : '已暂停 · 可继续下令';
+  if (selected && inspectHUD(selected)) {
+    title = shortUnitName(selected.k) + '   ' + Math.ceil(selected.hp) + ' / ' + selected.max;
+    if (isFixedWing(selected)) hint = flightStatus(selected);
+    else if (!commandPause) hint = tracking.locked ? '跟随近景 · 双指可缩放' : '自由近景 · 双指可缩放';
+  }
   push('more', '指令', '');
-  const lineY = baseY - 50;
-  shade(0, lineY - 30, sw, sh - lineY + 30, '#03151b00', '#05171ec7');
-  fieldLine(d, lineY, title, hint);
-  thumbRow(key, x, baseY, w, height);
+  if (app.wide) {
+    const n = key.length > 2 ? 2 : 1;
+    const lineY = foot - (height + 6) * n - 44;
+    fieldLine(d, lineY, title, hint);
+    if (n === 2) thumbRow(key.slice(0, 2), x, lineY + 50, w, height);
+    thumbRow(key.slice((n - 1) * 2), x, baseY, w, height);
+    cameraChip(
+      { ...d, w: Math.min(w, app.box.w - w - 8), x: x - Math.min(w, app.box.w - w - 8) - 8 },
+      foot - 44,
+    );
+  } else {
+    const lineY = baseY - 50;
+    shade(0, lineY - 30, sw, sh - lineY + 30, '#03151b00', '#05171ec7');
+    fieldLine(d, lineY, title, hint);
+    thumbRow(key, x, baseY, w, height);
+  }
 }
 function planTitleSafe() {
   return plan ? (plan.batch ? planTitle() : buildName(plan.k) + ' · 拖动选址') : '选择位置';
@@ -300,38 +359,50 @@ function production(d) {
             (seaAvailable() || !v.water) &&
             (v.exclusive === undefined || v.exclusive === p.c),
         );
-  const bh = clamp(h * 0.12, 68, 92),
-    top = y + h - 3 - buttonH - bh - 46,
-    cardY = top + 36;
-  const count = w > 355 ? 4 : 3;
+  const wide = app.wide,
+    cols = wide ? 2 : w > 355 ? 4 : 3;
+  const bh = wide ? Math.min(118, (h - 157) / 2) : clamp(h * 0.12, 68, 92),
+    top = wide ? y + h - 2 * bh - 157 : y + h - 3 - buttonH - bh - 46,
+    cardY = top + (wide ? 49 : 36);
+  const count = wide ? 4 : cols;
   cardPages = Math.max(1, Math.ceil(items.length / count));
   cardPage %= cardPages;
   const shown = items.slice(cardPage * count, (cardPage + 1) * count),
-    cw = (w - 5 * (count - 1)) / count;
-  trayBox = { x, y: cardY, w, h: bh };
+    cw = (w - 5 * (cols - 1)) / cols;
+  trayBox = { x, y: cardY, w, h: wide ? 2 * bh + 5 : bh };
   const jobs = p.queues[tab] || [];
   const text = hangar
     ? buildingStatus(a)
-    : a && producer(a)
-      ? buildName(a.k) + ' · 点选训练'
-      : tabs[tab] + ' · 点选排队';
+    : tab < 2
+      ? '拖到地图 · 双击快建'
+      : a && producer(a)
+        ? buildName(a.k) + ' · 点选训练'
+        : tabs[tab] + ' · 点选排队';
   const detail = jobs.length ? '在造 ' + jobs.length + ' · ' + Math.ceil(jobs[0].left) + 's' : '长按撤单';
-  const lineY = top - 13;
-  const gap = cameraChip(d, lineY);
+  const lineY = wide ? top : top - 13;
+  const gap = wide ? 0 : cameraChip(d, lineY);
+  if (wide) cameraChip({ ...d, x: x - w - 8 }, y + h - 48);
   const unplanned = tab < 2 && projects(p).some((job) => !job.site);
   const room = w - gap;
-  if (unplanned) {
+  if (unplanned && !draft) {
     const span = room < 188 ? room : Math.min(119, room * 0.48);
     button('autoSites', '自动选址', x + room - span, lineY, span, 44, 'primary', 14);
-    if (room >= 188) displayLine({ ...d, w: room - span - 5 }, top, detail, '', gold);
-  } else
-    displayLine(
-      { ...d, w: room },
-      top,
-      gap && w < 320 ? text.split(' · ')[0] : text,
-      room > 170 ? detail : '',
-      gold,
-    );
+    if (room >= 188) displayLine({ ...d, w: room - span - 5 }, wide ? top + 5 : top, detail, '', gold);
+  } else {
+    if (draft) {
+      plate(x, lineY, room, 44, seaGlass, draft.error ? '#ff9f72' : mint);
+      words(
+        draft.error || '松手搭建 · ' + buildName(draft.k),
+        x + room / 2,
+        lineY + 22,
+        14,
+        draft.error ? gold : mint,
+        'center',
+        room - 12,
+        true,
+      );
+    } else displayLine({ ...d, w: room }, wide ? top + 5 : top, text, room > 286 ? detail : '', gold);
+  }
   if (!shown.length)
     words(
       hangar ? '暂无飞机 · 点训练造机' : '此处暂无可生产单位',
@@ -344,31 +415,49 @@ function production(d) {
     );
   shown.forEach((o, i) => {
     const k = hangar ? o.k : o.id,
-      left = x + i * (cw + 5);
+      left = x + (i % cols) * (cw + 5),
+      cy = cardY + Math.floor(i / cols) * (bh + 5);
     const requirement = hangar ? '' : productionHint(k, selectedAirfield());
-    const q = jobs.filter((job) => job.k === k);
-    plate(left, cardY, cw, bh, q.length ? '#0b3d42f5' : seaGlass, requirement ? rim : q.length ? mint : edge);
+    const q = (p.queues[D[k].tab] || []).filter((job) => job.k === k);
+    plate(left, cy, cw, bh, q.length ? '#0b3d42f5' : seaGlass, requirement ? rim : q.length ? mint : edge);
     ui.globalAlpha = requirement ? 0.63 : 1;
-    showIcon(k, left + 3, cardY + 2, cw - 6, bh - 36);
+    showIcon(k, left + 3, cy + 2, cw - 6, bh - 36);
     ui.globalAlpha = 1;
-    words(shortUnitName(k), left + cw / 2, cardY + bh - 26, 13, ink, 'center', cw - 6, true);
+    words(shortUnitName(k), left + cw / 2, cy + bh - 26, 13, ink, 'center', cw - 6, true);
+    if (!hangar && bh >= 64) {
+      const watts = D[k].b ? D[k].power : -loadFor(k);
+      const span = watts > 0 ? 47 : 39;
+      plate(left + cw - span - 2, cy + 2, span, 17, '#061720e8', '', 3);
+      glyph('power', left + cw - span, cy + 4, 13, watts > 0 ? 3 : 2);
+      words(
+        (watts > 0 ? '+' : '') + watts,
+        left + cw - 5,
+        cy + 11,
+        11,
+        watts > 0 ? mint : gold,
+        'right',
+        span - 16,
+        true,
+      );
+    }
     const price = hangar
       ? flightStatus(o)
       : q.length
         ? '排队 ×' + q.length
-        : requirement || fmt(costs(p.c, k));
+        : requirement || fmt(k === 'power' ? (run.rescuePrice(0) ?? costs(p.c, k)) : costs(p.c, k));
     words(
       price,
       left + cw / 2,
-      cardY + bh - 11,
+      cy + bh - 11,
       11,
       requirement ? muted : q.length ? mint : gold,
       'center',
       cw - 6,
       true,
     );
-    if (q[0] && jobs[0] === q[0]) bar(left + 4, cardY + bh - 4, cw - 8, 1 - q[0].left / D[k].time);
-    spot(hangar ? 'air/' + o.id : 'buy/' + k, left, cardY, cw, bh);
+    if (q[0] && p.queues[D[k].tab][0] === q[0])
+      bar(left + 4, cy + bh - 4, cw - 8, 1 - q[0].left / (q[0].duration || D[k].time));
+    spot(hangar ? 'air/' + o.id : 'buy/' + k, left, cy, cw, bh);
   });
   const options = [];
   if (hangar) options.push(['trainAir', '训练', 'primary']);
@@ -379,7 +468,12 @@ function production(d) {
   else options.push(['cycle', tabs[(tab + 1) % 5] + ' ›']);
   if (cardPages > 1) options.push(['cards', cardPage + 1 + '/' + cardPages + '  ›']);
   options.push(['close', '收起']);
-  actionRow(options, x, y + h - buttonH - 3, w, buttonH);
+  if (wide) {
+    if (options.length > 2) {
+      actionRow(options.slice(0, 2), x, y + h - 96, w, 44);
+      actionRow(options.slice(2), x, y + h - 47, w, 44);
+    } else actionRow(options, x, y + h - 96, w, 44);
+  } else actionRow(options, x, y + h - buttonH - 3, w, buttonH);
 }
 function strategyScreen() {
   const { x, y, w, h } = app.box;
@@ -403,6 +497,9 @@ function strategyScreen() {
   const thumb = thumbs[state.map + 3];
   if (thumb) coverCrop(thumb, 0, 0, sw, sh);
   shade(0, 0, sw, sh, '#041420bc', '#061722f7');
+  if (sheet === 'grid') return drawGrid(app.box);
+  if (app.wide && hall) return wideSetup(app.box, thumb);
+  if (app.wide && sheet === 'map') return wideMap(app.box, title);
   const short = h < 421,
     hh = short ? 38 : clamp(h * 0.124, 52, 96),
     f = clamp(h * 0.076, 48, 56);
@@ -412,6 +509,18 @@ function strategyScreen() {
   if (!short) words('钢铁潮汐    /    ' + maps[state.map], left, y + 10, 12, gold, 'left', width, true);
   words(title, left, y + hh * 0.62, Math.floor(Math.min(32, hh * 0.44)), ink, 'left', width, true);
   const stack = (rows, top, bottom) => {
+    if (app.wide && bottom - top < rows.length * 49) {
+      const count =
+        sheet === 'teams'
+          ? 4
+          : Math.max(
+              2,
+              Math.min(4, Math.ceil(rows.flat().length / Math.max(1, Math.floor((bottom - top) / 49)))),
+            );
+      const items = rows.flat();
+      rows = [];
+      for (let i = 0; i < items.length; i += count) rows.push(items.slice(i, i + count));
+    }
     const step = Math.min(76, (bottom - top) / rows.length);
     rows.forEach((items, i) => actionRow(items, left, top + i * step, width, Math.min(step - 5, 56)));
   };
@@ -429,7 +538,11 @@ function strategyScreen() {
   if (sheet === 'commands') {
     const choices = commandList(picked());
     const top = y + hh;
-    const cols = choices.length > 15 || h < 450 ? 4 : 3;
+    const cols = app.wide
+      ? Math.max(4, Math.ceil(choices.length / Math.max(1, Math.floor((foot - top - 2) / 49))))
+      : choices.length > 15 || h < 450
+        ? 4
+        : 3;
     const n = Math.ceil(choices.length / cols);
     const step = Math.min(72, (foot - top - 2) / n);
     const cell = (width - 5 * (cols - 1)) / cols;
@@ -644,4 +757,95 @@ function strategyScreen() {
   stack(rows, y + hh + (short ? 29 : 43), foot - (short ? 5 : 50));
   if (!short) words('长按己方单位下令，长按空地框选', x + w / 2, foot - 24, 13, muted, 'center', width);
   back();
+}
+
+function wideSetup({ x, y, w, h }, thumb) {
+  const c = sceneConfig,
+    unit = nations[c.country];
+  const left = Math.round(w * 0.4),
+    col = x + left + 14,
+    right = w - left - 14;
+  const cardH = h - 58,
+    center = x + left / 2;
+  const step = Math.min(68, (h - 83) / 3);
+  const top = y + Math.max(0, (h - step * 3 - 82) * 0.5);
+  coverCrop(thumb, x, y, left, cardH);
+  shade(x, y, left, cardH, '#02182228', '#051517da');
+  plate(x + 8, y + 8, 87, 27, '#071e27d9', '', 4);
+  words('遭 遇 战', x + 51, y + 22, 14, ink, 'center', 80, true);
+  button('prevMap', '‹', x + 5, y + cardH / 2 - 23, 46, 46, '', 25);
+  button('nextMap', '›', x + left - 51, y + cardH / 2 - 23, 46, 46, '', 25);
+  words(maps[c.map], center, y + cardH - 43, 21, ink, 'center', left - 18, true);
+  words(briefings[c.map], center, y + cardH - 18, 12, gold, 'center', left - 16);
+  button('back', '返回', x, y + h - 49, left, 48);
+  const select = (key, set, offset = 0) =>
+    set.map((v, i) => ['set/' + key + '/' + (i + offset), v, c[key] === i + offset ? 'on' : '']);
+  actionRow(select('country', factions), col, top, right, step - 5);
+  const desc =
+    c.country === 3 && inland(c.map) ? '纵深防御 · 火控校准增强防御塔' : unit.doctrine + ' · ' + unit.perks;
+  words(desc, col + right / 2, top + step + 10, 13, gold, 'center', right - 6, true);
+  actionRow(select('size', ['1 对 1', '三方混战', '四方混战'], 2), col, top + step + 24, right, step - 5);
+  actionRow(select('diff', diffNames), col, top + step * 2 + 24, right, step - 5);
+  const info =
+    app.archive.status === 'loading'
+      ? '正在读取存档'
+      : app.archive.status === 'offline'
+        ? '存档不可用 · 本局仅试玩'
+        : previousChoice === 'replace'
+          ? '再次点开始将替换已有存档'
+          : '一辆基地车开局  ·  10,000 资金';
+  if (h >= 344)
+    words(info, col + right / 2, y + h - 62, 12, previousChoice === 'replace' ? gold : ink, 'center', right);
+  else {
+    plate(x + 6, y + 42, left - 12, 24, '#071e27d9', '', 3);
+    words(info, center, y + 54, 12, previousChoice === 'replace' ? gold : ink, 'center', left - 18);
+  }
+  actionRow(
+    [
+      ...(sessionDrill && storage.get('battle', null) ? [['resume', '继续上局', 'on']] : []),
+      ['start', previousChoice === 'replace' ? '确认开局' : '开始作战', 'primary', 16],
+    ],
+    col,
+    y + h - 49,
+    right,
+    48,
+  );
+}
+
+function wideMap({ x, y, w, h }, title) {
+  const right = clamp(w * 0.27, 160, 252);
+  const mw = Math.min(w - right - 12, (h * radarCanvas.width) / radarCanvas.height);
+  const mh = (mw * radarCanvas.height) / radarCanvas.width,
+    mx = x + (w - right - 12 - mw) / 2,
+    my = y + (h - mh) / 2;
+  ui.drawImage(radarCanvas, mx, my, mw, mh);
+  spot('overview', mx, my, mw, mh);
+  const col = x + w - right;
+  words(title, col, y + 14, 17, ink, 'left', right, true);
+  const march = mode === 'march';
+  words(
+    march
+      ? '点敌营或地图推进'
+      : mode === 'bomb'
+        ? '点地图指定轰炸位置'
+        : mode === 'patrol'
+          ? '点地图指定巡逻区'
+          : '点地图移至目标区域',
+    col,
+    y + 39,
+    13,
+    mint,
+    'left',
+    right,
+  );
+  let by = y + 55;
+  if (march)
+    for (let i = 1; i < run.p.length; i++) {
+      const b = base(i);
+      if (!b?.hp || !run.visible(b)) continue;
+      button('push/' + i, '进攻' + factions[run.p[i].c], col, by, right, 44);
+      rect(col + 6, by + 2, right - 12, 3, teamColors[i]);
+      by += 48;
+    }
+  button('back', march ? '取消推进' : '返回战场', col, y + h - 45, right, 44, 'on');
 }

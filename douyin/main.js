@@ -78,7 +78,10 @@ function layout(snapshot) {
     ].sort((u, v) => v[2] - u[2])[0];
     box[side[0]] = side[1];
   }
-  const fieldW = Math.min(box.r - box.l - margin * 2, Math.max(390, h * 0.73), 560);
+  app.wide = detailMode && w > h && box.r - box.l >= 460 && box.b - box.t >= 248;
+  const fieldW = app.wide
+    ? box.r - box.l - margin * 2
+    : Math.min(box.r - box.l - margin * 2, Math.max(390, h * 0.73), 560);
   app.box = {
     x: Math.round((box.l + box.r - fieldW) / 2),
     y: Math.round(box.t + margin),

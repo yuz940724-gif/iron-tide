@@ -18,7 +18,7 @@ function resetTracking(saved) {
   if (snap) {
     const ids = new Set(Array.isArray(snap.ids) ? snap.ids : []);
     tracking.army = run.a.filter((a) => ownUnit(a) && isArmy(a) && ids.has(a.id));
-    if (Number.isFinite(snap.zoom)) tracking.zoom = clamp(snap.zoom, 0.45, 3.4);
+    if (Number.isFinite(snap.zoom)) tracking.zoom = clamp(snap.zoom, 0.45, 10);
   }
   syncTracking();
   if (snap?.free) releaseCamera();
@@ -50,6 +50,7 @@ function recallable() {
   return t.army.some(ownUnit) || run.a.some((a) => ownUnit(a) && isArmy(a));
 }
 function returnToAction() {
+  syncTracking();
   const t = tracking;
   let group = t.watching.filter(ownUnit);
   if (!group.length) {
@@ -73,7 +74,7 @@ function returnToAction() {
 // Use a real unit as the anchor when a squad splits. A medoid keeps the
 // camera off empty terrain between a convoy, stragglers and distant aircraft.
 function focusOf(group, t) {
-  const rows = group.map((a) => ({ a, x: a.x, y: groundY(a) - flightHeight(a) - 10 }));
+  const rows = group.map((a) => ({ a, x: a.x, y: groundY(a) - flightHeight(a) - (D[a.k].inf ? 14 : 10) }));
   if (rows.length === 1) {
     t.lead = rows[0].a;
     return rows[0];
@@ -91,6 +92,7 @@ function focusOf(group, t) {
     }
   }
   t.lead = lead.a;
+  if (cam.z > 2.4) return lead;
   const rx = (app.box.w * 0.68) / cam.z,
     ry = Math.max(100, (app.box.h - 186) * 0.7) / cam.z;
   let n = 0,
@@ -132,11 +134,11 @@ function moveCamera(dt, snap = false) {
   if (living.some(isArmy)) t.zoom = cam.z;
   const { x, y } = focusOf(living, t),
     b = app.box;
-  const top = b.y + 80,
-    usable = Math.max(90, b.h - 190);
+  const top = b.y + (app.wide ? 61 : 80),
+    usable = Math.max(90, b.h - (app.wide ? 70 : 190));
   const defenseView = sessionDrill && !completed && living.length > 1;
-  const cx = b.x + b.w / 2,
-    cy = top + usable * (defenseView ? 0.59 : 0.52);
+  const cx = stationCenter().x,
+    cy = top + usable * (defenseView && cam.z < 2 ? 0.59 : 0.52);
   // Look a little ahead along the actual route. A dead zone filters idle
   // motion; frame time controls damping rather than the phone's refresh rate.
   const smooth = 1 - Math.exp(-dt * 5);
@@ -150,14 +152,25 @@ function moveCamera(dt, snap = false) {
   t.last = { x, y };
   const ex = (x - cam.x) * cam.z + vw / 2 - cx + t.dx;
   const ey = (y - cam.y * 0.5) * cam.z + vh / 2 - cy + t.dy;
-  const k = snap ? 1 : 1 - Math.exp(-dt * 7.2);
+  const close = cam.z > 2.4;
+  const k = snap ? 1 : 1 - Math.exp(-dt * (close ? 18 : 7.2));
   const damp = (delta, pad) => (snap ? delta : Math.sign(delta) * Math.max(0, Math.abs(delta) - pad) * k);
-  cam.x += damp(ex, Math.min(12, b.w * 0.032)) / cam.z;
-  cam.y += (2 * damp(ey, Math.min(13, usable * 0.036))) / cam.z;
+  // At maximum zoom the frame can be only a few aircraft lengths wide.
+  // Cap the residual lag as well as smoothing so a turn never outruns it.
+  const delta = (error, pad, offset, limit) => {
+    const value = damp(error, close ? 3 : pad);
+    return close ? clamp(value, error - offset - limit, error - offset + limit) : value;
+  };
+  cam.x += delta(ex, Math.min(12, b.w * 0.032), t.dx, Math.min(46, b.w * 0.09)) / cam.z;
+  cam.y += (2 * delta(ey, Math.min(13, usable * 0.036), t.dy, Math.min(38, usable * 0.07))) / cam.z;
   bounded();
 }
 function trackGesture(pointerId, phase, p) {
   const press = presses.get(pointerId);
+  if (dragBuilding(press, p, phase)) {
+    if (phase === 'up') presses.delete(pointerId);
+    return;
+  }
   const radar = press?.r?.id === 'radar' || press?.r?.id === 'overview';
   const business = mode;
   touch({ identifier: pointerId, clientX: p.x, clientY: p.y }, phase);
@@ -177,4 +190,60 @@ function trackGesture(pointerId, phase, p) {
   // Confirming a distant air strike should return to the aircraft. While
   // aiming or placing buildings the camera never interferes with the gesture.
   if (phase === 'up' && radar && ['march', 'patrol'].includes(business) && !mode) returnToAction();
+}
+
+// The command deck floats on the right in landscape. Share its dimensions
+// between the camera, player input and HUD, including on rotation.
+function sideDeck(b) {
+  const w = Math.round(clamp(b.w * 0.3, 204, 286));
+  return { ...b, w, x: b.x + b.w - w };
+}
+function homeZoom() {
+  const b = app.box;
+  return app.wide
+    ? clamp(Math.min((b.w - sideDeck(b).w) / 590, (b.h - 62) / 428), 0.45, 0.88)
+    : clamp(b.w / 567, 0.53, 0.93);
+}
+function stationCenter() {
+  const b = app.box;
+  return app.wide
+    ? { x: b.x + (b.w - sideDeck(b).w - 6) / 2, y: b.y + b.h * 0.56 }
+    : { x: b.x + b.w / 2, y: b.y + b.h * 0.5 };
+}
+function centerStation(a) {
+  const c = stationCenter();
+  cam.x = a.x + (vw / 2 - c.x) / cam.z;
+  cam.y = 2 * (groundY(a) + (vh / 2 - c.y) / cam.z);
+}
+function inspectUnit() {
+  const a = picked().find(ownUnit);
+  if (cam.z > 2.4) {
+    cam.z = tracking.beforeInspect || 1;
+    tracking.beforeInspect = null;
+  } else if (a) {
+    tracking.beforeInspect = cam.z;
+    const d = D[a.k],
+      b = app.box;
+    const w = app.wide ? b.w - sideDeck(b).w : b.w,
+      h = app.wide ? b.h - 70 : b.h - 202;
+    const scale = d.inf ? 10 : d.water ? 4 : d.air ? 6.2 : a.k === 'mcv' ? 4.2 : 7.2;
+    cam.z = clamp(
+      Math.min(
+        scale,
+        w / (d.inf ? 34 : d.water ? 122 : d.air ? 86 : a.k === 'mcv' ? 106 : 66),
+        h / (d.inf ? 36 : d.water ? 90 : d.air ? 65 : a.k === 'mcv' ? 77 : 52),
+      ),
+      2.6,
+      10,
+    );
+  }
+  if (a) returnToAction();
+  else bounded();
+  hud();
+}
+function nearSubject(a) {
+  return cam.z > 2.4 && sel.has(a.id) && (sel.size === 1 || tracking?.lead === a);
+}
+function inspectHUD(a) {
+  return cam.z > 2.4 && sel.size === 1 && sel.has(a.id) && ownUnit(a) && !mode && !drawer;
 }

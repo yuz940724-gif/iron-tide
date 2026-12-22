@@ -24,14 +24,53 @@ function cut(name, from, to) {
 }
 const meta = require(path.join(game, 'manifest.js'));
 const maps = meta['art/land/atlas.json'];
-const core = ['rules.js', 'world.js', 'match.js']
-  .map(read)
-  .join('\n')
-  .replaceAll('中国', '苍原')
-  .replaceAll('美国', '赤湾')
-  .replaceAll('德国', '霜岭')
-  .replaceAll('英国', '海隼')
-  .replaceAll('国家', '阵营');
+// Keep the shared targets unchanged. Fail loudly if their extension points move.
+function customize(source, changes) {
+  for (const [from, to] of changes) {
+    if (source.split(from).length !== 2) throw Error('Station hook needs review: ' + from);
+    source = source.replace(from, to);
+  }
+  return source;
+}
+const core =
+  customize(
+    ['rules.js', 'world.js', 'match.js']
+      .map(read)
+      .join('\n')
+      .replaceAll('中国', '苍原')
+      .replaceAll('美国', '赤湾')
+      .replaceAll('德国', '霜岭')
+      .replaceAll('英国', '海隼')
+      .replaceAll('国家', '阵营'),
+    [
+      ['class Match {', 'class SharedMatch {'],
+      ['const statPower = (p) => p.out >= p.use;', 'const statPower = (p) => p.out > 0 && p.out >= p.use;'],
+      ['step = dt * (ok ? 1 : 0.36);', 'step = dt;'],
+      ['if (p.study && p.owned.lab && (p.study.left', 'if (ok && p.study && p.owned.lab && (p.study.left'],
+      [
+        'if (d.b && this.prerequisite(s, j.k)) continue;',
+        `if (needsCapacity(p,j.k)) continue;
+      if (!ok && j.k !== 'power') continue;
+      if (d.b && this.prerequisite(s, j.k)) continue;`,
+      ],
+      ['amount = Math.round(a.cargo);', 'amount = Math.round(a.cargo); if (!statPower(p)) return;'],
+      [
+        'if (d.b && a.repair && p.money',
+        "if (d.b && (statPower(p) || a.k === 'power' || a.k === 'hq') && a.repair && p.money",
+      ],
+      [
+        'if (v.turned) a.turned = true;',
+        "if (v.turned) a.turned = true; if (k==='power') a.buildCost = completed.cost;",
+      ],
+      ['(costs(this.p[0].c, a.k) * 0.55', '((a.buildCost ?? costs(this.p[0].c, a.k)) * 0.55'],
+      [
+        'const owned = { ...p.owned };',
+        'const owned = { ...p.owned }; if (!p.out && p.hadPower) owned.power = 1;',
+      ],
+    ],
+  ) +
+  '\n' +
+  read('tools/station/grid.js');
 const exportsList = Array.from(
   new Set([...core.matchAll(/^(?:(?:const|class|function) (\w+)|  (\w+) = )/gm)].map((m) => m[1] || m[2])),
 );
@@ -60,43 +99,69 @@ function bundle() {
     'art/land/atlas.json': [null, ...maps.slice(1)],
   };
   put('scenes/metadata.js', 'export default ' + JSON.stringify(metadata) + ';\n');
-  const sources = [
-    'import {' + exportsList.join(',') + '} from "../engine.js";',
-    'import {firstField} from "../field.js"; import assetMetadata from "./metadata.js"; assetMetadata["art/land/atlas.json"][0]=firstField;',
-    'const iconNames=' + JSON.stringify(icons) + ';',
-    'import {canvas as display} from "../surface.js";',
-    cut('wechat/platform.js', 'function context(', 'const storage ='),
-    cut('wechat/platform.js', 'function drawWrench()', 'const packages ='),
-    cut('wechat/platform.js', 'function bitmap(p)', 'function resize()'),
-    cut('wechat/platform.js', 'const floatingHud'),
-    read('tools/station/platform.js'),
-    ...[
-      'render.js',
-      'models.js',
-      'art/land/plans.js',
-      'mapguide.js',
-      'relief.js',
-      'surface.js',
-      'tracks.js',
-      'orders.js',
-      'tactics.js',
-      'gestures.js',
-      'teams.js',
-    ].map(read),
-    cut('wechat/hud.js', null, 'function toast()'),
-    cut('wechat/mobile.js', null, 'function dimensions()'),
-    cut('wechat/mobile.js', 'function reopenFacility()', 'function statusStrip('),
-    cut('wechat/mobile.js', 'function touchControl('),
-    cut('wechat/game.js', 'function inside(', 'function onTouch('),
-    read('tools/station/camera.js'),
-    read('tools/station/portrait.js'),
-    read('tools/station/detail.js'),
-  ]
-    .join('\n')
-    .replace(
-      'run = new Match(opts, scenes[assetIndex(opts.map, saved)], saved?.match);',
-      'run = opts.drill && defense ? defense.match : new Match(opts, scenes[assetIndex(opts.map, saved)], saved?.match);',
-    );
+  const sources = customize(
+    [
+      'import {' + exportsList.join(',') + '} from "../engine.js";',
+      'import {firstField} from "../field.js"; import assetMetadata from "./metadata.js"; assetMetadata["art/land/atlas.json"][0]=firstField;',
+      'const iconNames=' + JSON.stringify(icons) + ';',
+      'import {canvas as display} from "../surface.js";',
+      cut('wechat/platform.js', 'function context(', 'const storage ='),
+      cut('wechat/platform.js', 'function drawWrench()', 'const packages ='),
+      cut('wechat/platform.js', 'function bitmap(p)', 'function resize()'),
+      cut('wechat/platform.js', 'const floatingHud'),
+      read('tools/station/platform.js'),
+      ...[
+        'render.js',
+        'models.js',
+        'art/land/plans.js',
+        'mapguide.js',
+        'relief.js',
+        'surface.js',
+        'tracks.js',
+        'orders.js',
+        'tactics.js',
+        'gestures.js',
+        'teams.js',
+      ].map(read),
+      cut('wechat/hud.js', null, 'function toast()'),
+      cut('wechat/mobile.js', null, 'function dimensions()'),
+      cut('wechat/mobile.js', 'function reopenFacility()', 'function statusStrip('),
+      cut('wechat/mobile.js', 'function touchControl('),
+      cut('wechat/game.js', 'function inside(', 'function onTouch('),
+      read('tools/station/build-touch.js'),
+      read('tools/station/camera.js'),
+      read('tools/station/portrait.js'),
+      read('tools/station/detail.js'),
+    ]
+      .join('\n')
+      .replace(
+        'run = new Match(opts, scenes[assetIndex(opts.map, saved)], saved?.match);',
+        'run = opts.drill && defense ? defense.match : new Match(opts, scenes[assetIndex(opts.map, saved)], saved?.match);',
+      ),
+    [
+      ['cam.x = a.x;\n    cam.y = 2 * groundY(a);', 'centerStation(a);'],
+      [cut('orders.js', '    zoomTo(typeof floatingHud', '    hud();'), '    cam.z=homeZoom(); panTo(m);\n'],
+      ['bad = previewError(),', 'bad = plan.dragging ? plan.error : previewError(),'],
+      ["plan.batch ? '点此定址'", "plan.dragging ? '松手搭建' : plan.batch ? '点此定址'"],
+      ['(vh * 2) / H), 3.4);', '(vh * 2) / H), 10);'],
+      // Near view keeps the original GPU area ceiling. Spend pixels first
+      // on the tracked pose. Peripheral units and shadows share the rest.
+      ['modelEconomy ? 3.25 : 6.5', 'modelEconomy ? 6 : 15'],
+      ['actors.push({ a, rank });', 'actors.push({ a, rank: rank + (nearSubject(a)?200:0) });'],
+      ['tileRef = tile;', 'tileRef = tile; tile.sharp = nearSubject(a);'],
+      ['(a, b) => b.h0 - a.h0', '(a,b) => Number(b.sharp)-Number(a.sharp) || b.h0 - a.h0'],
+      [
+        't.px = t.silhouette ? px * 0.45 : px;',
+        't.px = px * (tiles[0].sharp ? t.silhouette ? .21 : t.sharp ? 1 : .34 : t.silhouette ? .45 : 1);',
+      ],
+      ['if (selected) {', 'if (selected && !inspectHUD(a)) {'],
+      [
+        "if (selected || a.hp < a.max * 0.99 || (a.s !== 0 && a.k !== 'oil')) {",
+        "if (!inspectHUD(a) && (selected || a.hp < a.max * .99 || (a.s !== 0 && a.k !== 'oil'))) {",
+      ],
+      ['if (portable && !detail && repeat', 'if(inspectHUD(a))continue; if (portable && !detail && repeat'],
+    ],
+  );
   if (!sources.includes('opts.drill && defense ? defense.match'))
     throw Error('Shared restoreBattle has changed. Check scene handoff.');
   put(
